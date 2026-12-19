@@ -158,15 +158,17 @@ console.log('\nF · checklist keamanan jujur')
 const status = baca('lib/admin/status-keamanan.ts')
 const labelCek = [...status.matchAll(/label: '([^']+)'/g)].map((m) => m[1])
 cek('checklist terbaca', labelCek.length >= 8, `${labelCek.length} baris`)
-cek('tanpa Turnstile (verifyTurnstile hanya no-op)',
-  !labelCek.some((l) => /turnstile/i.test(l)) && baca('lib/security/recaptcha.ts').includes('verifyTurnstile selalu pass'))
+cek('Turnstile aktif (verifikasi siteverify sungguhan)',
+  !labelCek.some((l) => /turnstile/i.test(l))
+  && baca('lib/security/recaptcha.ts').includes('challenges.cloudflare.com/turnstile/v0/api/siteverify')
+  && baca('lib/security/recaptcha.ts').includes('TURNSTILE_SECRET_KEY'))
 for (const [nama, route] of [['Register', 'app/api/auth/register/route.ts'], ['Reset PW', 'app/api/auth/forgot-password/route.ts']] as const) {
   cek(`tanpa Rate Limit ${nama} (endpoint-nya 410)`,
     !labelCek.some((l) => l.includes(nama)) && baca(route).includes('status: 410'))
 }
-cek('CSP tidak lagi mengaku mengizinkan Cloudflare',
+cek('CSP mengizinkan Cloudflare Turnstile',
   status.includes("'CSP nonce + X-Frame-Options'")
-  && !baca('proxy.ts').split('\n').some((b) => !/^\s*\/\//.test(b) && /cloudflare/i.test(b)))
+  && baca('proxy.ts').split('\n').some((b) => !/^\s*\/\//.test(b) && /challenges\.cloudflare\.com/i.test(b)))
 
 // ── G · Daftar sesi ──────────────────────────────────────────────────────────
 // "1d" terbaca satu hari padahal satu detik, dan sesi yang sudah diputus `getSession`

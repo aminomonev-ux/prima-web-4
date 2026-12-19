@@ -2,15 +2,14 @@
 
 // Modal "Permohonan Upgrade Role" — dipakai dari menu user badge dropdown.
 // Konsep: docs/session/ROLE_PROMOTION_CONCEPT.md §9B.
-// INTRANET EDITION (D4 · docs/konsep/sistem/INTRANET-DELTA.md): Turnstile dilepas. Field
-// turnstileToken tetap dikirim sebagai placeholder konstan agar kontrak schema
-// utuh — server verifyTurnstile sudah no-op pass (D2). Lapisan L1 (re-auth
+// Edisi publik (prima-web-4): widget Turnstile hidup (L3). Lapisan L1 (re-auth
 // password), L2 (secret code), L4 (rate-lock) tetap aktif.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { X, ChevronDown, ShieldCheck } from 'lucide-react';
 import PrimaButton from '@/components/ui/PrimaButton';
 import { ROLE_LABELS } from '@/lib/constants';
+import { TurnstileWidget, turnstileAktif, type TurnstileHandle } from '@/components/ui/TurnstileWidget';
 
 interface Props {
   currentRole: string;
@@ -26,6 +25,8 @@ export function PromotionRequestModal({ currentRole, eligibleTargets, onClose, o
   const [reason, setReason]       = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg]   = useState('');
+  const [tsToken, setTsToken]     = useState('');
+  const tsRef = useRef<TurnstileHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -38,21 +39,27 @@ export function PromotionRequestModal({ currentRole, eligibleTargets, onClose, o
       setErrorMsg('Pilih target role.');
       return;
     }
+    if (turnstileAktif && !tsToken) {
+      setErrorMsg('Selesaikan verifikasi keamanan terlebih dahulu.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/auth/promotion/submit', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ toRole, password, secret, reason: reason.trim(), turnstileToken: 'intranet' }),
+        body:    JSON.stringify({ toRole, password, secret, reason: reason.trim(), turnstileToken: tsToken }),
       });
       let json: { ok: boolean; message?: string; data?: { reqId: number; bootstrap: boolean } };
       try { json = await res.json(); } catch { json = { ok: false, message: `HTTP ${res.status}` }; }
       if (!res.ok || !json.ok) {
+        tsRef.current?.reset();
         setErrorMsg(json.message ?? 'Gagal submit permohonan.');
         return;
       }
       onSuccess();
     } catch (err) {
+      tsRef.current?.reset();
       setErrorMsg(err instanceof Error ? err.message : 'Network error.');
     } finally {
       setSubmitting(false);
@@ -143,13 +150,15 @@ export function PromotionRequestModal({ currentRole, eligibleTargets, onClose, o
             </div>
           </div>
 
+          <TurnstileWidget ref={tsRef} onToken={setTsToken} />
+
           {errorMsg && <div className="promo-error">{errorMsg}</div>}
 
           <div className="promo-actions">
             <PrimaButton type="button" variant="ghost" onClick={onClose} disabled={submitting}>
               Batal
             </PrimaButton>
-            <PrimaButton type="submit" variant="purple" disabled={submitting}>
+            <PrimaButton type="submit" variant="purple" disabled={submitting || (turnstileAktif && !tsToken)}>
               {submitting ? 'Mengirim…' : 'Submit Permohonan'}
             </PrimaButton>
           </div>

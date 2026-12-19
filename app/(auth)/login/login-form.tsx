@@ -1,16 +1,14 @@
 'use client';
 
-// INTRANET EDITION (D3/D8 · docs/konsep/sistem/INTRANET-DELTA.md): login-only.
-// Turnstile dilepas (D2 verifyTurnstile no-op), registrasi publik dimatikan
-// (D5-D8) → view signup/forgot/resend dibuang. Pembuatan akun & reset password
-// = admin-driven via Admin Panel (D9/D10). Lapisan keamanan login lain (lockout
-// 5x/15mnt, rate-limit, anti-enumeration) tetap aktif di server.
+// Login-only + Turnstile (edisi publik prima-web-4). Registrasi publik tetap
+// dimatikan (D5-D8): pembuatan akun & reset password lewat Admin Panel (D9/D10).
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, Eye, EyeOff } from 'lucide-react';
 import { APP_NAME, APP_INSTANSI_SHORT } from '@/lib/constants';
 import type { Pemberitahuan } from '@/lib/security/pemeliharaan';
+import { TurnstileWidget, turnstileAktif, type TurnstileHandle } from '@/components/ui/TurnstileWidget';
 
 export default function LoginForm({ pemeliharaan, loginDitahan }: {
   pemeliharaan: Pemberitahuan[];
@@ -25,18 +23,21 @@ export default function LoginForm({ pemeliharaan, loginDitahan }: {
   const [lgU, setLgU] = useState(''); const [lgP, setLgP] = useState('');
   const [lgSh, setLgSh] = useState(false); const [lgLd, setLgLd] = useState(false);
   const [lgErr, setLgErr] = useState('');
+  const [tsToken, setTsToken] = useState('');
+  const tsRef = useRef<TurnstileHandle>(null);
 
   async function doLogin(e: React.FormEvent) {
     e.preventDefault(); setLgErr('');
     if (!lgU.trim()) { setLgErr('Username wajib diisi'); return; }
     if (lgP.length < 6) { setLgErr('Password minimal 6 karakter'); return; }
+    if (turnstileAktif && !tsToken) { setLgErr('Selesaikan verifikasi keamanan terlebih dahulu.'); return; }
     setLgLd(true);
     try {
-      const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: lgU.trim(), password: lgP }) });
+      const res = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: lgU.trim(), password: lgP, turnstile_token: tsToken }) });
       const d = await res.json();
-      if (!d.ok) { setLgErr(d.message || 'Login gagal'); return; }
+      if (!d.ok) { tsRef.current?.reset(); setLgErr(d.message || 'Login gagal'); return; }
       router.push('/menu'); router.refresh();
-    } catch { setLgErr('Gagal terhubung ke server.'); } finally { setLgLd(false); }
+    } catch { tsRef.current?.reset(); setLgErr('Gagal terhubung ke server.'); } finally { setLgLd(false); }
   }
 
   return (
@@ -285,7 +286,8 @@ export default function LoginForm({ pemeliharaan, loginDitahan }: {
                     <button type="button" className="lp-eye" onClick={() => setLgSh(!lgSh)}>{lgSh ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                   </div>
                 </div>
-                <button type="submit" className="lp-btn-primary" disabled={lgLd} style={{ marginTop: 4 }}>
+                <TurnstileWidget ref={tsRef} onToken={setTsToken} />
+                <button type="submit" className="lp-btn-primary" disabled={lgLd || (turnstileAktif && !tsToken)} style={{ marginTop: 4 }}>
                   {lgLd ? <><Loader2 size={16} className="animate-spin" /> Memverifikasi...</> : 'Masuk'}
                 </button>
               </form>
