@@ -3,7 +3,7 @@
 // TURNSTILE_SECRET_KEY kosong, atau Cloudflare tak bisa dihubungi = tolak.
 // TURNSTILE_FAILOPEN="true" hanya untuk pengembangan tanpa internet.
 
-const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/api/siteverify';
+const VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const TIMEOUT_MS = 8000;
 
 function failOpen(): boolean {

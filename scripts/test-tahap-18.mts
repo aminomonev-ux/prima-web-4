@@ -160,7 +160,7 @@ const labelCek = [...status.matchAll(/label: '([^']+)'/g)].map((m) => m[1])
 cek('checklist terbaca', labelCek.length >= 8, `${labelCek.length} baris`)
 cek('Turnstile aktif (verifikasi siteverify sungguhan)',
   !labelCek.some((l) => /turnstile/i.test(l))
-  && baca('lib/security/recaptcha.ts').includes('challenges.cloudflare.com/turnstile/v0/api/siteverify')
+  && baca('lib/security/recaptcha.ts').includes('challenges.cloudflare.com/turnstile/v0/siteverify')
   && baca('lib/security/recaptcha.ts').includes('TURNSTILE_SECRET_KEY'))
 for (const [nama, route] of [['Register', 'app/api/auth/register/route.ts'], ['Reset PW', 'app/api/auth/forgot-password/route.ts']] as const) {
   cek(`tanpa Rate Limit ${nama} (endpoint-nya 410)`,
