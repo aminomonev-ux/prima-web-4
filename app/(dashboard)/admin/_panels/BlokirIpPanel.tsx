@@ -22,12 +22,14 @@ export function BlokirIpPanel() {
   const [alasan, setAlasan] = useState('');
   const [lama, setLama] = useState('60');
   const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState('');
 
   const muat = useCallback(async () => {
     setLoading(true);
     const j = await fetchJson('/api/admin/ip-blokir') as Balasan;
     setLoading(false);
-    if (j.ok && j.data) setRows(j.data);
+    if (j.ok && j.data) { setRows(j.data); setGalat(''); }
+    else setGalat(j.message ?? 'Gagal memuat daftar blokir IP.');
   }, []);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- pola muat-awal panel Admin
@@ -89,6 +91,7 @@ export function BlokirIpPanel() {
           BLOKIR
         </PrimaButton>
       </div>
+      {galat && <div className="ap-sk-ingat">{galat}</div>}
       {rows.length > 0 && (
         <div className="ap-table-wrap">
           <table className="ap-table ap-tt-tabel">
@@ -118,7 +121,7 @@ export function BlokirIpPanel() {
           </table>
         </div>
       )}
-      {rows.length === 0 && !loading && <div className="ap-pm-bersih">Belum ada alamat IP yang diblokir.</div>}
+      {rows.length === 0 && !loading && !galat && <div className="ap-pm-bersih">Belum ada alamat IP yang diblokir.</div>}
     </div>
   );
 }

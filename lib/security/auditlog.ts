@@ -402,3 +402,19 @@ export async function writeAuditLog(params: {
     console.error('[writeAuditLog error]', e);
   }
 }
+
+/** Jejak audit untuk tindakan mesin tanpa permintaan HTTP (mis. blokir IP otomatis dari login/cron). */
+export async function writeAuditLogSistem(params: {
+  eventType: AuditEventType;
+  ip?:       string | null;
+  detail?:   string;
+}): Promise<void> {
+  try {
+    await sql`
+      INSERT INTO audit_log (username, event_type, ip_address, user_agent, detail)
+      VALUES ('SISTEM', ${params.eventType}, ${params.ip ?? null}, 'sistem', ${params.detail ?? null})
+    `;
+  } catch (e) {
+    console.error('[writeAuditLogSistem error]', e);
+  }
+}

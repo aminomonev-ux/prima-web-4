@@ -2,7 +2,7 @@
 -- Blokir IP otomatis (ambang gagal login per IP) & manual dari Admin Panel → Insiden.
 -- WAJIB dijalankan di server sebelum kode dipasang: login, getSession, dan panel membaca tabel ini.
 -- Tidak ada data pribadi selain alamat IP + alasan; baris tidak dihapus, hanya dicabut (dicabut_pada).
-CREATE TABLE ip_blokir (
+CREATE TABLE IF NOT EXISTS ip_blokir (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   ip            VARCHAR(45)  NOT NULL,
   alasan        VARCHAR(255) NOT NULL,

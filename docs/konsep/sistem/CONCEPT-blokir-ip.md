@@ -145,7 +145,8 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
   ditulis/dicabut. Tabel belum ada → dianggap tidak ada blokir (aplikasi tetap jalan sebelum migrasi).
 - `ipDiblokir(ip)` → `{diblokir, sampai, sisaMenit}`. `unknown` selalu lolos.
 - `blokirIp(ip, {alasan, sumber, lamaMenit, oleh})`: bila ada baris aktif untuk IP itu, **memperpanjang** ke tenggat
-  terjauh (permanen `sampai IS NULL` menang atas sementara; `GREATEST` untuk sesama sementara) dan mengganti alasan;
+  terjauh (permanen `sampai IS NULL` menang atas sementara; `GREATEST` untuk sesama sementara) serta mengganti alasan,
+  `sumber`, dan `oleh` (panel mencerminkan penulis terakhir);
   bila tidak ada, `INSERT` baru (`baru: true`) memakai `tx` (`insertId`). Sebelum membaca/menulis, pengecualian
   (`dikecualikan` + sesi aktif SA) diperiksa ulang di dalam transaksi yang sama; ditolak → `BlokirDitolakError`.
 - `cabutBlokir(id, oleh)` mengisi `dicabut_pada = NOW()`, `dicabut_oleh`; mengembalikan IP atau `null`.
@@ -153,12 +154,13 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 - `gagalDariIp(ip, jendelaMenit)`: `COUNT(*)` `audit_log` dengan `ip_address = ip`, `event_type IN
   ('LOGIN_FAILED','LOGIN_BLOCKED','ACCOUNT_LOCKED')`, `created_at >= NOW() - INTERVAL <sqlInt(jendela)> MINUTE`.
 - `blokirBilaMelewatiAmbang(ip)`: dipanggil login tepat setelah satu kegagalan. Bila jumlah ≥ `ambangGagal` dan aturan
-  `aktif`, blokir `lamaBlokirMenit` dengan alasan "<n> gagal login dalam <m> menit". Notifikasi
-  `addNotif(NOTIF_SUPER_ADMIN, 'SUPER_ADMIN', 'IP_DIBLOKIR', ...)` hanya saat baris baru lahir (perpanjangan tidak
-  membunyikan notifikasi lagi).
+  `aktif`, blokir `lamaBlokirMenit` dengan alasan "<n> gagal login dalam <m> menit". Saat baris baru lahir, `catatBlokirBaru` menulis
+  audit `IP_DIBLOKIR` lewat `writeAuditLogSistem` (username `SISTEM`, IP terlapor = IP yang diblokir) **dan** notifikasi
+  `addNotif(NOTIF_SUPER_ADMIN, 'SUPER_ADMIN', 'IP_DIBLOKIR', ...)`; perpanjangan tidak mengulang keduanya.
 - `jalankanSapuBlokir()`: jaring kedua dari cron Penjaga — `GROUP BY ip_address HAVING COUNT(*) >= ambang` atas
-  jendela yang sama, lalu blokir tiap IP yang sah. Tanpa ini, kegagalan yang hanya tercatat lewat jalur lain (atau
-  tepat pada attempt yang mengunci akun) lolos sampai percobaan berikutnya.
+  jendela yang sama, lalu blokir tiap IP yang sah (baris baru memakai `catatBlokirBaru`, jadi ikut tercatat di audit dan
+  notifikasi). Tanpa ini, kegagalan yang hanya tercatat lewat jalur lain (atau tepat pada attempt yang mengunci akun)
+  lolos sampai percobaan berikutnya.
 
 ### 3.4 Penegakan
 
@@ -175,7 +177,9 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 
 ### 3.5 Jejak audit, retensi, dan golongan pantau
 
-- Jenis baru di `AuditEventType` (`lib/security/auditlog.ts`): `IP_DIBLOKIR` dan `IP_BLOKIR_DICABUT`.
+- Jenis baru di `AuditEventType` (`lib/security/auditlog.ts`): `IP_DIBLOKIR` dan `IP_BLOKIR_DICABUT`. Blokir manual
+  (route) dan blokir otomatis baru (`writeAuditLogSistem`, username `SISTEM`) sama-sama menulis `IP_DIBLOKIR`; perpanjangan
+  tidak menulis baris audit baru.
 - `lib/security/pantau-audit.ts`: keduanya bergolongan `PENJAGA`. Aturan Penjaga A8 hanya membaca baris
   `PENJAGA_ATURAN_UBAH` yang berpenanda `[MELONGGARKAN: …]`, jadi jenis ini tidak memicu dugaan palsu.
 - `lib/security/retensi-audit.ts`: keduanya kelas `PANJANG` (5 tahun) — keputusan wewenang keamanan, sejajar
@@ -194,7 +198,8 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 - `app/(dashboard)/admin/_panels/BlokirIpPanel.tsx`, dipasang di `TabInsiden` tepat di bawah `KartuLogin`: tabel
   blokir (IP, alasan, sumber·oleh, berakhir, status DIBLOKIR/DICABUT/KEDALUWARSA), form blokir manual
   (PrimaButton `variant="danger"`), tombol CABUT dengan `confirmDialog` (menyebut nama IP + sumber + alasan).
-  Memakai kelas `ap-*` yang sudah ada; tanpa warna/komponen baru.
+  Memakai kelas `ap-*` yang sudah ada; tanpa warna/komponen baru. Galat muat (mis. 503 tabel belum dimigrasi) tampil
+  sebagai pesan di panel, bukan disamarkan seolah daftar kosong.
 - Tab Sesi Aktif dan rincian Insiden sudah menampilkan `ip_address` — begitu T-1 aktif, kolom itu terisi IP asli.
 
 ## 4. Daftar berkas
@@ -227,10 +232,15 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
 - `npx tsx scripts/test-blokir-ip.mts` — 16/16 lulus: header ditolak tanpa trust, `cf-connecting-ip` didahulukan,
   `x-real-ip`, XFF paling kanan, header kepanjangan dilewati, `rapikanIp` & header `::ffff:` dirapikan, validasi
   IPv4/IPv6, penolakan `unknown`/loopback, pola blokir bawaan/rusak/sah, sisa menit & batas panjang kalimat,
-  pemeriksaan statis bahwa `blokirIp` mengecek pengecualian di dalam transaksi dengan `tx`.
+  pemeriksaan statis bahwa `blokirIp` mengecek pengecualian di dalam transaksi dengan `tx`, menulis audit blokir otomatis,
+  memperbarui sumber/oleh saat perpanjangan, dan migrasi memakai `IF NOT EXISTS`.
 - Perbaikan B & C (normalisasi IPv6, cek pengecualian di dalam transaksi): `npx tsc --noEmit` dan `eslint` berkas
   terkait lolos; `scripts/test-blokir-ip-db.mts` ditambah kasus F3 (tolak langsung IP dikecualikan), G2b (tolak langsung
   IP dengan sesi SA aktif), dan I1–I2 (bentuk `::ffff:` disimpan sebagai IPv4 biasa) — belum dijalankan tanpa MySQL.
+- Perbaikan review lanjutan: migrasi `CREATE TABLE IF NOT EXISTS`, audit blokir otomatis (`writeAuditLogSistem`),
+  `sumber`/`oleh` ikut diperbarui saat perpanjangan, dan pesan galat panel. `test-blokir-ip-db.mts` ditambah A5 (audit
+  otomatis), C3b (`sumber`/`oleh` saat perpanjangan), C5b (audit tidak berulang saat perpanjangan) — belum dijalankan
+  tanpa MySQL. `npx tsc --noEmit`, `eslint`, dan `test-blokir-ip.mts` (16 lulus) lolos.
 - `npm run check:killswitch`, `check:sql`, `check:tanggal`, `check:tooltip`, `check:tokens` — lolos.
 - `npx tsx scripts/test-retensi-audit.mts` — 49 lulus.
 

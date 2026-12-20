@@ -98,8 +98,8 @@ async function jumlahNotif(ip: string): Promise<number> {
 }
 
 async function barisBlokir(ip: string) {
-  const [r] = await conn.query('SELECT id, sampai, dicabut_pada FROM ip_blokir WHERE ip = ? ORDER BY id DESC', [ip]);
-  return r as Array<{ id: number; sampai: string | null; dicabut_pada: string | null }>;
+  const [r] = await conn.query('SELECT id, sampai, sumber, oleh, dicabut_pada FROM ip_blokir WHERE ip = ? ORDER BY id DESC', [ip]);
+  return r as Array<{ id: number; sampai: string | null; sumber: string; oleh: string | null; dicabut_pada: string | null }>;
 }
 
 try {
@@ -116,6 +116,10 @@ try {
   cek('A2 ipDiblokir memulangkan diblokir + sisa menit', statusA.diblokir && statusA.sisaMenit > 0, JSON.stringify(statusA));
   cek('A3 satu baris blokir aktif', (await barisBlokir(IP_A)).filter((b) => !b.dicabut_pada).length === 1);
   cek('A4 notifikasi IP_DIBLOKIR terkirim sekali', (await jumlahNotif(IP_A)) === 1, String(await jumlahNotif(IP_A)));
+  const { n: auditA } = ((await conn.query(
+    "SELECT COUNT(*) AS n FROM audit_log WHERE ip_address = ? AND event_type = 'IP_DIBLOKIR' AND username = 'SISTEM'", [IP_A],
+  ))[0] as Array<{ n: number }>)[0];
+  cek('A5 blokir otomatis tercatat di audit_log', Number(auditA) === 1, String(auditA));
 
   // ── B. Login berikutnya dari IP terblokir ditolak 403 lewat route login (header Cf-Connecting-Ip)
   const { POST: loginPost } = await import('../app/api/auth/login/route');
@@ -145,11 +149,16 @@ try {
   const setelahExt = (await barisBlokir(IP_A))[0];
   cek('C2 perpanjangan tidak melahirkan baris baru', ext.baru === false && setelahExt.id === awal.id);
   cek('C3 sampai bertambah jauh (120 menit)', !!setelahExt.sampai && new Date(setelahExt.sampai.replace(' ', 'T')).getTime() > Date.now() + 110 * 60_000, String(setelahExt.sampai));
+  cek('C3b perpanjangan manual mengganti sumber & oleh', setelahExt.sumber === 'MANUAL' && setelahExt.oleh === 'uji', `${setelahExt.sumber}·${setelahExt.oleh}`);
   const pendek = await blokirIp(IP_A, { alasan: 'uji lebih pendek', sumber: 'MANUAL', lamaMenit: 5, oleh: 'uji' });
   const setelahPendek = (await barisBlokir(IP_A))[0];
   cek('C4 perpanjangan pendek tidak memperpendek tenggat', pendek.baru === false && setelahPendek.sampai === setelahExt.sampai);
   await blokirBilaMelewatiAmbang(IP_A);
   cek('C5 notifikasi tidak berulang saat blokir diperpanjang', (await jumlahNotif(IP_A)) === 1, String(await jumlahNotif(IP_A)));
+  const { n: auditExt } = ((await conn.query(
+    "SELECT COUNT(*) AS n FROM audit_log WHERE ip_address = ? AND event_type = 'IP_DIBLOKIR' AND username = 'SISTEM'", [IP_A],
+  ))[0] as Array<{ n: number }>)[0];
+  cek('C5b audit blokir otomatis tidak berulang saat diperpanjang', Number(auditExt) === 1, String(auditExt));
 
   // ── D. Pencabutan bekerja & login tidak lagi 403
   const dicabut = await cabutBlokir(awal.id, 'uji');

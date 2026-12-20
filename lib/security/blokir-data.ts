@@ -1,11 +1,12 @@
 // lib/security/blokir-data.ts — daftar blokir IP (SERVER). Aturan murni: blokir-ip.ts.
 import { sql, sqlInt, queryMany, withTransaction, toMysqlDatetime, type Penanya } from '@/lib/data/db';
 import { acquireBludLock } from '@/lib/data/locks';
+import { writeAuditLogSistem } from '@/lib/security/auditlog';
 import { addNotif, NOTIF_SUPER_ADMIN } from '@/lib/services/notifications';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
 import { SESSION_INACTIVE_MINUTES } from '@/lib/constants';
 import {
-  alasanPengecualian, alasanTakBisaDiblokir, bacaPolaBlokir, ipSah, KUNCI_ATUR_BLOKIR, rapikanIp,
+  alasanPengecualian, alasanTakBisaDiblokir, bacaPolaBlokir, ipSah, kalimatBlokir, KUNCI_ATUR_BLOKIR, rapikanIp,
   BlokirDitolakError, type PolaBlokir, type SumberBlokir,
 } from './blokir-ip';
 
@@ -112,7 +113,7 @@ export async function blokirIp(ip: string, p: {
       const lamaMs = aktif[0].sampai == null ? null : Number(aktif[0].sampai) * 1000;
       // Permanen menang; sesama sementara ambil tenggat terjauh (perpanjangan tidak memperpendek).
       const akhirMs = lamaMs === null || baruSampaiMs === null ? null : Math.max(lamaMs, baruSampaiMs);
-      await tx`UPDATE ip_blokir SET sampai = ${akhirMs === null ? null : toMysqlDatetime(new Date(akhirMs))}, alasan = ${alasan} WHERE id = ${id}`;
+      await tx`UPDATE ip_blokir SET sampai = ${akhirMs === null ? null : toMysqlDatetime(new Date(akhirMs))}, alasan = ${alasan}, sumber = ${p.sumber}, oleh = ${p.oleh} WHERE id = ${id}`;
       return { id, baru: false };
     }
     const res = await tx`
@@ -158,7 +159,10 @@ async function gagalDariIp(ip: string, jendelaMenit: number): Promise<number> {
   return Number(r[0]?.n ?? 0);
 }
 
-async function bunyikanBlokirBaru(ip: string, jumlah: number, atur: PolaBlokir): Promise<void> {
+async function catatBlokirBaru(ip: string, jumlah: number, alasan: string, atur: PolaBlokir): Promise<void> {
+  await writeAuditLogSistem({
+    eventType: 'IP_DIBLOKIR', ip, detail: kalimatBlokir(ip, alasan, atur.lamaBlokirMenit),
+  });
   await addNotif(
     NOTIF_SUPER_ADMIN, 'SUPER_ADMIN', 'IP_DIBLOKIR',
     `<b>Blokir otomatis:</b> IP ${ip} diblokir ${atur.lamaBlokirMenit} menit (${jumlah} gagal login dalam ${atur.jendelaMenit} menit).`,
@@ -177,7 +181,7 @@ export async function blokirBilaMelewatiAmbang(ip: string): Promise<{ diblokir: 
     if (jumlah < atur.ambangGagal) return { diblokir: false, jumlah };
     const alasan = `${jumlah} gagal login dalam ${atur.jendelaMenit} menit`;
     const { baru } = await blokirIp(bersih, { alasan, sumber: 'OTOMATIS', lamaMenit: atur.lamaBlokirMenit, oleh: 'SISTEM' });
-    if (baru) await bunyikanBlokirBaru(bersih, jumlah, atur);
+    if (baru) await catatBlokirBaru(bersih, jumlah, alasan, atur);
     return { diblokir: true, jumlah };
   } catch (e) {
     if (!(e instanceof BlokirDitolakError)) console.error('[blokir-ip] periksa ambang', e);
@@ -208,7 +212,7 @@ export async function jalankanSapuBlokir(): Promise<{ diblokir: number }> {
         const { baru } = await blokirIp(ip, { alasan, sumber: 'OTOMATIS', lamaMenit: atur.lamaBlokirMenit, oleh: 'SISTEM' });
         if (baru) {
           diblokir++;
-          await bunyikanBlokirBaru(ip, jumlah, atur);
+          await catatBlokirBaru(ip, jumlah, alasan, atur);
         }
       } catch (e) {
         if (!(e instanceof BlokirDitolakError)) throw e;

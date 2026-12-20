@@ -137,6 +137,10 @@ uji('blokirIp: cek pengecualian di dalam transaksi memakai tx', () => {
   const tulis = badan.indexOf('INSERT INTO ip_blokir');
   assert.ok(kunci >= 0 && cek > kunci && cek < tulis, 'cek pengecualian harus sesudah kunci dan sebelum tulis');
   assert.ok(src.includes('s.ip_address = ${rapikanIp(ip)}'), 'kecocokan sesi SA memakai IP yang dirapikan');
+  assert.ok(src.includes("eventType: 'IP_DIBLOKIR', ip, detail: kalimatBlokir"), 'blokir otomatis menulis audit');
+  assert.ok(badan.includes('sumber = ${p.sumber}, oleh = ${p.oleh}'), 'perpanjangan ikut memperbarui sumber & oleh');
+  const migrasi = readFileSync(new URL('../docs/migrations/migration-blokir-ip.sql', import.meta.url), 'utf8');
+  assert.ok(migrasi.includes('CREATE TABLE IF NOT EXISTS ip_blokir'), 'migrasi aman diulang');
 });
 
 console.log(`OK test-blokir-ip: ${lulus} lulus`);
