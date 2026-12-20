@@ -8,7 +8,7 @@
 >
 > Disusun dari pemasangan sungguhan di server PRIMA (laptop kantor yang dimatikan tiap
 > malam) — termasuk semua yang sempat salah di sana. Perintah yang menyebut folder
-> memakai contoh `D:\APLIKASI\prima-web-3`; **ganti dengan folder Anda sendiri.**
+> memakai contoh `D:\APLIKASI\prima-web-4`; **ganti dengan folder Anda sendiri.**
 > Nama komputer & akun Windows ditulis `<KOMPUTER>\<akun>`.
 >
 > **Server Ubuntu/Linux?** Panduan ini khusus Windows. Untuk laptop server dengan Ubuntu
@@ -398,10 +398,10 @@ FLUSH PRIVILEGES;
 Skemanya diambil sesudah kode ada di server (§5), lalu dijalankan sekali:
 
 - HeidiSQL: pilih database `prima_db` → **File → Load SQL file** →
-  `D:\APLIKASI\prima-web-3\docs\schema-mysql.sql` → **Execute** (F9); atau
+  `D:\APLIKASI\prima-web-4\docs\schema-mysql.sql` → **Execute** (F9); atau
 - baris perintah:
   ```powershell
-  mysql -u prima -p prima_db < D:\APLIKASI\prima-web-3\docs\schema-mysql.sql
+  mysql -u prima -p prima_db < D:\APLIKASI\prima-web-4\docs\schema-mysql.sql
   ```
 
 Skema membuat akun **`superadmin`** **tanpa sandi yang diketahui siapa pun** — sandinya
@@ -410,7 +410,7 @@ disetel di §7.
 Periksa hasilnya (membaca saja):
 
 ```powershell
-cd D:\APLIKASI\prima-web-3
+cd D:\APLIKASI\prima-web-4
 node scripts/check-schema.mjs
 node scripts/cek-tahap-0.mjs
 ```
@@ -428,8 +428,8 @@ belum ada.
 ```powershell
 mkdir D:\APLIKASI
 cd D:\APLIKASI
-git clone https://github.com/aminomonev-ux/prima-web-3.git
-cd prima-web-3
+git clone https://github.com/aminomonev-ux/prima-web-4.git
+cd prima-web-4
 npm ci
 ```
 
@@ -490,7 +490,7 @@ dan jangan memakai kunci yang pernah dipakai di laptop pengembang.
 ## §7 Build & sandi superadmin
 
 ```powershell
-cd D:\APLIKASI\prima-web-3
+cd D:\APLIKASI\prima-web-4
 npm run build
 node scripts/setel-sandi-superadmin.mjs
 ```
@@ -519,7 +519,7 @@ module.exports = {
     name: 'prima',
     script: 'node_modules/next/dist/bin/next',
     args: 'start -H 0.0.0.0 -p 3000',
-    cwd: 'D:\\APLIKASI\\prima-web-3',
+    cwd: 'D:\\APLIKASI\\prima-web-4',
     exec_mode: 'fork',
     instances: 1,
     autorestart: true,
@@ -826,7 +826,7 @@ satu skrip pemanggil. `D:\APLIKASI\cron.ps1`:
 param([Parameter(Mandatory=$true)][string]$Endpoint)
 
 # Membaca .env.local, bukan menyalin rahasianya ke sini - sandi cuma hidup di satu tempat.
-$secret = (Get-Content 'D:\APLIKASI\prima-web-3\.env.local' |
+$secret = (Get-Content 'D:\APLIKASI\prima-web-4\.env.local' |
            Where-Object { $_ -match '^CRON_SECRET=' }) -replace '^CRON_SECRET=', ''
 $secret = $secret.Trim().Trim('"')
 
@@ -1179,7 +1179,7 @@ Tanpa ini tugas terjadwal (`SYSTEM`) hampir pasti tidak menemukan mysqldump
 (`ENOENT`). Memeriksa isinya tanpa menampilkan nilai rahasia:
 
 ```powershell
-Select-String -Path D:\APLIKASI\prima-web-3\.env.local -Pattern '^MYSQLDUMP_PATH','^BACKUP_ENC_PASSWORD','^GOOGLE_DRIVE_FOLDER_ID_ROOT' | ForEach-Object { $_.Line.Split('=')[0] }
+Select-String -Path D:\APLIKASI\prima-web-4\.env.local -Pattern '^MYSQLDUMP_PATH','^BACKUP_ENC_PASSWORD','^GOOGLE_DRIVE_FOLDER_ID_ROOT' | ForEach-Object { $_.Line.Split('=')[0] }
 ```
 
 ### 13.2 Uji dengan tangan dulu
@@ -1188,7 +1188,7 @@ Jangan memasang jadwal sebelum skripnya terbukti jalan — kalau tidak, kegagala
 kegagalan skrip tidak bisa dibedakan.
 
 ```powershell
-cd D:\APLIKASI\prima-web-3
+cd D:\APLIKASI\prima-web-4
 node scripts/backup-db.js
 ```
 
@@ -1234,7 +1234,7 @@ Get-ScheduledTask | Where-Object { ($_.Actions.Execute + ' ' + $_.Actions.Argume
 ### 14.2 Memasang
 
 ```powershell
-$app  = 'D:\APLIKASI\prima-web-3'
+$app  = 'D:\APLIKASI\prima-web-4'
 $node = 'C:\Program Files\nodejs\node.exe'   # hasil §1.2
 
 $aksi = New-ScheduledTaskAction -Execute $node -Argument 'scripts\backup-db.js' -WorkingDirectory $app
@@ -1268,7 +1268,7 @@ Keluarannya satu baris `PRIMA Backup DB   Ready`.
 Start-ScheduledTask -TaskName 'PRIMA Backup DB'
 Start-Sleep -Seconds 120
 Get-ScheduledTaskInfo -TaskName 'PRIMA Backup DB' | Select-Object LastRunTime, LastTaskResult, NextRunTime
-Get-Content D:\APLIKASI\prima-web-3\scripts\backup-db.log -Tail 8 -Encoding UTF8
+Get-Content D:\APLIKASI\prima-web-4\scripts\backup-db.log -Tail 8 -Encoding UTF8
 ```
 
 1. `LastTaskResult` **0** (masih `267009` = sedang berjalan, tunggu lalu ulangi).
@@ -1315,8 +1315,8 @@ Lewat PowerShell:
 ```powershell
 $i = Get-ScheduledTaskInfo -TaskName 'PRIMA Backup DB'
 "Terakhir: $($i.LastRunTime)  hasil: $($i.LastTaskResult)  berikutnya: $($i.NextRunTime)"
-Get-Content D:\APLIKASI\prima-web-3\scripts\backup-db.log -Tail 200 -Encoding UTF8 | Select-String 'UPLOAD-OK' | Select-Object -Last 5
-Get-ChildItem D:\APLIKASI\prima-web-3\backups-pending -Filter *.enc -ErrorAction SilentlyContinue
+Get-Content D:\APLIKASI\prima-web-4\scripts\backup-db.log -Tail 200 -Encoding UTF8 | Select-String 'UPLOAD-OK' | Select-Object -Last 5
+Get-ChildItem D:\APLIKASI\prima-web-4\backups-pending -Filter *.enc -ErrorAction SilentlyContinue
 ```
 
 `backups-pending` berisi berkas lebih tua dari kemarin = unggahan gagal terus (token/internet).
@@ -1336,7 +1336,7 @@ sesudah jam backup hilang (kecuali binlog, 15.5). Kerjakan dengan aplikasi dijed
    ```
 2. Dekripsi (butuh `BACKUP_ENC_PASSWORD`, dibaca dari `.env.local` atau variabel lingkungan):
    ```powershell
-   cd D:\APLIKASI\prima-web-3
+   cd D:\APLIKASI\prima-web-4
    node scripts/backup-decrypt.js D:\unduhan\prima-db-2026-11-16-07-46.sql.gz.enc
    ```
    Menghasilkan `prima-db-2026-11-16-07-46.sql`.
@@ -1414,7 +1414,7 @@ Kerjakan berurutan; berhenti di langkah pertama yang gagal.
 ### 18.1 Urutan
 
 ```powershell
-cd D:\APLIKASI\prima-web-3
+cd D:\APLIKASI\prima-web-4
 Start-ScheduledTask -TaskName 'PRIMA Backup DB'      # 1. backup dulu, tunggu UPLOAD-OK di log
 git pull origin main                                  # 2. ambil kode
 npm ci                                                # 3. hanya kalau package.json/package-lock.json berubah
@@ -1422,7 +1422,7 @@ node scripts/check-schema.mjs                         # 4. tabel/kolom/indeks ya
 ```
 
 5. Jalankan **migrasi yang belum pernah masuk**, berurutan, dari
-   `D:\APLIKASI\prima-web-3\docs\migrations\` (lihat 18.2). Ulangi `check-schema` sampai
+   `D:\APLIKASI\prima-web-4\docs\migrations\` (lihat 18.2). Ulangi `check-schema` sampai
    **SINKRON**.
 6. Build & restart:
    ```powershell

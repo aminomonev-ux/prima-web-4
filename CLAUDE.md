@@ -8,7 +8,7 @@
 
 > 📖 **Cheatsheet-nya: `docs/audit/AUDIT-LESSONS-LEARNED.md`** — L1–L70 lengkap + status tiap pelajaran di lingkungan intranet + rangkuman 4 putaran audit BLUD. Baca itu dulu sebelum menyentuh kode. Berkasnya **hanya hidup di komputer lokal** (`.gitignore` → `/docs/audit/`, karena repo ini publik dan isinya temuan keamanan); kalau tidak ada di workspace Anda, mintakan salinannya — jangan di-commit.
 >
-> ⚠️ **Catatan prima-web-3**: folder dokumentasi audit asli repo `prima-web` (`docs/security-audit/`, `docs/audit-v3/`, `docs/audit-V5/`) **tidak ikut ter-copas** ke workspace ini — `docs/audit/` di sini berisi versi ringkasnya.
+> ⚠️ **Catatan prima-web-4**: folder dokumentasi audit asli repo `prima-web` (`docs/security-audit/`, `docs/audit-v3/`, `docs/audit-V5/`) **tidak ikut ter-copas** ke workspace ini — `docs/audit/` di sini berisi versi ringkasnya.
 >
 > 🗂️ **Susunan `docs/`** (dirapikan 2026-11-16, peta lengkap `docs/README.md`): `panduan/` (instalasi & operasi server) · `konsep/<modul>/CONCEPT-*.md` (blud, kinerja, renaksi, lkjip, pk, iki, bba, usulan, rima, sistem) · `migrations/` · `design/` · `session/sentinel/` (data RIMA, dibaca skrip — jangan dipindah) · `schema-mysql.sql` & `registry-akses-baseline.json` (dibaca uji/CI, tetap di akar). Lokal saja: `audit/`, `referensi/`, `konsep-sistem/`. Konsep BARU ditulis langsung di `docs/konsep/<modul>/`. Kalau butuh narasi panjang + potongan kode sebelum/sesudah tiap temuan, sumbernya di repo `prima-web` asli.
 
@@ -61,7 +61,7 @@ Anti-pattern terbaru (2026-06-15): **L66** `sqlInt()` utk `LIMIT`/`OFFSET` (mysq
 ## 🚨 WAJIB — Navigasi Codebase (lean-ctx)
 **DILARANG** membaca file sembarangan atau grep membabi buta. Gunakan tool lean-ctx.
 
-> ℹ️ **Catatan prima-web-3**: `graphify-out/` (knowledge graph) tidak ter-copas ke workspace ini, jadi langkah "baca GRAPH_REPORT.md dulu" & command `/graphify` di-skip. Kalau mau graph, jalankan `/graphify .` untuk generate ulang.
+> ℹ️ **Catatan prima-web-4**: `graphify-out/` (knowledge graph) tidak ter-copas ke workspace ini, jadi langkah "baca GRAPH_REPORT.md dulu" & command `/graphify` di-skip. Kalau mau graph, jalankan `/graphify .` untuk generate ulang.
 
 ### Tool mapping (TIDAK BOLEH dilanggar):
 | ❌ DILARANG | ✅ WAJIB PAKAI |

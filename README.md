@@ -75,8 +75,8 @@ lib/constants.ts     # Roles, status, mapping bidang
 ### 1. Clone & install dependencies
 
 ```bash
-git clone https://github.com/aminomonev-ux/prima-web-3.git
-cd prima-web-3
+git clone https://github.com/aminomonev-ux/prima-web-4.git
+cd prima-web-4
 npm install
 ```
 

@@ -19,7 +19,7 @@
 > dimatikan sementara saat build.
 >
 > Contoh di panduan: username Ubuntu `prima`, hostname `prima-server`, folder aplikasi
-> `/opt/prima/prima-web-3`, domain `prima.<domain>.my.id`. **Ganti dengan milik Anda
+> `/opt/prima/prima-web-4`, domain `prima.<domain>.my.id`. **Ganti dengan milik Anda
 > sendiri.**
 
 ---
@@ -602,8 +602,8 @@ socket (`sudo mysql`); tidak perlu diubah.
 sudo mkdir -p /opt/prima/logs /opt/prima/backup-lampiran
 sudo chown -R "$USER":"$USER" /opt/prima
 cd /opt/prima
-git clone https://github.com/aminomonev-ux/prima-web-3.git
-cd prima-web-3
+git clone https://github.com/aminomonev-ux/prima-web-4.git
+cd prima-web-4
 npm ci
 ```
 
@@ -634,7 +634,7 @@ node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"       #
 ### 6.3 Menulis `.env.local`
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 nano .env.local
 ```
 
@@ -694,7 +694,7 @@ BACKUP_LAMPIRAN_DIR="/opt/prima/backup-lampiran"
 Simpan (`Ctrl+O`, Enter, `Ctrl+X`), lalu kunci izinnya:
 
 ```bash
-chmod 600 /opt/prima/prima-web-3/.env.local
+chmod 600 /opt/prima/prima-web-4/.env.local
 ```
 
 Hal yang sering keliru:
@@ -728,7 +728,7 @@ ubah `.env.local` + `prima.config.js` + build ulang + restart.
 ### 7.1 Impor skema (sekali saja)
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 mysql -u prima -p prima_db < docs/schema-mysql.sql
 ```
 
@@ -756,7 +756,7 @@ penuh lebih dari sejam yang pertama. Pastikan swap aktif (`swapon --show` → 8 
 aplikasi belum jalan.
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 pm2 stop prima 2>/dev/null || true
 sudo systemctl stop mysql
 NODE_OPTIONS="--max-old-space-size=3584" npm run build 2>&1 | tee /tmp/build.log; echo "EXIT=${PIPESTATUS[0]}"
@@ -815,7 +815,7 @@ module.exports = {
     name: 'prima',
     script: 'node_modules/next/dist/bin/next',
     args: 'start -H 127.0.0.1 -p 3000',
-    cwd: '/opt/prima/prima-web-3',
+    cwd: '/opt/prima/prima-web-4',
     exec_mode: 'fork',
     instances: 1,
     autorestart: true,
@@ -1082,7 +1082,7 @@ set -u
 ENDPOINT="${1:-}"
 if [ -z "$ENDPOINT" ]; then echo "pakai: $0 <endpoint>"; exit 2; fi
 
-APP="/opt/prima/prima-web-3"
+APP="/opt/prima/prima-web-4"
 LOG="/opt/prima/logs/cron.log"
 LOCK="/tmp/prima-cron-${ENDPOINT}.lock"
 mkdir -p "$(dirname "$LOG")"
@@ -1328,7 +1328,7 @@ tidak bisa dibuka saat restore.
 Jangan pasang jadwal sebelum skrip terbukti jalan:
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 node scripts/backup-db.js
 ```
 
@@ -1361,7 +1361,7 @@ cat > /opt/prima/backup-harian.sh <<'EOF'
 # Aman dipanggil lagi dari @reboot: kalau backup hari ini sudah terunggah ke Drive
 # dan tidak ada antrean, dilewati (tidak membuat backup kembar).
 set -u
-APP="/opt/prima/prima-web-3"
+APP="/opt/prima/prima-web-4"
 LOG="$APP/scripts/backup-db.log"
 KRONIK="/opt/prima/logs/backup-cron.log"
 HARI=$(TZ=Asia/Jakarta date +%F)
@@ -1403,9 +1403,9 @@ Coba buktikan:
 
 ```bash
 /opt/prima/backup-harian.sh; echo "kode keluar: $?"
-tail -n 12 /opt/prima/prima-web-3/scripts/backup-db.log
+tail -n 12 /opt/prima/prima-web-4/scripts/backup-db.log
 tail -n 5 /opt/prima/logs/backup-cron.log
-ls -la /opt/prima/prima-web-3/backups-pending
+ls -la /opt/prima/prima-web-4/backups-pending
 ```
 
 Menjalankan `/opt/prima/backup-harian.sh` **dua kali** dalam hari yang sama: yang kedua
@@ -1450,8 +1450,8 @@ hari lalu. Tekan **UJI SEKARANG** untuk memeriksa token & folder.
 Dari terminal:
 
 ```bash
-tail -n 200 /opt/prima/prima-web-3/scripts/backup-db.log | grep 'UPLOAD-OK' | tail -n 5
-ls -la /opt/prima/prima-web-3/backups-pending
+tail -n 200 /opt/prima/prima-web-4/scripts/backup-db.log | grep 'UPLOAD-OK' | tail -n 5
+ls -la /opt/prima/prima-web-4/backups-pending
 tail -n 20 /opt/prima/logs/backup-cron.log
 crontab -l
 ```
@@ -1468,7 +1468,7 @@ sesudah jam backup hilang. Kerjakan dengan aplikasi berhenti (`pm2 stop prima`).
    ```
 3. Dekripsi (butuh `BACKUP_ENC_PASSWORD`; dibaca dari `.env.local` atau env):
    ```bash
-   cd /opt/prima/prima-web-3
+   cd /opt/prima/prima-web-4
    node scripts/backup-decrypt.js /opt/prima/restore/prima-db-2026-12-18-12-00.sql.gz.enc
    ```
    Menghasilkan `prima-db-2026-12-18-12-00.sql` di folder yang sama.
@@ -1484,7 +1484,7 @@ sesudah jam backup hilang. Kerjakan dengan aplikasi berhenti (`pm2 stop prima`).
    ```
 6. Periksa skema lalu nyalakan aplikasi:
    ```bash
-   cd /opt/prima/prima-web-3
+   cd /opt/prima/prima-web-4
    node scripts/check-schema.mjs
    pm2 start prima
    ```
@@ -1497,7 +1497,7 @@ Backup yang belum pernah dicoba dipulihkan belum tentu backup. Pulihkan ke datab
 
 ```bash
 sudo mkdir -p /opt/prima/restore-uji && sudo chown "$USER":"$USER" /opt/prima/restore-uji && chmod 700 /opt/prima/restore-uji
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 node scripts/backup-decrypt.js /path/prima-db-….sql.gz.enc /opt/prima/restore-uji/uji.sql
 sed -i 's/`prima_db`/`prima_uji`/g' /opt/prima/restore-uji/uji.sql
 sudo mysql -e "DROP DATABASE IF EXISTS prima_uji;"
@@ -1536,7 +1536,7 @@ Disk laptop kecil: binlog 7 hari bisa memakan ruang; periksa `df -h` berkala.
 
 | Frekuensi | Pemeriksaan |
 |---|---|
-| Harian | `pm2 status`; `free -h`; `df -h`; `tail -n 20 /opt/prima/prima-web-3/scripts/backup-db.log`; `tail -n 5 /opt/prima/logs/cron.log`; suhu/kipas |
+| Harian | `pm2 status`; `free -h`; `df -h`; `tail -n 20 /opt/prima/prima-web-4/scripts/backup-db.log`; `tail -n 5 /opt/prima/logs/cron.log`; suhu/kipas |
 | Mingguan | `sudo apt update && sudo apt list --upgradable`; hasil backup di Admin Panel; `systemctl status cloudflared`; `journalctl -u cloudflared -n 50 --no-pager` |
 | Bulanan | Uji restore (§13.4); UJI SEKARANG di Drive & Backup; `sudo apt full-upgrade -y` (lalu reboot bila perlu); periksa ukuran log & disk |
 | 6 bulan | Uji restore penuh + catat; periksa akun Google/token; tinjau akun & hak akses PRIMA |
@@ -1574,7 +1574,7 @@ Pembaruan keamanan Ubuntu rutin aman; reboot sesudah pembaruan kernel lalu pasti
 ### 15.1 Urutan
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 node scripts/backup-db.js                         # 1. backup dulu, tunggu UPLOAD-OK di log
 pm2 stop prima                                    # 2. hentikan aplikasi
 git pull origin main                              # 3. ambil kode

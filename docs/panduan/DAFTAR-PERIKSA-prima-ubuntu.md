@@ -88,7 +88,7 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
 
 - [ ] Skema sinkron dan sakelar lengkap
   ```bash
-  cd /opt/prima/prima-web-3
+  cd /opt/prima/prima-web-4
   node scripts/check-schema.mjs
   node scripts/cek-tahap-0.mjs
   ```
@@ -178,7 +178,7 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
 
 - [ ] Backup manual berhasil
   ```bash
-  cd /opt/prima/prima-web-3
+  cd /opt/prima/prima-web-4
   node scripts/backup-db.js
   ```
   Tunggu sampai prompt kembali. Log harus memuat `[DUMP-OK]`, `[UPLOAD-OK]`, `[DONE]`,
@@ -237,7 +237,7 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
 Salin-tempel sekali jalan (dari user `prima`):
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 printf 'node        : %s\n' "$(node -v)"
 printf 'npm         : %s\n' "$(npm -v)"
 printf 'swap        : %s\n' "$(free -h | awk '/Swap/{print $2}')"
@@ -261,7 +261,7 @@ Di Ubuntu dengan RAM kecil (4 GB), hentikan MySQL dulu supaya memori cukup untuk
 Jalankan berurutan:
 
 ```bash
-cd /opt/prima/prima-web-3
+cd /opt/prima/prima-web-4
 pm2 stop prima                                    # opsional, aplikasi berhenti sesaat
 git pull origin main                              # ambil kode terbaru
 sudo systemctl stop mysql                         # wajib di RAM 4 GB

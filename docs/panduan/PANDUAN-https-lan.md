@@ -526,7 +526,7 @@ Setiap skrip harus menampilkan baris ber-`127.0.0.1:3000`, tidak ada yang `local
 
 ### 9.4 `.env.local`
 
-Buka `D:\APLIKASI\prima-web-3\.env.local` di Notepad:
+Buka `D:\APLIKASI\prima-web-4\.env.local` di Notepad:
 
 | Baris | Sebelum | Sesudah | Kenapa |
 |---|---|---|---|
@@ -537,7 +537,7 @@ Buka `D:\APLIKASI\prima-web-3\.env.local` di Notepad:
 `NEXT_PUBLIC_APP_URL` ditanam ke hasil build, jadi **build ulang wajib**:
 
 ```powershell
-cd D:\APLIKASI\prima-web-3
+cd D:\APLIKASI\prima-web-4
 npm run build
 ```
 
