@@ -664,7 +664,11 @@ NODE_ENV="production"
 # HTTPS: biarkan "true" (atau hapus baris ini). JANGAN "false" kalau tidak yakin.
 COOKIE_SECURE="true"
 # Dipakai hanya karena port 3000 tidak bisa diakses langsung (bind 127.0.0.1, §8).
-# Kalau aplikasi juga dibuka langsung dari LAN, isi "false".
+# Saat "true", IP dibaca dari Cf-Connecting-Ip (Cloudflare Tunnel) -> X-Real-IP -> XFF.
+# SEMUA perangkat kantor lewat tunnel bisa tampil dengan satu IP publik yang sama;
+# blokir IP otomatis mengecualikan IP yang punya sesi aktif Super Admin dan daftar
+# app_config `blokir_ip_atur.dikecualikan` (isi IP/CIDR kantor di situ). Kalau
+# aplikasi juga dibuka langsung dari LAN, isi "false" (klien LAN bisa memalsukan header IP).
 TRUST_PROXY_HEADERS="true"
 
 # ─── Google Drive (isi di §11) ─────────────────
@@ -1586,6 +1590,10 @@ node scripts/check-schema.mjs                     # 5. tabel/kolom/indeks yang b
    sudah berisi data (aturan lengkap: `PANDUAN-instalasi-prima.md` §18.2). Catat sendiri
    migrasi yang sudah dijalankan di `/opt/prima/migrasi-dijalankan.txt`. Ulangi
    `check-schema` sampai **SINKRON**.
+   Rilis blokir IP (2026-12-20) WAJIB menjalankan `docs/migrations/migration-blokir-ip.sql`
+   (tabel `ip_blokir`, aman diulang) SEBELUM kode di-deploy: login, `getSession`, cron
+   Penjaga, dan panel Blokir IP membaca tabelnya:
+   `mysql -u prima -p prima_db < /opt/prima/prima-web-4/docs/migrations/migration-blokir-ip.sql`.
 7. Build & nyalakan:
    ```bash
    sudo systemctl stop mysql

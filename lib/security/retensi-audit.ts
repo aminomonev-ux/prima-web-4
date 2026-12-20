@@ -93,7 +93,7 @@ export const RETENSI_PERISTIWA: Record<AuditEventType, KelasRetensi> = {
   PROMOTION_BOOTSTRAP_SUPER_ADMIN: P, PROMOTION_PROBATION_REVOKED: P,
   PROMOTION_RECOVERY_USED: P, PROMOTION_RECOVERY_DENIED: P,
   // Penjaga — mengubah ambang = mengubah apa yang dilihat pemantau; penanganan dugaan = keputusan keamanan
-  PENJAGA_ATURAN_UBAH: P, PENJAGA_INSIDEN_UBAH: P,
+  PENJAGA_ATURAN_UBAH: P, PENJAGA_INSIDEN_UBAH: P, IP_DIBLOKIR: P, IP_BLOKIR_DICABUT: P,
 };
 
 /**

@@ -8,6 +8,7 @@ import PenjagaPemeliharaan from '@/components/guards/PenjagaPemeliharaan';
 import SentinelProvider from '@/components/sentinel/SentinelProvider';
 import { LampirProvider } from '@/lib/sentinel/lampir-store';
 import ThemeInit from '@/components/ui/ThemeInit';
+import { LoncengKeamanan } from '@/components/ui/LoncengKeamanan';
 import { sql, queryOne } from '@/lib/data/db';
 
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <BfcacheGuard userId={Number(userId)} />
       <SessionKeepAlive />
       <PenjagaPemeliharaan />
+      {role === 'SUPER_ADMIN' && <LoncengKeamanan />}
       {/* RIMA F1: bot pengawas di-mount SEKALI untuk seluruh dashboard (CONCEPT §8).
           role diteruskan untuk navigasi sadar-akses (F5b, G18).
           LampirProvider (§23): RAM store hasil parse lampiran chat — di ATAS Sentinel

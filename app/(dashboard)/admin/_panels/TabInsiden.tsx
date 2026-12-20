@@ -15,6 +15,7 @@ import {
 } from '@/lib/admin/penjaga-aturan';
 import type { Keadaan } from '@/lib/admin/jadwal-cron';
 import { KartuLogin } from './KartuLogin';
+import { BlokirIpPanel } from './BlokirIpPanel';
 
 interface BarisInsiden {
   id: number; kode: KodeAturan; label: string; tingkat: Tingkat; status: StatusInsiden;
@@ -132,6 +133,8 @@ export function TabInsiden({ pintasan }: { pintasan: PintasanInsiden }) {
       </div>
 
       <KartuLogin segarkan={segarLogin} />
+
+      <BlokirIpPanel />
 
       {cron && cron.keadaan !== 'hijau' && (
         <div className="ap-sk-ingat">

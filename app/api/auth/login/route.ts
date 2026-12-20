@@ -9,6 +9,12 @@ import { checkRateLimit, getClientIp } from '@/lib/security/ratelimit';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { addNotif, NOTIF_SUPER_ADMIN } from '@/lib/services/notifications';
 import { alasanLoginDitahan } from '@/lib/security/jadwal-keluar-data';
+import { ipDiblokir, blokirBilaMelewatiAmbang } from '@/lib/security/blokir-data';
+import { buatPenahanLog } from '@/lib/security/blokir-ip';
+
+// Percobaan berulang dari IP terblokir tidak perlu satu baris audit per permintaan — cukup sekali per 5 menit
+// per IP supaya penyerang tidak bisa membanjiri audit_log.
+const bolehCatatBlokir = buatPenahanLog(5 * 60_000);
 import crypto from 'crypto';
 import type { User } from '@/types';
 
@@ -32,6 +38,21 @@ export async function POST(req: NextRequest) {
   try {
     const ip = getClientIp(req);
 
+    // Blokir IP (otomatis sesudah ambang gagal, atau manual SA) ditolak SEBELUM bcrypt.
+    const blok = await ipDiblokir(ip);
+    if (blok.diblokir) {
+      if (bolehCatatBlokir(ip, Date.now())) {
+        await writeAuditLog({ req, eventType: 'LOGIN_BLOCKED', detail: `IP diblokir (${ip})` });
+      }
+      const headers: Record<string, string> = blok.sisaMenit > 0 ? { 'Retry-After': String(blok.sisaMenit * 60) } : {};
+      return NextResponse.json(
+        { ok: false, message: blok.sisaMenit > 0
+          ? `Akses dari jaringan ini diblokir sementara. Coba lagi dalam ${blok.sisaMenit} menit.`
+          : 'Akses dari jaringan ini diblokir. Hubungi Super Admin.' },
+        { status: 403, headers }
+      );
+    }
+
     // ── Rem 1 (KASAR, sebelum body dibaca) ────────────────────────────────────
     // Menahan banjir permintaan dari satu sumber supaya CPU tidak habis oleh
     // bcrypt yang memang sengaja lambat. Longgar (LOGIN_IP_BURST) karena tanpa
@@ -40,6 +61,7 @@ export async function POST(req: NextRequest) {
     const rlIp = await checkRateLimit(`login-ip:${ip}`, LOGIN_IP_BURST, RATE_LIMIT_WINDOW_SECONDS);
     if (!rlIp.allowed) {
       await writeAuditLog({ req, eventType: 'LOGIN_BLOCKED', detail: `IP burst limited (${ip})` });
+      await blokirBilaMelewatiAmbang(ip);
       return NextResponse.json(
         { ok: false, message: `Terlalu banyak percobaan. Coba lagi dalam ${rlIp.resetIn} detik.` },
         { status: 429, headers: { 'Retry-After': String(rlIp.resetIn) } }
@@ -73,6 +95,7 @@ export async function POST(req: NextRequest) {
         req, eventType: 'LOGIN_BLOCKED', username,
         detail: `Rate limited per-user (${rlUser.resetIn}s)`,
       });
+      await blokirBilaMelewatiAmbang(ip);
       return NextResponse.json(
         { ok: false, message: `Terlalu banyak percobaan. Coba lagi dalam ${rlUser.resetIn} detik.` },
         { status: 429, headers: { 'Retry-After': String(rlUser.resetIn) } }
@@ -97,6 +120,8 @@ export async function POST(req: NextRequest) {
     const invalidMsg = 'Username atau password salah';
     if (!users.length) {
       await verifyPassword(password, DUMMY_HASH);
+      await writeAuditLog({ req, eventType: 'LOGIN_FAILED', username, detail: 'Username tidak dikenal' });
+      await blokirBilaMelewatiAmbang(ip);
       return NextResponse.json({ ok: false, message: invalidMsg }, { status: 401 });
     }
 
@@ -117,6 +142,7 @@ export async function POST(req: NextRequest) {
         req, eventType: 'LOGIN_BLOCKED', userId: user.id, username: user.username,
         detail: `Status=${user.status}, email_verified=${user.email_verified}`,
       });
+      await blokirBilaMelewatiAmbang(ip);
       return NextResponse.json({ ok: false, message: invalidMsg }, { status: 401 });
     }
 
@@ -158,6 +184,7 @@ export async function POST(req: NextRequest) {
         );
       }
       await writeAuditLog({ req, eventType: 'LOGIN_FAILED', userId: user.id, username: user.username, detail: `Attempt ${newAttempts}/${MAX_LOGIN_ATTEMPTS}` });
+      await blokirBilaMelewatiAmbang(ip);
       return NextResponse.json(
         { ok: false, message: invalidMsg },
         { status: 401 }

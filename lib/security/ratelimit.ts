@@ -185,17 +185,36 @@ export async function checkRateLimit(
  */
 const PERCAYA_HEADER_PROXY = process.env.TRUST_PROXY_HEADERS === 'true';
 
-// Leftmost X-Forwarded-For dapat di-spoof attacker (client-set header di-append
-// oleh proxy), jadi yang dibaca RIGHTMOST — entry yang ditambahkan proxy terdekat.
-// Tidak pakai `request.ip` karena dihapus di Next.js 15+.
-export function getClientIp(req: Request): string {
-  if (!PERCAYA_HEADER_PROXY) return 'unknown';
-  const realIp = (req.headers as Headers).get('x-real-ip');
-  if (realIp && realIp.trim()) return realIp.trim();
-  const xff = (req.headers as Headers).get('x-forwarded-for');
+function percayaProxy(): boolean {
+  return process.env.TRUST_PROXY_HEADERS === 'true' || PERCAYA_HEADER_PROXY;
+}
+
+/**
+ * Alamat IP klien dari header. Cloudflare Tunnel MENIMPA `cf-connecting-ip` dengan IP asli
+ * (klien tidak bisa memalsukannya lewat tunnel), jadi ia didahulukan sebelum `x-real-ip`
+ * (Nginx) dan X-Forwarded-For paling kanan (entry yang ditambahkan proxy terdekat).
+ * Tanpa proxy tepercaya hasilnya selalu 'unknown' — header IP bisa dikarang klien LAN.
+ */
+export function getClientIpFromHeaders(headers: Headers): string {
+  if (!percayaProxy()) return 'unknown';
+  const ambil = (nama: string) => {
+    const v = headers.get(nama);
+    const s = v ? v.split(',')[0].trim() : '';
+    return s && s.length <= 45 ? s : '';
+  };
+  const cf = ambil('cf-connecting-ip');
+  if (cf) return cf;
+  const realIp = ambil('x-real-ip');
+  if (realIp) return realIp;
+  const xff = headers.get('x-forwarded-for');
   if (xff) {
     const parts = xff.split(',').map(s => s.trim()).filter(Boolean);
     if (parts.length) return parts[parts.length - 1]; // rightmost = trusted-by-proxy
   }
   return 'unknown';
+}
+
+// Tidak pakai `request.ip` karena dihapus di Next.js 15+.
+export function getClientIp(req: Request): string {
+  return getClientIpFromHeaders(req.headers as Headers);
 }

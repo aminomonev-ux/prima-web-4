@@ -292,6 +292,22 @@ CREATE TABLE IF NOT EXISTS penjaga_insiden (
   INDEX idx_pi_kode_akun (kode, user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ─── BLOKIR IP (migration-blokir-ip.sql) ────────────────────────────────────
+-- Blokir otomatis (ambang gagal login per IP) & manual. Sampai NULL = sampai dicabut.
+CREATE TABLE IF NOT EXISTS ip_blokir (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  ip            VARCHAR(45)  NOT NULL,
+  alasan        VARCHAR(255) NOT NULL,
+  sumber        ENUM('OTOMATIS','MANUAL') NOT NULL DEFAULT 'OTOMATIS',
+  sampai        DATETIME     NULL,
+  oleh          VARCHAR(50)  NULL,
+  dicabut_pada  DATETIME     NULL,
+  dicabut_oleh  VARCHAR(50)  NULL,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ip_blokir_aktif (ip, dicabut_pada, sampai),
+  INDEX idx_ip_blokir_waktu (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ─── RIMA UNANSWERED (#2 fail-log mining + RAL-2/3 active learning) ──────────
 -- Pertanyaan Rima yang gagal dijawab classifier + telemetri belajar (klik
 -- kandidat A5, thumbs, label admin). Teks di-redaksi PII di klien + server

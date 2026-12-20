@@ -1,10 +1,12 @@
 // ─── PRIMA — Auth Utilities ───────────────────────────────────────────────────
 import { SignJWT, jwtVerify } from 'jose';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import type { SessionPayload } from '@/types';
 import { SESSION_DURATION_HOURS, SESSION_INACTIVE_MINUTES, SESSION_ABSOLUTE_LIFETIME_HOURS, BCRYPT_COST } from '@/lib/constants';
 import { sql } from '@/lib/data/db';
 import { KUNCI_JADWAL_KELUAR, bacaJadwal, sesiKenaKeluar } from '@/lib/security/jadwal-keluar';
+import { getClientIpFromHeaders } from '@/lib/security/ratelimit';
+import { ipDiblokir } from '@/lib/security/blokir-data';
 
 // SEC-C1: NO fallback. Refuse to start if JWT_SECRET is missing/weak.
 const _rawSecret = process.env.JWT_SECRET;
@@ -83,6 +85,16 @@ export async function getSession(): Promise<SessionPayload | null> {
   if (!token) return null;
   const payload = await verifyToken(token);
   if (!payload) return null;
+
+  // Blokir IP berlaku untuk SEMUA route ber-sesi, bukan cuma halaman login.
+  // Fail-open bila pembacaan gagal: tabel belum dimigrasi / DB sibuk tidak boleh mengunci semua orang.
+  try {
+    const ip = getClientIpFromHeaders(await headers());
+    if ((await ipDiblokir(ip)).diblokir) {
+      buangCookieSesi(cookieStore);
+      return null;
+    }
+  } catch { /* lanjut dengan sesi yang sudah terverifikasi */ }
 
   // SEC-C3: enforce session revocation — invalidated session cannot resume
   //

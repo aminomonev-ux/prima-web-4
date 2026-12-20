@@ -464,7 +464,7 @@ pernah masuk git** dan tidak boleh dikirim lewat WhatsApp/email.
 | `NEXT_PUBLIC_APP_URL` | ya | **persis** alamat yang diketik pemakai, termasuk `http://`/`https://` dan port. Salah = tidak ada galat, tapi tautan di email mengarah ke tempat lain |
 | `NODE_ENV` | ya | `production` |
 | `COOKIE_SECURE` | **ya bila HTTP** | `false` kalau diakses lewat `http://` (LAN tanpa HTTPS). Tanpa ini login "berhasil" lalu terlempar balik ke halaman login, tanpa pesan. Hapus kalau sudah HTTPS |
-| `TRUST_PROXY_HEADERS` | ya | `false`; `true` HANYA kalau Nginx berdiri di depan DAN port 3000 tertutup dari jaringan (§11.2) |
+| `TRUST_PROXY_HEADERS` | ya | `false`; `true` HANYA kalau Nginx/cloudflared berdiri di depan DAN port 3000 hanya didengarkan di `127.0.0.1`/tertutup dari jaringan (§11.2). Saat `true`, IP dibaca dari `Cf-Connecting-Ip` (Cloudflare Tunnel) → `X-Real-IP` (Nginx) → `X-Forwarded-For` paling kanan. Perlu `migration-blokir-ip.sql` sebelum deploy (§18.2) |
 | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` / `_REFRESH_TOKEN` | untuk Drive | §12. Kosong = semua fitur arsip gagal **diam-diam** |
 | `GOOGLE_DRIVE_FOLDER_ID_ROOT` | untuk Drive | ID folder induk (§12.4). Mengalahkan semua `GOOGLE_DRIVE_FOLDER_ID_*` lain |
 | `GOOGLE_DRIVE_FOLDER_ID`, `_LKJIP`, `_BBA`, `_BLUD_JSON`, `_BACKUP`, `_SALINAN` | tidak | hanya kalau TANPA folder induk — satu folder per tujuan |
@@ -1008,11 +1008,18 @@ server {
 Sesudah HTTPS berjalan:
 
 - hapus `COOKIE_SECURE=false`, ubah `NEXT_PUBLIC_APP_URL` ke `https://…`;
-- `TRUST_PROXY_HEADERS="true"` — **hanya** sesudah port 3000 ditutup dari jaringan. Header
-  `X-Real-IP` bisa dikarang siapa pun yang bisa melewati Nginx, dan yang mengarangnya
-  menembus semua rem berkunci IP;
+- `TRUST_PROXY_HEADERS="true"` — **hanya** sesudah port 3000 ditutup dari jaringan dan hanya
+  didengarkan di `127.0.0.1`. Header `X-Real-IP`/`X-Forwarded-For` bisa dikarang siapa pun yang bisa
+  melewati Nginx, dan yang mengarangnya menembus semua rem berkunci IP; klien LAN yang menembak port
+  3000 langsung juga bisa memalsukan `Cf-Connecting-IP`;
 - `X-Forwarded-Proto` wajib diteruskan — tanpa itu cookie sesi bisa gagal dipasang;
-- buka port 443 di firewall, **tutup** port 3000 dari jaringan.
+- buka port 443 di firewall, **tutup** port 3000 dari jaringan (dan pastikan PM2 hanya bind `127.0.0.1`);
+- **Cloudflare Tunnel**: `cloudflared` di laptop server mengirim IP asli di `Cf-Connecting-Ip` dan menimpanya,
+  jadi tidak bisa dipalsukan lewat tunnel. Aplikasi membacanya saat `TRUST_PROXY_HEADERS=true`; cukup syarat
+  port 3000 hanya di `127.0.0.1`. Tapi ingat: semua pemakai di kantor yang keluar lewat satu internet bisa
+  tampil dengan **satu IP publik yang sama**. Karena itu blokir IP otomatis mengecualikan IP yang sedang
+  dipakai sesi aktif Super Admin dan IP di `blokir_ip_atur.dikecualikan` (isi IP/CIDR kantor di situ agar
+  seluruh kantor tidak ikut terblokir bila satu perangkat brute force).
 
 Kunci akun (5× salah → 15 menit) disimpan per pengguna di MySQL dan tidak pernah menular
 ke rekan; yang dipengaruhi IP hanya rem per-IP (antrean beberapa detik).
@@ -1467,6 +1474,9 @@ supaya PDF Perjanjian Kinerja bisa dibuat; tidak perlu build ulang untuk itu.
   RAB sub kegiatan Rencana Aksi (2026-12-08): `migration-renaksi-rab.sql` (dua tabel baru, aman diulang) — jalankan SEBELUM
   kodenya dipasang: menu RAB, hapus indikator sub kegiatan, ganti nama di Data Entry, dan Impor Renaksi membaca tabelnya.
   Lalu `migration-renaksi-rab-uid-tingkat.sql` (kolom identitas & tingkat baris RAB; sekali saja — diulang = galat 1060, aman diabaikan).
+  Blokir IP otomatis (2026-12-20): `migration-blokir-ip.sql` (tabel `ip_blokir`, aman diulang) — **WAJIB dijalankan
+  SEBELUM kode di-deploy**: login, `getSession`, cron Penjaga, dan panel Blokir IP di tab Insiden membaca tabelnya.
+  Tidak perlu build ulang untuk migrasinya; build + restart tetap mengikuti langkah 6.
 - Isian `.env.local` bukan SQL — jangan dijalankan di HeidiSQL (§6).
 - Migrasi perbaikan akses 2026-09-14 — keduanya aman diulang:
   `migration-hapus-sakelar-yatim.sql` (buang tiga sakelar tanpa modul) dan

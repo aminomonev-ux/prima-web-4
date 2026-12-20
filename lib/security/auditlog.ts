@@ -288,7 +288,10 @@ export type AuditEventType =
   | 'PROMOTION_RECOVERY_DENIED'       // CLI recovery dengan secret salah / used / target invalid
   // ─── Penjaga (Pusat Kendali Tahap 7) ─────────────────────────────────────
   | 'PENJAGA_ATURAN_UBAH'             // ambang/jendela/masa tenang aturan pantau diubah (lama → baru, §5.2)
-  | 'PENJAGA_INSIDEN_UBAH';           // status dugaan diubah SA (Periksa/Selesai/Abaikan + alasan)
+  | 'PENJAGA_INSIDEN_UBAH'            // status dugaan diubah SA (Periksa/Selesai/Abaikan + alasan)
+  // ─── Blokir IP ────────────────────────────────────────────────────────────
+  | 'IP_DIBLOKIR'                     // otomatis (ambang gagal login) atau manual dari Admin Panel
+  | 'IP_BLOKIR_DICABUT';              // blokir dicabut SA
 
 /**
  * Sudah ketahuan bahwa basis data ini belum menjalankan

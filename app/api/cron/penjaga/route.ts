@@ -8,6 +8,7 @@ import { verifyCronSecret } from '@/lib/security/cron-auth';
 import { denganDenyut } from '@/lib/admin/denyut-cron';
 import { jalankanPenjaga } from '@/lib/admin/penjaga-data';
 import { terapkanPembekuan } from '@/lib/security/pembekuan-data';
+import { jalankanSapuBlokir } from '@/lib/security/blokir-data';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,9 @@ export async function POST(req: NextRequest) {
       // Terpisah dari pemantau: peralihan yang gagal tidak boleh menghentikan pembacaan audit, dan sebaliknya.
       let beku = 'ok';
       try { await terapkanPembekuan(true); } catch (e) { console.error('[cron penjaga] penghentian penyimpanan', e); beku = 'gagal'; }
-      return NextResponse.json({ ok: true, ...(await jalankanPenjaga()), beku });
+      const hasil = await jalankanPenjaga();
+      const blokir = await jalankanSapuBlokir();
+      return NextResponse.json({ ok: true, ...hasil, beku, blokir });
     } catch (e) {
       console.error('[cron penjaga]', e);
       return NextResponse.json({ ok: false, message: e instanceof Error ? e.message.slice(0, 200) : 'Terjadi kesalahan server.' }, { status: 500 });
