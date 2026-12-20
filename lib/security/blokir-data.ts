@@ -1,12 +1,12 @@
 // lib/security/blokir-data.ts — daftar blokir IP (SERVER). Aturan murni: blokir-ip.ts.
-import { sql, sqlInt, queryMany, withTransaction, toMysqlDatetime } from '@/lib/data/db';
+import { sql, sqlInt, queryMany, withTransaction, toMysqlDatetime, type Penanya } from '@/lib/data/db';
 import { acquireBludLock } from '@/lib/data/locks';
 import { addNotif, NOTIF_SUPER_ADMIN } from '@/lib/services/notifications';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
 import { SESSION_INACTIVE_MINUTES } from '@/lib/constants';
 import {
-  alasanPengecualian, alasanTakBisaDiblokir, bacaPolaBlokir, ipSah, KUNCI_ATUR_BLOKIR,
-  type PolaBlokir, type SumberBlokir,
+  alasanPengecualian, alasanTakBisaDiblokir, bacaPolaBlokir, ipSah, KUNCI_ATUR_BLOKIR, rapikanIp,
+  BlokirDitolakError, type PolaBlokir, type SumberBlokir,
 } from './blokir-ip';
 
 export interface BarisBlokir {
@@ -21,9 +21,9 @@ let cache: { pada: number; peta: Map<string, number | null> } | null = null;
 
 function invalidasi() { cache = null; }
 
-export async function bacaAturBlokir(): Promise<PolaBlokir> {
+export async function bacaAturBlokir(pen: Penanya = sql): Promise<PolaBlokir> {
   try {
-    const r = await queryMany<{ value: unknown }>(sql`SELECT value FROM app_config WHERE \`key\` = ${KUNCI_ATUR_BLOKIR} LIMIT 1`);
+    const r = await pen`SELECT value FROM app_config WHERE \`key\` = ${KUNCI_ATUR_BLOKIR} LIMIT 1` as Array<{ value: unknown }>;
     return bacaPolaBlokir(r[0]?.value);
   } catch { return bacaPolaBlokir(null); }
 }
@@ -39,7 +39,7 @@ async function muatPeta(): Promise<Map<string, number | null>> {
        WHERE dicabut_pada IS NULL AND (sampai IS NULL OR sampai > NOW())`);
     for (const r of rows) {
       const s = r.sampai == null ? null : Number(r.sampai) * 1000;
-      if (s === null || s > now) peta.set(String(r.ip), s);
+      if (s === null || s > now) peta.set(rapikanIp(String(r.ip)), s);
     }
   } catch { /* tabel belum ada (migrasi belum jalan) = belum ada blokir, aplikasi tetap jalan */ }
   cache = { pada: now, peta };
@@ -47,7 +47,7 @@ async function muatPeta(): Promise<Map<string, number | null>> {
 }
 
 export async function ipDiblokir(ip: string): Promise<StatusBlokir> {
-  const bersih = (ip ?? '').trim();
+  const bersih = rapikanIp(ip);
   if (!bersih || bersih === 'unknown') return { diblokir: false, sampai: null, sisaMenit: 0 };
   const peta = await muatPeta();
   if (!peta.has(bersih)) return { diblokir: false, sampai: null, sisaMenit: 0 };
@@ -64,41 +64,44 @@ export async function ipDiblokir(ip: string): Promise<StatusBlokir> {
   };
 }
 
-async function punyaSesiSuperAdminAktif(ip: string): Promise<boolean> {
+async function punyaSesiSuperAdminAktif(ip: string, pen: Penanya = sql): Promise<boolean> {
   try {
-    const r = await queryMany<{ x: unknown }>(sql`
+    const r = await pen`
       SELECT 1 AS x
         FROM user_sessions s
         JOIN users u ON u.id = s.user_id
-       WHERE s.ip_address = ${ip.trim()}
+       WHERE s.ip_address = ${rapikanIp(ip)}
          AND s.invalidated_at IS NULL
          AND s.last_active >= NOW() - INTERVAL ${sqlInt(SESSION_INACTIVE_MINUTES)} MINUTE
          AND u.role = 'SUPER_ADMIN' AND u.status = 'AKTIF'
-       LIMIT 1`);
+       LIMIT 1` as Array<{ x: unknown }>;
     return r.length > 0;
   } catch { return false; }
 }
 
 /** Alasan IP tidak boleh diblokir sekarang (null = boleh). Dipakai jalur otomatis DAN manual. */
-export async function alasanTidakBolehDiblokir(ip: string): Promise<string | null> {
-  const atur = await bacaAturBlokir();
+export async function alasanTidakBolehDiblokir(ip: string, pen: Penanya = sql): Promise<string | null> {
+  const atur = await bacaAturBlokir(pen);
   const dasar = alasanTakBisaDiblokir(ip);
   if (dasar) return dasar;
-  const sesiSa = await punyaSesiSuperAdminAktif(ip.trim());
+  const sesiSa = await punyaSesiSuperAdminAktif(ip, pen);
   return alasanPengecualian(ip, atur, sesiSa);
 }
 
 export async function blokirIp(ip: string, p: {
   alasan: string; sumber: SumberBlokir; lamaMenit: number | null; oleh: string | null;
 }): Promise<{ id: number; baru: boolean }> {
-  const tolak = alasanTakBisaDiblokir(ip);
-  if (tolak) throw new Error(tolak);
-  const bersih = ip.trim();
+  const bersih = rapikanIp(ip);
+  const tolak = alasanTakBisaDiblokir(bersih);
+  if (tolak) throw new BlokirDitolakError(tolak);
   const alasan = p.alasan.trim().slice(0, 255) || 'Diblokir';
   const baruSampaiMs = p.lamaMenit == null ? null : Date.now() + p.lamaMenit * 60_000;
   const hasil = await withTransaction(async ({ tx }) => {
     // Serialisasi per IP: dua kegagalan bersamaan tidak boleh melahirkan dua baris aktif.
     await acquireBludLock(tx, 'ip_blokir', bersih);
+    // L69: cek pengecualian di bawah kunci & di transaksi yang sama, memakai tx (bukan koneksi lain).
+    const ditolak = await alasanTidakBolehDiblokir(bersih, tx);
+    if (ditolak) throw new BlokirDitolakError(ditolak);
     const aktif = await tx`
       SELECT id, UNIX_TIMESTAMP(sampai) AS sampai
         FROM ip_blokir
@@ -164,7 +167,7 @@ async function bunyikanBlokirBaru(ip: string, jumlah: number, atur: PolaBlokir):
 
 /** Blokir otomatis bila IP sudah melampaui ambang gagal login. Dipanggil tepat sesudah satu kegagalan. */
 export async function blokirBilaMelewatiAmbang(ip: string): Promise<{ diblokir: boolean; jumlah: number }> {
-  const bersih = (ip ?? '').trim();
+  const bersih = rapikanIp(ip);
   const tolak = await alasanTidakBolehDiblokir(bersih);
   if (tolak) return { diblokir: false, jumlah: 0 };
   const atur = await bacaAturBlokir();
@@ -177,7 +180,7 @@ export async function blokirBilaMelewatiAmbang(ip: string): Promise<{ diblokir: 
     if (baru) await bunyikanBlokirBaru(bersih, jumlah, atur);
     return { diblokir: true, jumlah };
   } catch (e) {
-    console.error('[blokir-ip] periksa ambang', e);
+    if (!(e instanceof BlokirDitolakError)) console.error('[blokir-ip] periksa ambang', e);
     return { diblokir: false, jumlah: 0 };
   }
 }
@@ -195,16 +198,20 @@ export async function jalankanSapuBlokir(): Promise<{ diblokir: number }> {
          AND ip_address IS NOT NULL
        GROUP BY ip_address HAVING COUNT(*) >= ${atur.ambangGagal}`);
     for (const r of rows) {
-      const ip = String(r.ip_address ?? '');
+      const ip = rapikanIp(String(r.ip_address ?? ''));
       if (!ipSah(ip)) continue;
       const tolak = await alasanTidakBolehDiblokir(ip);
       if (tolak) continue;
       const jumlah = Number(r.n);
       const alasan = `${jumlah} gagal login dalam ${atur.jendelaMenit} menit`;
-      const { baru } = await blokirIp(ip, { alasan, sumber: 'OTOMATIS', lamaMenit: atur.lamaBlokirMenit, oleh: 'SISTEM' });
-      if (baru) {
-        diblokir++;
-        await bunyikanBlokirBaru(ip, jumlah, atur);
+      try {
+        const { baru } = await blokirIp(ip, { alasan, sumber: 'OTOMATIS', lamaMenit: atur.lamaBlokirMenit, oleh: 'SISTEM' });
+        if (baru) {
+          diblokir++;
+          await bunyikanBlokirBaru(ip, jumlah, atur);
+        }
+      } catch (e) {
+        if (!(e instanceof BlokirDitolakError)) throw e;
       }
     }
   } catch (e) {

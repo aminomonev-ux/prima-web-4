@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getSession } from '@/lib/security/auth';
 import { checkRateLimit, getClientIp } from '@/lib/security/ratelimit';
 import { writeAuditLog } from '@/lib/security/auditlog';
-import { kalimatBlokir, BLOKIR_BAWAAN } from '@/lib/security/blokir-ip';
+import { kalimatBlokir, BLOKIR_BAWAAN, rapikanIp, BlokirDitolakError } from '@/lib/security/blokir-ip';
 import { alasanTidakBolehDiblokir, blokirIp, cabutBlokir, daftarBlokir, bacaAturBlokir } from '@/lib/security/blokir-data';
 
 export const dynamic = 'force-dynamic';
@@ -44,19 +44,21 @@ export async function POST(req: NextRequest) {
   try { raw = await req.json(); } catch { raw = null; }
   const p = PostSchema.safeParse(raw);
   if (!p.success) return NextResponse.json({ ok: false, message: p.error.issues[0]?.message ?? 'Isian tidak valid.' }, { status: 400 });
-  if (p.data.ip === getClientIp(req)) return NextResponse.json({ ok: false, message: 'Jangan blokir alamat IP Anda sendiri.' }, { status: 400 });
-  const tolakIp = await alasanTidakBolehDiblokir(p.data.ip);
+  const ip = rapikanIp(p.data.ip);
+  if (ip === rapikanIp(getClientIp(req))) return NextResponse.json({ ok: false, message: 'Jangan blokir alamat IP Anda sendiri.' }, { status: 400 });
+  const tolakIp = await alasanTidakBolehDiblokir(ip);
   if (tolakIp) return NextResponse.json({ ok: false, message: tolakIp }, { status: 400 });
   try {
-    const { id } = await blokirIp(p.data.ip, {
+    const { id } = await blokirIp(ip, {
       alasan: p.data.alasan, sumber: 'MANUAL', lamaMenit: p.data.lamaMenit, oleh: session.username,
     });
     await writeAuditLog({
       req, eventType: 'IP_DIBLOKIR', userId: session.userId, username: session.username,
-      detail: kalimatBlokir(p.data.ip, p.data.alasan, p.data.lamaMenit),
+      detail: kalimatBlokir(ip, p.data.alasan, p.data.lamaMenit),
     });
     return NextResponse.json({ ok: true, id });
   } catch (e) {
+    if (e instanceof BlokirDitolakError) return NextResponse.json({ ok: false, message: e.message }, { status: 400 });
     const belum = (e as { code?: string })?.code === 'ER_NO_SUCH_TABLE';
     return NextResponse.json({
       ok: false,

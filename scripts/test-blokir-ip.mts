@@ -1,8 +1,9 @@
 // Uji regresi blokir IP + pembacaan IP asli (tanpa DB).
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import {
   BLOKIR_BAWAAN, KUNCI_ATUR_BLOKIR, alasanPengecualian, alasanTakBisaDiblokir, bacaPolaBlokir,
-  buatPenahanLog, ipDikecualikan, ipSah, kalimatBlokir, menitTersisa,
+  buatPenahanLog, ipDikecualikan, ipSah, kalimatBlokir, menitTersisa, rapikanIp,
 } from '../lib/security/blokir-ip';
 import { getClientIpFromHeaders } from '../lib/security/ratelimit';
 
@@ -42,6 +43,20 @@ uji('X-Forwarded-For: yang paling kanan (ditambahkan proxy)', () => {
 uji('header IP kepanjangan diabaikan', () => {
   process.env.TRUST_PROXY_HEADERS = 'true';
   assert.equal(getClientIpFromHeaders(hdr({ 'cf-connecting-ip': 'a'.repeat(60), 'x-real-ip': '10.1.1.1' })), '10.1.1.1');
+});
+
+uji('rapikanIp: huruf kecil, tanpa spasi, ::ffff: IPv4 dilepas', () => {
+  assert.equal(rapikanIp('::FFFF:203.0.113.9'), '203.0.113.9');
+  assert.equal(rapikanIp('  2001:DB8::1  '), '2001:db8::1');
+  assert.equal(rapikanIp('::ffff:2001:db8::1'), '::ffff:2001:db8::1');
+  assert.equal(rapikanIp(''), '');
+});
+
+uji('header IP bentuk ::ffff: dirapikan', () => {
+  process.env.TRUST_PROXY_HEADERS = 'true';
+  assert.equal(getClientIpFromHeaders(hdr({ 'cf-connecting-ip': '::FFFF:203.0.113.9' })), '203.0.113.9');
+  assert.equal(getClientIpFromHeaders(hdr({ 'x-real-ip': '::ffff:10.67.43.25' })), '10.67.43.25');
+  assert.equal(getClientIpFromHeaders(hdr({ 'x-forwarded-for': '6.6.6.6, ::ffff:10.67.43.25' })), '10.67.43.25');
 });
 
 uji('validasi IPv4/IPv6', () => {
@@ -112,6 +127,16 @@ uji('penahan log: sekali per jeda, lalu boleh lagi sesudah jeda', () => {
   assert.equal(boleh('1.2.3.4', 5999), false);
   assert.equal(boleh('5.6.7.8', 2000), true);
   assert.equal(boleh('1.2.3.4', 6000), true);
+});
+
+uji('blokirIp: cek pengecualian di dalam transaksi memakai tx', () => {
+  const src = readFileSync(new URL('../lib/security/blokir-data.ts', import.meta.url), 'utf8');
+  const badan = src.slice(src.indexOf('export async function blokirIp('), src.indexOf('export async function cabutBlokir('));
+  const kunci = badan.indexOf("await acquireBludLock(tx, 'ip_blokir', bersih);");
+  const cek = badan.indexOf('const ditolak = await alasanTidakBolehDiblokir(bersih, tx);');
+  const tulis = badan.indexOf('INSERT INTO ip_blokir');
+  assert.ok(kunci >= 0 && cek > kunci && cek < tulis, 'cek pengecualian harus sesudah kunci dan sebelum tulis');
+  assert.ok(src.includes('s.ip_address = ${rapikanIp(ip)}'), 'kecocokan sesi SA memakai IP yang dirapikan');
 });
 
 console.log(`OK test-blokir-ip: ${lulus} lulus`);

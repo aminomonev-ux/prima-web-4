@@ -23,6 +23,11 @@ export const KUNCI_ATUR_BLOKIR = 'blokir_ip_atur';
 const RE_IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const RE_CIDR4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}\/(3[0-2]|[12]?\d)$/;
 
+/** Bentuk baku: buang spasi, kecilkan huruf, lepas pemetaan IPv4 `::ffff:`. */
+export function rapikanIp(ip: string): string {
+  return (ip ?? '').trim().toLowerCase().replace(/^::ffff:(?=\d{1,3}(?:\.\d{1,3}){3}$)/, '');
+}
+
 export function ipSah(ip: string): boolean {
   const s = ip.trim();
   if (!s || s.length > 45) return false;
@@ -67,10 +72,10 @@ function cocokCidr4(ip: string, cidr: string): boolean {
 
 /** Apakah IP ada di daftar pengecualian (IP persis atau CIDR IPv4). IPv4 dipetakan `::ffff:` ikut cocok. */
 export function ipDikecualikan(ip: string, daftar: readonly string[]): boolean {
-  const bersih = (ip ?? '').trim().toLowerCase().replace(/^::ffff:/, '');
+  const bersih = rapikanIp(ip);
   if (!bersih || !daftar.length) return false;
   for (const e of daftar) {
-    const d = e.trim().toLowerCase().replace(/^::ffff:/, '');
+    const d = rapikanIp(e);
     if (!d) continue;
     if (d === bersih) return true;
     if (cocokCidr4(bersih, d)) return true;
@@ -80,12 +85,16 @@ export function ipDikecualikan(ip: string, daftar: readonly string[]): boolean {
 
 /** Alamat yang TIDAK boleh diblokir: tak dikenal, loopback, atau tidak sah. */
 export function alasanTakBisaDiblokir(ip: string): string | null {
-  const s = (ip ?? '').trim().toLowerCase();
+  const s = rapikanIp(ip);
   if (!s || s === 'unknown') return 'Alamat IP tidak diketahui. Blokir per IP butuh alamat IP asli (lihat TRUST_PROXY_HEADERS).';
   if (!ipSah(s)) return 'Alamat IP tidak sah.';
-  const v4 = s.replace(/^::ffff:/, '');
-  if (v4 === '::1' || v4.startsWith('127.')) return 'Alamat loopback (mesin server sendiri) tidak bisa diblokir.';
+  if (s === '::1' || s.startsWith('127.')) return 'Alamat loopback (mesin server sendiri) tidak bisa diblokir.';
   return null;
+}
+
+/** Blokir ditolak aturan pengecualian; route memakainya untuk membalas 400, bukan 500. */
+export class BlokirDitolakError extends Error {
+  constructor(pesan: string) { super(pesan); this.name = 'BlokirDitolakError'; }
 }
 
 /** Alasan penolakan blokir yang berasal dari konfigurasi + fakta sesi SA (murni, bisa diuji). */

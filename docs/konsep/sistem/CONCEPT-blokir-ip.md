@@ -2,7 +2,7 @@
 
 Status: **dikerjakan** (kode selesai, migrasi belum dijalankan di server, uji lapangan belum).
 Migrasi: `docs/migrations/migration-blokir-ip.sql` — **WAJIB dijalankan sebelum kode dipasang**.
-Uji regresi: `npx tsx scripts/test-blokir-ip.mts` (9 lulus, tanpa DB).
+Uji regresi: `npx tsx scripts/test-blokir-ip.mts` (16 lulus, tanpa DB).
 
 Dokumen ini adalah catatan lengkap untuk agen berikutnya: apa yang ditemukan, buktinya, apa yang diubah, batasannya,
 dan apa yang belum dikerjakan.
@@ -90,6 +90,14 @@ terlanjur hidup dari IP penyerang.
 - **Uji MySQL sungguhan**: `scripts/test-blokir-ip-db.mts` (dijalankan dengan `--env-file=.env.local`) menguji ambang →
   blokir → login 403 lewat route asli + header `Cf-Connecting-IP`, batas log, perpanjangan, pencabutan, `unknown`/
   loopback, daftar pengecualian, dan pengecualian sesi aktif Super Admin; membersihkan data uji `203.0.113.x` persis.
+- **Bentuk IPv6 diseragamkan.** `rapikanIp` (`blokir-ip.ts`) membuang spasi, mengecilkan huruf, dan melepas pemetaan
+  IPv4 `::ffff:`. Dipakai di `getClientIpFromHeaders` (sehingga `audit_log`, `user_sessions`, `ip_blokir` menyimpan
+  bentuk yang sama), `ipDiblokir`, `blokirIp`, `alasanTakBisaDiblokir`, `ipDikecualikan`, dan route blokir manual.
+  `::ffff:1.2.3.4` dan `1.2.3.4` tidak lagi dianggap dua IP berbeda.
+- **Cek pengecualian di dalam transaksi.** `blokirIp` memanggil `alasanTidakBolehDiblokir(bersih, tx)` sesudah
+  `acquireBludLock`, memakai `tx` yang sama (`bacaAturBlokir` dan `punyaSesiSuperAdminAktif` menerima `Penanya` — L69).
+  Penolakan dilempar sebagai `BlokirDitolakError`: route manual membalas 400 dengan pesannya, jalur otomatis & sapu
+  melewati IP itu tanpa menghentikan putaran.
 
 ### T-4 — Batasan yang sengaja dibiarkan (bukan bug, catat untuk agen berikutnya)
 
@@ -124,9 +132,11 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 - `BLOKIR_BAWAAN = { aktif: true, ambangGagal: 10, jendelaMenit: 10, lamaBlokirMenit: 30 }`.
   Ambang bisa ditimpa lewat `app_config` kunci `blokir_ip_atur` (JSON, `PolaBlokirSchema` Zod). Nilai rusak/absen →
   kembali ke bawaan (`bacaPolaBlokir`). Karena repo publik, angka bawaan tidak dijanjikan rahasia.
+- `rapikanIp(ip)`: bentuk baku — trim, huruf kecil, lepas `::ffff:` di depan IPv4 (bukan IPv6 asli).
 - `ipSah(ip)`: validasi bentuk IPv4/IPv6 sederhana (maks 45 huruf).
 - `alasanTakBisaDiblokir(ip)`: menolak `unknown`/kosong, IP tidak sah, loopback (`127.*`, `::1`, `::ffff:127.*`).
   Tidak menolak IP LAN privat — perangkat kantor yang brute force memang harus bisa diblokir.
+- `BlokirDitolakError`: galat penolakan aturan pengecualian (dibedakan route dari galat DB).
 - `menitTersisa`, `kalimatBlokir` untuk tampilan/jurnal.
 
 ### 3.3 Lapisan data — `lib/security/blokir-data.ts`
@@ -136,7 +146,8 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 - `ipDiblokir(ip)` → `{diblokir, sampai, sisaMenit}`. `unknown` selalu lolos.
 - `blokirIp(ip, {alasan, sumber, lamaMenit, oleh})`: bila ada baris aktif untuk IP itu, **memperpanjang** ke tenggat
   terjauh (permanen `sampai IS NULL` menang atas sementara; `GREATEST` untuk sesama sementara) dan mengganti alasan;
-  bila tidak ada, `INSERT` baru (`baru: true`) memakai `execWrite` (`insertId`).
+  bila tidak ada, `INSERT` baru (`baru: true`) memakai `tx` (`insertId`). Sebelum membaca/menulis, pengecualian
+  (`dikecualikan` + sesi aktif SA) diperiksa ulang di dalam transaksi yang sama; ditolak → `BlokirDitolakError`.
 - `cabutBlokir(id, oleh)` mengisi `dicabut_pada = NOW()`, `dicabut_oleh`; mengembalikan IP atau `null`.
 - `daftarBlokir(batas = 100)` untuk panel.
 - `gagalDariIp(ip, jendelaMenit)`: `COUNT(*)` `audit_log` dengan `ip_address = ip`, `event_type IN
@@ -175,9 +186,9 @@ Indeks: `(ip, dicabut_pada, sampai)` untuk pencarian blokir aktif, `(created_at)
 
 - `app/api/admin/ip-blokir/route.ts`, khusus `SUPER_ADMIN`, rate limit 20/60 detik per akun:
   - `GET` → `{ ok, data: BarisBlokir[], bawaan }`
-  - `POST` `{ ip, alasan (min 4 huruf), lamaMenit (1–43200 atau null = sampai dicabut, bawaan 60) }` → validasi
-    `alasanTakBisaDiblokir`, menolak memblokir IP pemanggil sendiri, `blokirIp(... sumber MANUAL ...)`, audit
-    `IP_DIBLOKIR`.
+  - `POST` `{ ip, alasan (min 4 huruf), lamaMenit (1–43200 atau null = sampai dicabut, bawaan 60) }` → IP dirapikan,
+    validasi `alasanTakBisaDiblokir`, menolak memblokir IP pemanggil sendiri, `blokirIp(... sumber MANUAL ...)`, audit
+    `IP_DIBLOKIR`. Penolakan pengecualian dari dalam transaksi dijawab 400 dengan pesannya (`BlokirDitolakError`).
   - `DELETE ?id=` → `cabutBlokir`, audit `IP_BLOKIR_DICABUT`, 404 bila sudah dicabut.
   - Tabel belum ada → 503 dengan kalimat yang menyebut `docs/migrations/migration-blokir-ip.sql`.
 - `app/(dashboard)/admin/_panels/BlokirIpPanel.tsx`, dipasang di `TabInsiden` tepat di bawah `KartuLogin`: tabel
@@ -194,7 +205,7 @@ Baru:
 - `app/api/admin/ip-blokir/route.ts` — API kelola blokir.
 - `app/(dashboard)/admin/_panels/BlokirIpPanel.tsx` — panel di tab Insiden.
 - `docs/migrations/migration-blokir-ip.sql`, `docs/konsep/sistem/CONCEPT-blokir-ip.md`.
-- `scripts/test-blokir-ip.mts` — uji murni + pembacaan IP (9 kasus).
+- `scripts/test-blokir-ip.mts` — uji murni + pembacaan IP + pemeriksaan statis urutan cek di transaksi (16 kasus).
 
 Diubah:
 - `lib/security/ratelimit.ts` — `getClientIpFromHeaders` + `cf-connecting-ip`.
@@ -213,9 +224,13 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
 
 - `npx tsc --noEmit` — lolos.
 - `npx eslint` pada semua berkas yang disentuh — 0 galat, 0 peringatan.
-- `npx tsx scripts/test-blokir-ip.mts` — 9/9 lulus: header ditolak tanpa trust, `cf-connecting-ip` didahulukan,
-  `x-real-ip`, XFF paling kanan, header kepanjangan dilewati, validasi IPv4/IPv6, penolakan `unknown`/loopback,
-  pola blokir bawaan/rusak/sah, sisa menit & batas panjang kalimat.
+- `npx tsx scripts/test-blokir-ip.mts` — 16/16 lulus: header ditolak tanpa trust, `cf-connecting-ip` didahulukan,
+  `x-real-ip`, XFF paling kanan, header kepanjangan dilewati, `rapikanIp` & header `::ffff:` dirapikan, validasi
+  IPv4/IPv6, penolakan `unknown`/loopback, pola blokir bawaan/rusak/sah, sisa menit & batas panjang kalimat,
+  pemeriksaan statis bahwa `blokirIp` mengecek pengecualian di dalam transaksi dengan `tx`.
+- Perbaikan B & C (normalisasi IPv6, cek pengecualian di dalam transaksi): `npx tsc --noEmit` dan `eslint` berkas
+  terkait lolos; `scripts/test-blokir-ip-db.mts` ditambah kasus F3 (tolak langsung IP dikecualikan), G2b (tolak langsung
+  IP dengan sesi SA aktif), dan I1–I2 (bentuk `::ffff:` disimpan sebagai IPv4 biasa) — belum dijalankan tanpa MySQL.
 - `npm run check:killswitch`, `check:sql`, `check:tanggal`, `check:tooltip`, `check:tokens` — lolos.
 - `npx tsx scripts/test-retensi-audit.mts` — 49 lulus.
 
@@ -226,10 +241,10 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
    `.env.local` (sudah sah: bind `127.0.0.1:3000` + Cloudflare Tunnel) → build + `pm2 restart prima`.
 2. **Uji lapangan belum**: belum dicoba login gagal 10× dari satu IP untuk melihat 403, notifikasi, dan baris di
    panel; panel `BlokirIpPanel` belum dilihat di peramban; `getSession` belum diuji dengan IP terblokir.
-3. **Tidak dicakup**: blokir di firewall OS/Nginx (mis. `limit_req`, UFW otomatis dari daftar `ip_blokir`),
-   pembatasan route publik lain (`/api/auth/forgot-password`, `/api/auth/reset-password`, `/api/auth/promotion/submit`)
-   terhadap IP terblokir — saat ini hanya login & sesi. Bila ditambah, panggil `ipDiblokir(getClientIp(req))` di route
-   tersebut dan pertimbangkan pemanggilan `blokirBilaMelewatiAmbang` sesudah kegagalannya.
+3. **Tidak dicakup**: blokir di firewall OS/Nginx (mis. `limit_req`, UFW otomatis dari daftar `ip_blokir`). Route
+   auth publik lain sudah tertutup tanpa perubahan: `forgot-password`, `reset-password`, `register`,
+   `resend-verification`, `verify-email` mengembalikan 410 (edisi intranet), sedangkan `promotion/submit` wajib sesi
+   sehingga sudah ditolak `getSession()` saat IP terblokir.
 4. **Ambang & daftar dikecualikan lewat panel**: saat ini `app_config.blokir_ip_atur` (`{aktif, ambangGagal,
    jendelaMenit, lamaBlokirMenit, dikecualikan}`) hanya bisa diubah lewat SQL/konfigurasi, belum ada layar
    pengaturannya di panel Insiden (bila ditambah, ikuti pola `PENJAGA_ATURAN_UBAH` agar perubahan tercatat).
@@ -240,3 +255,4 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
 6. **Uji MySQL lokal belum bisa dijalankan di mesin kerja ini** (MySQL lokal tidak menyala saat pengujian);
    `scripts/test-blokir-ip-db.mts` sudah ditulis dan lolos typecheck, jalankan di server/DB nyata:
    `npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts` sesudah migrasi `migration-blokir-ip.sql`.
+   Berkas ini kini juga menguji F3, G2b, dan I1–I2 (cek pengecualian di dalam transaksi & normalisasi `::ffff:`).

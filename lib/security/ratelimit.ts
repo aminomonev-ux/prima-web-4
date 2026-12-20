@@ -1,6 +1,7 @@
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis as UpstashRedis } from '@upstash/redis';
 import IORedis from 'ioredis';
+import { rapikanIp } from './blokir-ip';
 
 // Backend dipilih SEKALI saat start dari env (bukan 2 Redis nyala bareng):
 //  · UPSTASH_REDIS_REST_URL terisi → Upstash (cloud) — TIDAK dipakai di edisi intranet
@@ -194,6 +195,7 @@ function percayaProxy(): boolean {
  * (klien tidak bisa memalsukannya lewat tunnel), jadi ia didahulukan sebelum `x-real-ip`
  * (Nginx) dan X-Forwarded-For paling kanan (entry yang ditambahkan proxy terdekat).
  * Tanpa proxy tepercaya hasilnya selalu 'unknown' — header IP bisa dikarang klien LAN.
+ * Hasil dirapikan lewat `rapikanIp` supaya `::ffff:1.2.3.4` dan `1.2.3.4` jadi satu bentuk.
  */
 export function getClientIpFromHeaders(headers: Headers): string {
   if (!percayaProxy()) return 'unknown';
@@ -203,13 +205,13 @@ export function getClientIpFromHeaders(headers: Headers): string {
     return s && s.length <= 45 ? s : '';
   };
   const cf = ambil('cf-connecting-ip');
-  if (cf) return cf;
+  if (cf) return rapikanIp(cf);
   const realIp = ambil('x-real-ip');
-  if (realIp) return realIp;
+  if (realIp) return rapikanIp(realIp);
   const xff = headers.get('x-forwarded-for');
   if (xff) {
     const parts = xff.split(',').map(s => s.trim()).filter(Boolean);
-    if (parts.length) return parts[parts.length - 1]; // rightmost = trusted-by-proxy
+    if (parts.length) return rapikanIp(parts[parts.length - 1]); // rightmost = trusted-by-proxy
   }
   return 'unknown';
 }

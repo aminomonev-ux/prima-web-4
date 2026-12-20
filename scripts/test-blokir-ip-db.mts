@@ -175,6 +175,11 @@ try {
   const hasilC = await blokirBilaMelewatiAmbang(IP_C);
   cek('F1 alasan pengecualian menyebut daftar', !!tolakC && /pengecualian/i.test(tolakC), String(tolakC));
   cek('F2 IP dikecualikan tidak diblokir otomatis', !hasilC.diblokir && (await barisBlokir(IP_C)).length === 0);
+  let tolakManualC = false;
+  try {
+    await blokirIp(IP_C, { alasan: 'uji manual dikecualikan', sumber: 'MANUAL', lamaMenit: 5, oleh: 'uji' });
+  } catch (e) { tolakManualC = e instanceof Error && /pengecualian/i.test(e.message); }
+  cek('F3 blokirIp menolak IP dikecualikan (cek di dalam transaksi)', tolakManualC && (await barisBlokir(IP_C)).length === 0);
 
   // ── G. Pengecualian sesi aktif Super Admin
   const [saRows] = await conn.query("SELECT id, username FROM users WHERE role = 'SUPER_ADMIN' LIMIT 1");
@@ -191,6 +196,11 @@ try {
     const hasilB = await blokirBilaMelewatiAmbang(IP_B);
     cek('G1 IP dengan sesi aktif Super Admin tidak diblokir', !hasilB.diblokir && /Super Admin/.test(String(tolakB)), String(tolakB));
     cek('G2 tidak ada baris blokir untuk IP tersebut', (await barisBlokir(IP_B)).length === 0);
+    let tolakManualB = false;
+    try {
+      await blokirIp(IP_B, { alasan: 'uji manual sesi SA', sumber: 'MANUAL', lamaMenit: 5, oleh: 'uji' });
+    } catch (e) { tolakManualB = e instanceof Error && /Super Admin/.test(e.message); }
+    cek('G2b blokirIp menolak IP dengan sesi aktif Super Admin', tolakManualB && (await barisBlokir(IP_B)).length === 0);
     await conn.query('UPDATE user_sessions SET invalidated_at = NOW() WHERE session_id = ?', [SESSION_UJI]);
     const hasilB2 = await blokirBilaMelewatiAmbang(IP_B);
     cek('G3 sesudah sesi SA berakhir, ambang kembali memblokir', hasilB2.diblokir && (await ipDiblokir(IP_B)).diblokir);
@@ -200,6 +210,13 @@ try {
   // ── H. Atur dibaca ulang sesuai app_config
   const aturTerbaca = await bacaAturBlokir();
   cek('H1 atur blokir terbaca dari app_config', aturTerbaca.ambangGagal === 3 && aturTerbaca.dikecualikan.includes(IP_C), JSON.stringify(aturTerbaca));
+
+  // ── I. Bentuk IPv4 terpetakan ::ffff: diseragamkan
+  await blokirIp(`::ffff:${IP_A}`, { alasan: 'uji bentuk ipv4 terpetakan', sumber: 'MANUAL', lamaMenit: 5, oleh: 'uji' });
+  cek('I1 ::ffff: IP_A disimpan sebagai IPv4 biasa & terbaca diblokir',
+    (await barisBlokir(IP_A)).filter((b) => !b.dicabut_pada).length === 1
+    && (await ipDiblokir(IP_A)).diblokir && (await ipDiblokir(`::ffff:${IP_A}`)).diblokir);
+  cek('I2 tidak ada baris terpisah untuk bentuk ::ffff:', (await barisBlokir(`::ffff:${IP_A}`)).length === 0);
 } finally {
   try { await bersihkan(SEMUA_IP, SESSION_UJI); await pulihkanAtur(); } catch (e) { console.error('cleanup gagal', e); }
   try { await conn.end(); } catch { /* sudah tertutup */ }
