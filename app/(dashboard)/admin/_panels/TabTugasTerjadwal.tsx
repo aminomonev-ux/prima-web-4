@@ -185,13 +185,12 @@ export function TabTugasTerjadwal() {
         <div className="ap-card">
           <div className="ap-card-title">Memeriksa di server</div>
           <p className="ap-tt-teks">
-            Tugas berhenti biasanya belum didaftarkan di Task Scheduler, atau aplikasinya mati saat jadwal jatuh.
-            Jalankan di PowerShell server (panduan instalasi §9.3):
+            Tugas berhenti biasanya belum didaftarkan di crontab, atau aplikasinya (PM2) mati saat jadwal jatuh.
+            Jalankan di server Ubuntu (panduan instalasi Ubuntu §10.5):
           </p>
-          <pre className="ap-tt-kode">{`Get-ScheduledTask -TaskName 'PRIMA*' | Get-ScheduledTaskInfo |
-  Select-Object TaskName, LastRunTime, LastTaskResult, NextRunTime
-Get-Content D:\\APLIKASI\\logs\\cron.log -Tail 20`}</pre>
-          <p className="ap-tt-teks">Tugas yang tidak ada di daftar itu belum terpasang: pasang dengan perintah §9.2.</p>
+          <pre className="ap-tt-kode">{`crontab -l | grep /opt/prima/cron.sh
+tail -n 20 /opt/prima/logs/cron.log`}</pre>
+          <p className="ap-tt-teks">Tugas yang tidak ada di daftar itu belum terpasang: pasang dengan crontab (§10.3).</p>
         </div>
       </div>
     </div>

@@ -10,6 +10,11 @@
 > malam) — termasuk semua yang sempat salah di sana. Perintah yang menyebut folder
 > memakai contoh `D:\APLIKASI\prima-web-3`; **ganti dengan folder Anda sendiri.**
 > Nama komputer & akun Windows ditulis `<KOMPUTER>\<akun>`.
+>
+> **Server Ubuntu/Linux?** Panduan ini khusus Windows. Untuk laptop server dengan Ubuntu
+> Server (Lenovo ideapad 310-15IKB, 4 GB RAM + swap 4 GB), pakai
+> [`PANDUAN-instalasi-prima-ubuntu.md`](PANDUAN-instalasi-prima-ubuntu.md); daftar
+> pemeriksaannya di [`DAFTAR-PERIKSA-prima-ubuntu.md`](DAFTAR-PERIKSA-prima-ubuntu.md).
 
 ---
 
