@@ -1,7 +1,10 @@
 // Uji regresi Penjaga Responsif tahap 1 (aturan murni + sambungan statis, tanpa DB).
 // Konsep: docs/konsep/sistem/CONCEPT-penjaga-respons-otomatis.md §3–§7.
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Penanya } from '../lib/data/db';
 import {
   KODE_DITINDAK, KUNCI_ATUR_TINDAKAN, PENJAGA_TINDAKAN_BAWAAN, PenjagaTindakanAturSchema,
   bacaAturTindakan, bedaTindakan, detailTindakanUbah, fiturPenyalahgunaan, ipTunggal,
@@ -12,6 +15,7 @@ import { GOLONGAN_PANTAU } from '../lib/security/pantau-audit';
 import { RETENSI_PERISTIWA } from '../lib/security/retensi-audit';
 import { JENIS_AUDIT, modulAudit } from '../lib/security/jenis-audit';
 import { MIGRASI_WAJIB } from '../lib/admin/migrasi-wajib';
+import { mulai, majukan, KUNCI_TITIK_RESPONS } from '../lib/admin/titik-respons';
 
 let lulus = 0;
 const gagal: string[] = [];
@@ -172,10 +176,13 @@ const kode = (p: string) => baca(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[
   cek('D11 kunci penjaga/respons diambil sebelum baca dugaan', jr.indexOf("acquireBludLock(tx, 'penjaga', 'respons')") >= 0
     && jr.indexOf("acquireBludLock(tx, 'penjaga', 'respons')") < jr.indexOf('FROM penjaga_insiden'));
   cek('D12 dugaan yang sudah punya tindakan tidak dibuat ulang', jr.includes('NOT EXISTS (SELECT 1 FROM penjaga_tindakan t WHERE t.insiden_id = i.id)'));
-  cek('D12b titik baca respons maju per putaran', data.includes("KUNCI_TITIK_RESPONS = 'penjaga_respons_titik'")
-    && jr.includes('i.id > ${titik}') && jr.includes('ON DUPLICATE KEY UPDATE value = VALUES(value)'));
-  cek('D12c putaran pertama mulai dari id terbaru penjaga_insiden', data.includes('COALESCE(MAX(id), 0) AS m FROM penjaga_insiden')
-    && data.includes('if (!titikInfo.ada)'));
+  const titikModul = kode('lib/admin/titik-respons.ts');
+  cek('D12b titik baca respons maju per putaran', titikModul.includes("KUNCI_TITIK_RESPONS = 'penjaga_respons_titik'")
+    && titikModul.includes('ON DUPLICATE KEY UPDATE value = VALUES(value)')
+    && jr.includes('i.id > ${titik}')
+    && jr.includes('await majukan(tx, Number(dugaan[dugaan.length - 1].id))') && !data.includes('bacaTitikRespons'));
+  cek('D12c putaran pertama mulai dari id terbaru penjaga_insiden', titikModul.includes('COALESCE(MAX(id), 0) AS m FROM penjaga_insiden')
+    && jr.includes('if (pertama) await majukan(tx, titik)'));
   cek('D13 mode LAPOR = RENCANA, mode AKTIF = eksekusi', jr.includes("atur.mode === 'LAPOR'") && jr.includes("status = 'RENCANA'")
     && jr.includes('status = \'AKTIF\'') && jr.includes('eksekusiTindakan(tx, rencana'));
   cek('D13b eksekusi: blokirIp, kunci akun + putus sesi, tahan fitur', data.includes('blokirIp(a.sasaran')
@@ -228,10 +235,12 @@ const kode = (p: string) => baca(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[
   const ruteWewenang = [
     'app/api/admin/pusat-akses/route.ts', 'app/api/admin/users/route.ts', 'app/api/admin/menu-access/route.ts',
     'app/api/admin/menu-access/orang/route.ts', 'app/api/admin/promotion/[id]/approve/route.ts',
+    'app/api/admin/users/[id]/unlock-promotion/route.ts', 'app/api/admin/users/[id]/revoke-probation/route.ts',
   ];
   cek('D27 semua route wewenang memeriksa tahanan wewenang', ruteWewenang.every((p) => kode(p).includes("cekTahananFitur('wewenang', session)")));
   const ruteSakelar = [
-    'app/api/admin/app-status/route.ts', 'app/api/admin/pemeliharaan/route.ts', 'app/api/admin/tugas-terjadwal/route.ts',
+    'app/api/config/route.ts', 'app/api/admin/app-status/route.ts', 'app/api/admin/pemeliharaan/route.ts',
+    'app/api/admin/tugas-terjadwal/route.ts',
   ];
   cek('D28 semua route sakelar memeriksa tahanan sakelar', ruteSakelar.every((p) => kode(p).includes("cekTahananFitur('sakelar', session)")));
   cek('D29 route modul penyalahgunaan memeriksa tahanannya',
@@ -240,6 +249,98 @@ const kode = (p: string) => baca(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[
     && kode('app/api/auth/promotion/submit/route.ts').includes("cekTahananFitur('penyalahgunaan:promosi', session)"));
   const enkripsi = baca('lib/data/admin-schemas.ts');
   cek('D30 pengaturan tindakan tidak bisa ditulis lewat /api/config', !enkripsi.includes('penjaga_tindakan_atur'));
+}
+
+// ─── E. Titik respons (modul murni, tanpa MySQL) ─────────────────────────────
+{
+  function penPalsu(jawab: (q: string) => Array<Record<string, unknown>>) {
+    const panggil: Array<{ q: string; nilai: unknown[] }> = [];
+    const pen = (async (strings: TemplateStringsArray, ...nilai: unknown[]) => {
+      const q = strings.join('?');
+      panggil.push({ q, nilai });
+      return jawab(q);
+    }) as unknown as Penanya;
+    return { pen, panggil };
+  }
+  const penConfig = (v: string) => (q: string) => q.includes('FROM app_config') ? [{ value: v }] : [{ m: 42 }];
+  const penKosong = (q: string) => q.includes('FROM app_config') ? [] : [{ m: 42 }];
+
+  const e1 = await mulai(penPalsu(penConfig('17')).pen);
+  cek('E1 nilai tersimpan dipakai apa adanya', e1.titik === 17 && e1.pertama === false, JSON.stringify(e1));
+  const e1b = await mulai(penPalsu(penConfig('0')).pen);
+  cek('E1b titik 0 tersimpan sah, bukan putaran pertama', e1b.titik === 0 && e1b.pertama === false, JSON.stringify(e1b));
+  const p2 = penPalsu(penKosong);
+  const e2 = await mulai(p2.pen);
+  cek('E2 putaran pertama mulai dari id terbaru penjaga_insiden', e2.titik === 42 && e2.pertama === true
+    && p2.panggil.some((x) => x.q.includes('COALESCE(MAX(id), 0) AS m FROM penjaga_insiden')), JSON.stringify(e2));
+  const e3 = await mulai(penPalsu(penConfig('rusak')).pen);
+  cek('E3 nilai rusak = putaran pertama', e3.titik === 42 && e3.pertama === true, JSON.stringify(e3));
+  const e3b = await mulai(penPalsu(penConfig('-5')).pen);
+  cek('E3b nilai negatif = putaran pertama', e3b.titik === 42 && e3b.pertama === true, JSON.stringify(e3b));
+  const e4 = await mulai(penPalsu((q) => q.includes('FROM app_config') ? [] : [{ m: 0 }]).pen);
+  cek('E4 tabel insiden kosong = titik 0, putaran pertama', e4.titik === 0 && e4.pertama === true, JSON.stringify(e4));
+  const p5 = penPalsu(() => []);
+  await majukan(p5.pen, 77);
+  cek('E5 majukan menulis kunci + id ke app_config', p5.panggil.length === 1
+    && p5.panggil[0].q.includes('INSERT INTO app_config')
+    && p5.panggil[0].q.includes('ON DUPLICATE KEY UPDATE value = VALUES(value)')
+    && p5.panggil[0].nilai.includes(KUNCI_TITIK_RESPONS) && p5.panggil[0].nilai.includes('77'), JSON.stringify(p5.panggil));
+}
+
+// ─── F. Uji cakupan route tulis (pindai route, bukan daftar tangan) ──────────
+{
+  const FITUR_JENIS: Record<string, string> = {
+    CONFIG_UPDATE: 'sakelar', PEMELIHARAAN_KELUAR: 'sakelar', PEMELIHARAAN_BEKU: 'sakelar', CRON_JEDA: 'sakelar',
+    ROLE_CHANGE: 'wewenang', ACCESS_GRANT: 'wewenang', ACCESS_REVOKE: 'wewenang', ACCESS_REQUEST_APPROVED: 'wewenang',
+    USER_CREATE: 'wewenang', USER_DELETE: 'wewenang', USER_ARCHIVE: 'wewenang',
+    PROMOTION_LOCK_RESET: 'wewenang', PROMOTION_APPROVED: 'wewenang', PROMOTION_PROBATION_REVOKED: 'wewenang',
+  };
+  // Paket akses dicatat sebagai CONFIG_UPDATE, tetapi isinya perubahan wewenang.
+  const FITUR_ROUTE: Record<string, string> = { 'app/api/admin/pusat-akses/route.ts POST': 'wewenang' };
+  // Tanpa sesi pengguna: cron memakai rahasia sendiri; login/reset/promosi publik punya pagar sendiri.
+  const LEWATI = ['app/api/cron/', 'app/api/auth/'];
+  const akarRepo = fileURLToPath(new URL('../', import.meta.url));
+  const daftarRoute = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return daftarRoute(p);
+    return e.name === 'route.ts' ? [p] : [];
+  });
+  const kurang: string[] = [];
+  const diperiksa: string[] = [];
+  for (const file of daftarRoute(path.join(akarRepo, 'app', 'api'))) {
+    const rel = path.relative(akarRepo, file).split(path.sep).join('/');
+    if (LEWATI.some((p) => rel.startsWith(p))) continue;
+    const isi = kode(rel);
+    for (const bagian of isi.split(/(?:^|\n)export\s+/)) {
+      const m = bagian.match(/^async function (POST|PUT|PATCH|DELETE)\s*\(/);
+      if (!m) continue;
+      const metode = m[1];
+      const jenis = [...bagian.matchAll(/eventType:\s*'([A-Z_]+)'/g)].map((x) => x[1]);
+      const wajib = new Set(jenis.map((j) => FITUR_JENIS[j]).filter((f): f is string => !!f));
+      const ganti = FITUR_ROUTE[`${rel} ${metode}`];
+      if (ganti) { wajib.clear(); wajib.add(ganti); }
+      for (const fitur of wajib) {
+        diperiksa.push(`${rel} ${metode} → ${fitur}`);
+        if (!bagian.includes(`cekTahananFitur('${fitur}'`)) kurang.push(`${rel} ${metode} → ${fitur}`);
+      }
+    }
+  }
+  cek('F1 pindaian menemukan route tulis terkait, termasuk POST /api/config',
+    diperiksa.includes('app/api/config/route.ts POST → sakelar') && diperiksa.length >= 10, `${diperiksa.length} route`);
+  cek('F2 semua route tulis sakelar/wewenang di pindaian memeriksa tahanannya', kurang.length === 0, kurang.join('; '));
+
+  const potongHandler = (p: string, metode: string) => kode(p).split(/(?:^|\n)export\s+/)
+    .find((b) => b.startsWith(`async function ${metode}(`)) ?? '';
+  const patchUsers = potongHandler('app/api/admin/users/route.ts', 'PATCH');
+  const idxTahanUsers = patchUsers.indexOf("cekTahananFitur('wewenang', session)");
+  cek('F3 PATCH /api/admin/users menahan semua aksi termasuk aktifkan & ubah-role', idxTahanUsers >= 0
+    && idxTahanUsers < patchUsers.indexOf("data.action === 'aktifkan'")
+    && idxTahanUsers < patchUsers.indexOf("data.action === 'ubah-role'")
+    && (patchUsers.match(/cekTahananFitur\('wewenang'/g) ?? []).length === 1);
+  const postConfig = potongHandler('app/api/config/route.ts', 'POST');
+  const idxTahanConfig = postConfig.indexOf("cekTahananFitur('sakelar', session)");
+  cek('F4 POST /api/config menahan sebelum menulis app_config', idxTahanConfig >= 0
+    && idxTahanConfig < postConfig.indexOf('INSERT INTO app_config'));
 }
 
 console.log(`OK test-penjaga-respons: ${lulus} lulus, ${gagal.length} gagal`);

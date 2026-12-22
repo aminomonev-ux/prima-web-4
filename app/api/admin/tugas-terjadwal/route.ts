@@ -84,6 +84,9 @@ export async function POST(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   const session = await sesiSuperAdmin();
   if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 403 });
+  // A5 — jam kerja menggeser jadwal cron; jalur tulis kedua sakelar ikut ditahan.
+  const tahan = await cekTahananFitur('sakelar', session);
+  if (tahan) return tahan;
   const rl = await checkRateLimit(`pusat-kendali-atur:${session.userId}`, 10, 60);
   if (!rl.allowed) return NextResponse.json({ ok: false, message: `Tunggu ${rl.resetIn} detik.` }, { status: 429 });
   let raw: unknown;

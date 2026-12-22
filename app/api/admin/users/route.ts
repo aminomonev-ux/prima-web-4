@@ -72,6 +72,9 @@ export async function POST(req: NextRequest) {
     if (!session || session.role !== 'SUPER_ADMIN') {
       return NextResponse.json({ ok: false, message: 'Hanya Super Admin yang dapat membuat akun.' }, { status: 403 });
     }
+    // A4 — membuat akun adalah perubahan wewenang; ditahan bersama jalur wewenang lain.
+    const tahan = await cekTahananFitur('wewenang', session);
+    if (tahan) return tahan;
 
     // L-2: throttle endpoint create-user (defense-in-depth bila sesi SA disalahgunakan).
     const rl = await checkRateLimit(`admin-create:${session.userId}:${getClientIp(req)}`, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS);
@@ -172,6 +175,9 @@ export async function PATCH(req: NextRequest) {
         { status: 403 },
       );
     }
+    // A4 — satu tahanan untuk SEMUA aksi PATCH (termasuk aktifkan, nonaktif, ubah-role, putus-sesi, reset-password).
+    const tahan = await cekTahananFitur('wewenang', session);
+    if (tahan) return tahan;
     // ADMIN mengubah peran hanya dari panel Kelola User Usulan, jadi izinnya ikut menu itu (Pusat Kendali Tahap 5b).
     // SUPER_ADMIN tidak — ia juga memakai Admin Panel, dan menu modul tidak pernah mengatur SUPER_ADMIN.
     if (session.role !== 'SUPER_ADMIN') {
@@ -239,9 +245,6 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (data.action === 'ubah-role') {
-      // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
-      const tahan = await cekTahananFitur('wewenang', session);
-      if (tahan) return tahan;
       const { role } = data;
       // SEC-W5: ADMIN tier roles hanya boleh di-assign oleh SUPER_ADMIN.
       // Tanpa guard ini, ADMIN biasa bisa promote user lain ke ADMIN_KASUBAG/

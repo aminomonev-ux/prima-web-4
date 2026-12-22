@@ -8,6 +8,7 @@ import { writeAuditLog } from '@/lib/security/auditlog';
 import { safeInt } from '@/lib/data/db';
 import { revokeProbation } from '@/lib/data/promotion';
 import { promotionRateLimit } from '@/lib/data/promotion-schemas';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import { addPromotionNotif } from '@/lib/services/notifications';
 
 export async function POST(
@@ -22,6 +23,8 @@ export async function POST(
     if (session.role !== 'SUPER_ADMIN') {
       return NextResponse.json({ ok: false, message: 'Hanya Super Admin.' }, { status: 403 });
     }
+    const tahan = await cekTahananFitur('wewenang', session);
+    if (tahan) return tahan;
     const limited = await promotionRateLimit(session.userId, 'revoke-probation', 10);
     if (limited) return limited;
 

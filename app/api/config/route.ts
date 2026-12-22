@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { sql } from '@/lib/data/db';
 import { getSession } from '@/lib/security/auth';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import { ADMIN_ROLES } from '@/lib/constants';
 import { aturanConfig, configTerbuka } from '@/lib/data/admin-schemas';
 import { tolakKecualiEdit, usulanMati } from '@/app/api/usulan/_guard';
@@ -46,6 +47,10 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 401 });
+
+    // A5 — perubahan konfigurasi/sakelar bisa ditahan sementara oleh Penjaga (SA lolos).
+    const tahan = await cekTahananFitur('sakelar', session);
+    if (tahan) return tahan;
 
     const body   = await req.json();
     const parsed = updateSchema.safeParse(body);

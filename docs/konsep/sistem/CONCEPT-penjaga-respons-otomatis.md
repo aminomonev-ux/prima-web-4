@@ -139,7 +139,7 @@ Urutan di `app/api/cron/penjaga/route.ts` (direncanakan): `terapkanPembekuan` �
 
 `jalankanResponsPenjaga` (`lib/admin/penjaga-respons-data.ts`):
 1. Ambil dugaan `penjaga_insiden` baru yang belum punya baris di `penjaga_tindakan` (sejak titik putaran lalu,
-   `app_config` `penjaga_respons_titik` — dugaan yang dilewati tetap melewati titik, tidak dibaca ulang).
+   `app_config` `penjaga_respons_titik` lewat modul murni `lib/admin/titik-respons.ts` (`mulai`/`majukan`) — dugaan yang dilewati tetap melewati titik, tidak dibaca ulang).
    Putaran PERTAMA (baris titik belum ada) mulai dari id terbaru `penjaga_insiden`: dugaan lama tidak diproses,
    titik langsung ditulis di id itu. Bersama IP pelaku dari `audit_log` pada rentang `audit_awal..audit_akhir` (A1b).
 2. Tentukan tindakan sesuai matriks §3 dan ubahannya (§5), hitung lama dengan eskalasi (§4).
@@ -205,10 +205,14 @@ Catatan putaran pertama: baris titik `penjaga_respons_titik` belum ada → `jala
 terbaru `penjaga_insiden`, menulis titik itu, dan tidak memproses dugaan lama. Ini mencegah antrean lama
 (dari sebelum fitur dipasang) langsung dieksekusi saat mode AKTIF dinyalakan.
 
-Tahanan fitur — peta route yang memeriksa `cekTahananFitur` (SA selalu lolos):
-- `wewenang`: `PUT /api/admin/pusat-akses`, `PATCH /api/admin/users` (aksi `ubah-role`), `POST /api/admin/menu-access`,
-  `PUT /api/admin/menu-access/orang`, `POST /api/admin/promotion/[id]/approve`.
-- `sakelar`: `POST /api/admin/app-status`, `POST /api/admin/pemeliharaan`, `POST /api/admin/tugas-terjadwal`.
+Tahanan fitur — peta route yang memeriksa `cekTahananFitur` (SA selalu lolos); cakupan dijaga uji pindai route
+(F1–F4 di `scripts/test-penjaga-respons.mts`, bukan daftar route tangan):
+- `wewenang`: `PUT`/`POST`/`DELETE /api/admin/pusat-akses`, `PATCH /api/admin/users` (semua aksi, termasuk
+  `aktifkan`), `POST /api/admin/users`, `POST /api/admin/users/[id]/unlock-promotion`,
+  `POST /api/admin/users/[id]/revoke-probation`, `POST /api/admin/menu-access`, `PUT /api/admin/menu-access/orang`,
+  `POST /api/admin/promotion/[id]/approve`.
+- `sakelar`: `POST /api/config`, `POST /api/admin/app-status`, `POST /api/admin/pemeliharaan`,
+  `POST`/`PUT /api/admin/tugas-terjadwal`.
 - `penyalahgunaan:rima`: `GET /api/rima/query`, `GET /api/rima/summary`; `penyalahgunaan:promosi`:
   `POST /api/auth/promotion/submit`. `penyalahgunaan:masuk` (BRUTE_FORCE) tidak menahan login global — akun pelaku
   sudah dikunci dan IP pelaku diblokir; menahan login semua orang akan mengunci kantor sendiri.
@@ -218,6 +222,7 @@ Tahanan fitur — peta route yang memeriksa `cekTahananFitur` (SA selalu lolos):
 Baru:
 - `docs/migrations/migration-penjaga-tindakan.sql` — tabel `penjaga_tindakan` + `app_config` kunci `penjaga_tindakan_atur`.
 - `lib/admin/penjaga-respons-aturan.ts` — aturan murni: matriks tindakan, eskalasi, validasi pengaturan, kalimat.
+- `lib/admin/titik-respons.ts` — titik baca respons (`mulai`/`majukan`), diuji tanpa MySQL.
 - `lib/admin/penjaga-respons-data.ts` — pembacaan dugaan, penulisan `penjaga_tindakan`, eksekusi, pencabutan, lonceng.
 - `lib/security/tahanan-fitur.ts` — `fiturDitahan(nama)`, cache 15 detik, invalidasi.
 - `app/api/admin/penjaga-tindakan/route.ts` — API daftar + cabut (SUPER_ADMIN).
@@ -248,7 +253,10 @@ Tidak disentuh (sengaja): `proxy.ts` (Edge, tanpa DB), aturan inti `nilaiPantau`
   (A4/A5/A6), eskalasi 2× maks 24 jam, dan uji MySQL `scripts/test-penjaga-respons-db.mts` (34 uji).
 - Yang belum: uji lapangan di server (nyalakan mode AKTIF setelah admin memeriksa rencana LAPOR beberapa hari).
   Migrasi `migration-penjaga-tindakan.sql` dan `migration-blokir-ip.sql` harus dijalankan sebelum build.
-- Catatan cakupan: `TAHAN_FITUR` menahan route tulis utama yang terdaftar di atas; route tulis modul lain yang
-  belum terdaftar perlu ditambahkan saat modul itu melaporkan jenis audit `PENYALAHGUNAAN` baru.
+- **Cakupan route tulis (2026-12-22)**: uji pindai F1–F4 di `scripts/test-penjaga-respons.mts` memindai
+  `app/api/**/route.ts` (kecuali `cron/` dan `auth/`), memetakan jenis audit `SAKELAR`/`WEWENANG` ke fitur,
+  dan mewajibkan `cekTahananFitur` di handler terkait. `POST /api/config` (yang dulu terlewat) kini digerbang;
+  `PATCH /api/admin/users` menahan semua aksi termasuk `aktifkan`. Route tulis modul lain tetap perlu ditambahkan
+  saat modul itu melaporkan jenis audit `PENYALAHGUNAAN` baru.
 - Panel kini menawarkan tombol CABUT (dengan `confirmDialog`) dan tombol ubah mode LAPOR ↔ AKTIF; setiap
   perubahan pengaturan tetap tercatat `PENJAGA_ATURAN_UBAH` dengan penanda A8.

@@ -8,6 +8,7 @@ import { writeAuditLog } from '@/lib/security/auditlog';
 import { sql, safeInt } from '@/lib/data/db';
 import { clearPromotionLock } from '@/lib/security/promotion';
 import { promotionRateLimit } from '@/lib/data/promotion-schemas';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 
 export async function POST(
   req: NextRequest,
@@ -21,6 +22,8 @@ export async function POST(
     if (session.role !== 'SUPER_ADMIN') {
       return NextResponse.json({ ok: false, message: 'Hanya Super Admin.' }, { status: 403 });
     }
+    const tahan = await cekTahananFitur('wewenang', session);
+    if (tahan) return tahan;
     const limited = await promotionRateLimit(session.userId, 'unlock', 10);
     if (limited) return limited;
 

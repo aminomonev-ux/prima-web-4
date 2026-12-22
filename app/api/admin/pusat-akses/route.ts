@@ -142,6 +142,9 @@ export async function POST(req: NextRequest) {
   const g = await jagaSA()
   if (!g.ok) return g.res
   const { session } = g
+  // A4 — paket akses mengubah wewenang; ditahan bersama jalur wewenang lain.
+  const tahan = await cekTahananFitur('wewenang', session)
+  if (tahan) return tahan
   try {
     const parsed = PaketAksiSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) return tolak(parsed.error.issues[0]?.message ?? 'Data tidak valid.', 400)
@@ -309,6 +312,9 @@ export async function DELETE(req: NextRequest) {
   const g = await jagaSA()
   if (!g.ok) return g.res
   const { session } = g
+  // A4 — arsip/hapus akun adalah perubahan wewenang.
+  const tahan = await cekTahananFitur('wewenang', session)
+  if (tahan) return tahan
 
   try {
     const p = req.nextUrl.searchParams

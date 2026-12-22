@@ -13,6 +13,7 @@ import { toDatetimeStr, waktuSekarangWIB } from '@/lib/shared/waktu-wib';
 import { tambahMenit } from '@/lib/security/jadwal-keluar';
 import { invalidasiTahanan } from '@/lib/security/tahanan-fitur';
 import type { KodeAturan } from '@/lib/admin/penjaga-aturan';
+import { mulai, majukan } from '@/lib/admin/titik-respons';
 import {
   KUNCI_ATUR_TINDAKAN, PENJAGA_TINDAKAN_BAWAAN, PenjagaTindakanAturSchema, bacaAturTindakan,
   fiturPenyalahgunaan, ipTunggal, kalimatLoncengTindakan, kalimatTindakan, lamaEskalasi, rencanaUntuk,
@@ -21,7 +22,6 @@ import {
 } from '@/lib/admin/penjaga-respons-aturan';
 
 const BATAS_DUGAAN = 100;
-export const KUNCI_TITIK_RESPONS = 'penjaga_respons_titik';
 
 export interface HasilRespons {
   diperiksa: number;
@@ -48,21 +48,6 @@ interface AksiTercatat {
 }
 
 export class TindakanTidakBisaDicabutError extends Error {}
-
-/**
- * Titik respons: nilai terakhir yang sudah diproses. Putaran PERTAMA (baris belum ada) mulai dari id terbaru
- * `penjaga_insiden`, jadi dugaan lama tidak diproses ulang — hanya dugaan yang lahir sesudah titik dibuat.
- */
-async function bacaTitikRespons(pen: Penanya): Promise<{ ada: boolean; nilai: number }> {
-  const r = await pen`SELECT value FROM app_config WHERE \`key\` = ${KUNCI_TITIK_RESPONS} LIMIT 1` as Array<{ value: unknown }>;
-  if (r.length) {
-    const n = Number(r[0]?.value);
-    if (Number.isFinite(n) && n >= 0) return { ada: true, nilai: Math.floor(n) };
-  }
-  const m = await pen`SELECT COALESCE(MAX(id), 0) AS m FROM penjaga_insiden` as Array<{ m: unknown }>;
-  const maxId = Number(m[0]?.m ?? 0);
-  return { ada: false, nilai: Number.isFinite(maxId) && maxId > 0 ? Math.floor(maxId) : 0 };
-}
 
 export async function bacaAturTindakanDb(pen: Penanya = sql): Promise<PenjagaTindakanAtur> {
   try {
@@ -143,12 +128,8 @@ export async function jalankanResponsPenjaga(opsi: { sekarang?: string } = {}): 
     selangLoncengJam = aturPusat.penjaga.selangLoncengJam;
     const putaran = await withTransaction(async ({ tx }) => {
       await acquireBludLock(tx, 'penjaga', 'respons');
-      const titikInfo = await bacaTitikRespons(tx);
-      const titik = titikInfo.nilai;
-      if (!titikInfo.ada) {
-        await tx`INSERT INTO app_config (\`key\`, value) VALUES (${KUNCI_TITIK_RESPONS}, ${String(titik)})
-                 ON DUPLICATE KEY UPDATE value = VALUES(value)`;
-      }
+      const { titik, pertama } = await mulai(tx);
+      if (pertama) await majukan(tx, titik);
       const atur = await bacaAturTindakanDb(tx);
       const dugaan = await tx`
         SELECT id, kode, user_id, username, jumlah, audit_awal, audit_akhir
@@ -239,9 +220,7 @@ export async function jalankanResponsPenjaga(opsi: { sekarang?: string } = {}): 
         out.push({ id, kode: rencana.kode, jenis, sasaran: rencana.sasaran, alasan, mode: atur.mode, status, fitur, tundaBlokir, lamaMenit });
       }
       if (dugaan.length) {
-        const titikBaru = Number(dugaan[dugaan.length - 1].id);
-        await tx`INSERT INTO app_config (\`key\`, value) VALUES (${KUNCI_TITIK_RESPONS}, ${String(titikBaru)})
-                 ON DUPLICATE KEY UPDATE value = VALUES(value)`;
+        await majukan(tx, Number(dugaan[dugaan.length - 1].id));
       }
       return { out, diperiksa };
     });

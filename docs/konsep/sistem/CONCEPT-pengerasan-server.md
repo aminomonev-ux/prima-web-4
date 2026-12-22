@@ -1,8 +1,8 @@
 # Konsep — Pengerasan Server (2026-12-22)
 
-Status: **RENCANA — belum dikerjakan**. Nol tabel/kolom baru; tidak ada perubahan kode
-aplikasi. Yang ditambahkan nanti hanya berkas operasional di repo (SQL user, skrip
-pemeriksaan, skrip penyalin backup, panduan, daftar periksa).
+Status: **RENCANA — §3.7 SUDAH DIKERJAKAN (2026-12-22)**, sisanya belum dikerjakan. Nol
+tabel/kolom baru. Bagian server operasional berupa berkas pendamping di repo (SQL user,
+skrip pemeriksaan, skrip penyalin backup, panduan, daftar periksa).
 
 Dikerjakan sesudah pemilik pull & build commit terakhir (`e5246d5`, berisi `749254e`):
 kedua perbaikan unggahan Drive itu belum ada di server.
@@ -99,10 +99,22 @@ ditulis dulu sebelum dikerjakan.
   jumlah paket yang perlu di-upgrade. `unattended-upgrades` (patch keamanan otomatis,
   kernel tetap reboot manual) dicatat sebagai **opsi** yang keputusannya di pemilik.
 
-### 3.7 Tambahan — tinjauan arsitektur Penjaga Responsif (belum dikerjakan)
+### 3.7 Tambahan — tinjauan arsitektur Penjaga Responsif (✅ dikerjakan 2026-12-22)
 
 Dua butir dari tinjauan arsitektur Penjaga Responsif (2026-12-22) yang menyentuh kode
-repo, bukan server. Keduanya **belum dikerjakan** dan tidak mengubah tabel.
+repo, bukan server. Keduanya **sudah dikerjakan** dan tidak mengubah tabel.
+
+Hasil: (1) `lib/admin/titik-respons.ts` (`mulai`/`majukan`) dipakai
+`penjaga-respons-data.ts`, diuji tanpa MySQL (E1–E5 di `scripts/test-penjaga-respons.mts`);
+(2) `POST /api/config` kini memanggil `cekTahananFitur('sakelar', session)`, aksi
+`aktifkan` diputuskan **ikut ditahan** — gerbang `wewenang` dipasang di awal
+`PATCH /api/admin/users` sehingga berlaku untuk semua aksinya (`aktifkan`, `nonaktif`,
+`ubah-role`, `putus-sesi`, `reset-password`). Uji cakupan route tulis (F1–F4) memindai
+`app/api/**/route.ts`, mencocokkan jenis audit `SAKELAR`/`WEWENANG` ke fiturnya, dan
+memeriksa gate di handler terkait; route yang tadinya terlewat ikut digerbang:
+`PUT /api/admin/tugas-terjadwal`, `POST`/`DELETE /api/admin/pusat-akses`,
+`POST /api/admin/users`, `POST /api/admin/users/[id]/unlock-promotion`, dan
+`POST /api/admin/users/[id]/revoke-probation`.
 
 1. **Modul titik respons** (rekomendasi „eksekutor”). Aturan „putaran pertama mulai dari
    id terbaru `penjaga_insiden`, sesudah itu pakai nilai tersimpan” sekarang menempel di
