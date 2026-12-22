@@ -34,6 +34,7 @@ import { uiTheme } from '@/lib/theme';
 import ImportPendapatanModal from '@/components/kinerja/ImportPendapatanModal';
 import { useLampir, type LampirPendapatanData } from '@/lib/sentinel/lampir-store';
 import type { ParsedPendMonth } from '@/lib/data/kinerja-import';
+import { jumlahPendapatanBerubah, jumlahCrrBerubah } from '@/lib/kinerja/banding-pendapatan';
 
 interface Props {
   tahun: string;
@@ -42,9 +43,11 @@ interface Props {
   /** IK-2: dipicu Rima lewat /kinerja?import=pendapatan → buka modal Import sekali. */
   autoOpenImport?: boolean;
   onImportConsumed?: () => void;
+  /** Lapor ke penjaga shell E-Anggaran: ada isian belum tersimpan, atau null kalau aman. */
+  onBelumTersimpan?: (pesan: string | null) => void;
 }
 
-export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, autoOpenImport = false, onImportConsumed }: Props) {
+export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, autoOpenImport = false, onImportConsumed, onBelumTersimpan }: Props) {
   // Surface/teks dari lib/theme; aksen ungu/pink Kinerja tetap lokal.
   const t = uiTheme(isLight);
   const cSurface     = t.card;
@@ -61,6 +64,9 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
 
   const [crrRows,         setCrrRows]         = useState<CrrRow[]>([]);
   const [pendapatanRows,  setPendapatanRows]  = useState<PendRow[]>([]);
+  /** Isi tersimpan terakhir — pembanding "belum tersimpan". */
+  const [crrDasar,        setCrrDasar]        = useState<CrrRow[]>([]);
+  const [pendDasar,       setPendDasar]       = useState<PendRow[]>([]);
   const [crrAutoFilling,  setCrrAutoFilling]  = useState<boolean[]>(Array(12).fill(false));
   const [loading,         setLoading]         = useState(false);
   const [saving,          setSaving]          = useState(false);
@@ -90,7 +96,10 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
     setLoading(true);
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/pendapatan?tahun=${tahun}&type=crr`);
-      if (d.ok) setCrrRows((d as unknown as { rows: CrrRow[] }).rows);
+      if (d.ok) {
+        const rows = (d as unknown as { rows: CrrRow[] }).rows;
+        setCrrRows(rows); setCrrDasar(rows);
+      }
       else toast.error(d.message || 'Gagal memuat CRR');
     } finally { setLoading(false); }
   }, [tahun]);
@@ -99,7 +108,10 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
     setLoading(true);
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/pendapatan?tahun=${tahun}&type=pendapatan`);
-      if (d.ok) setPendapatanRows((d as unknown as { rows: PendRow[] }).rows);
+      if (d.ok) {
+        const rows = (d as unknown as { rows: PendRow[] }).rows;
+        setPendapatanRows(rows); setPendDasar(rows);
+      }
       else toast.error(d.message || 'Gagal memuat pendapatan');
     } finally { setLoading(false); }
   }, [tahun]);
@@ -114,9 +126,15 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
         fetchJson<unknown>(`/api/kinerja/pendapatan?tahun=${tahun}&type=crr`, { signal }),
       ]);
       if (signal.aborted) return;
-      if (dPend.ok) setPendapatanRows((dPend as unknown as { rows: PendRow[] }).rows);
+      if (dPend.ok) {
+        const rows = (dPend as unknown as { rows: PendRow[] }).rows;
+        setPendapatanRows(rows); setPendDasar(rows);
+      }
       else toast.error(dPend.message || 'Gagal memuat pendapatan');
-      if (dCrr.ok) setCrrRows((dCrr as unknown as { rows: CrrRow[] }).rows);
+      if (dCrr.ok) {
+        const rows = (dCrr as unknown as { rows: CrrRow[] }).rows;
+        setCrrRows(rows); setCrrDasar(rows);
+      }
       else toast.error(dCrr.message || 'Gagal memuat CRR');
     } finally { if (!signal.aborted) setLoading(false); }
   }, [tahun]);
@@ -148,7 +166,10 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
         method: 'PUT',
         body: JSON.stringify({ tahun, type: 'crr', rows, force }),
       });
-      if (d.ok) toast.success(`Tersimpan ${(d as unknown as { saved: number }).saved} baris CRR`);
+      if (d.ok) {
+        setCrrDasar(crrRows.length === 12 ? crrRows : initCrrRows());
+        toast.success(`Tersimpan ${(d as unknown as { saved: number }).saved} baris CRR`);
+      }
       else if ((d as unknown as { code?: string }).code === 'PENURUNAN_DRASTIS') {
         const ok = await konfirmasiPenurunan(`CRR ${tahun}`, d as unknown as JawabanPagar);
         if (ok) { setSaving(false); await saveCrr(true); return; }
@@ -198,7 +219,10 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
         method: 'PUT',
         body: JSON.stringify({ tahun, type: 'pendapatan', force, rows: pendapatanRows.length === 12 ? pendapatanRows : initPendapatanRows() }),
       });
-      if (d.ok) toast.success(`Tersimpan ${(d as unknown as { saved: number }).saved} item pendapatan`);
+      if (d.ok) {
+        setPendDasar(pendapatanRows.length === 12 ? pendapatanRows : initPendapatanRows());
+        toast.success(`Tersimpan ${(d as unknown as { saved: number }).saved} item pendapatan`);
+      }
       else if ((d as unknown as { code?: string }).code === 'PENURUNAN_DRASTIS') {
         const ok = await konfirmasiPenurunan(`pendapatan ${tahun}`, d as unknown as JawabanPagar);
         if (ok) { setSaving(false); await savePendapatan(true); return; }
@@ -224,6 +248,17 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
 
   const doExportPendapatanExcel = () => exportPendapatanExcel({ rows: pendapatanRows, tahun });
   const doExportCrrExcel        = () => exportCrrExcel({ rows: crrRows, tahun });
+
+  // ─── Belum tersimpan: laporkan ke penjaga shell ──────────────────────────
+  const pendapatanBerubah = jumlahPendapatanBerubah(pendDasar, pendapatanRows);
+  const crrBerubah        = jumlahCrrBerubah(crrDasar, crrRows);
+  useEffect(() => {
+    const bagian: string[] = [];
+    if (pendapatanBerubah > 0) bagian.push(`Pendapatan ${tahun}: ${pendapatanBerubah} bulan`);
+    if (crrBerubah > 0) bagian.push(`CRR ${tahun}: ${crrBerubah} bulan`);
+    onBelumTersimpan?.(bagian.length > 0 ? bagian.join('\n') : null);
+  }, [pendapatanBerubah, crrBerubah, tahun, onBelumTersimpan]);
+  useEffect(() => () => { onBelumTersimpan?.(null); }, [onBelumTersimpan]);
 
   // ─── Compute display data ────────────────────────────────────────────────
   const pendRows = pendapatanRows.length === 12
@@ -317,6 +352,11 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
                 Import Excel
               </PrimaButton>
             )}
+            {pendapatanBerubah > 0 && (
+              <span style={{ alignSelf:'center', fontSize:'11px', fontWeight:700, color: isLight?'#854F0B':'#FAC775' }}>
+                {pendapatanBerubah} bulan belum tersimpan
+              </span>
+            )}
             {canEdit && (
               <PrimaButton menulis variant="success" iconLeft={<Save size={14} />}
                 onClick={() => savePendapatan()} disabled={saving}>
@@ -402,7 +442,12 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
             Section 2 — CRR (Cost Recovery Rate) — {tahun}
             <span style={{ marginLeft:'10px', fontSize:'11px', fontWeight:500, color:cTextSub }}>Belanja BLUD & Daerah input · Pendapatan &amp; CRR otomatis</span>
           </div>
-          <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
+          <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', alignItems:'center' }}>
+            {crrBerubah > 0 && (
+              <span style={{ fontSize:'11px', fontWeight:700, color: isLight?'#854F0B':'#FAC775' }}>
+                {crrBerubah} bulan belum tersimpan
+              </span>
+            )}
             {canEdit && (
               <PrimaButton menulis variant="success" iconLeft={<Save size={14} />}
                 onClick={() => saveCrr()} disabled={saving}>

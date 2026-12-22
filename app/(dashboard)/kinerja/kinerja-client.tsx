@@ -30,6 +30,7 @@ import type { PilihanVersiRekap, VersiSumberRekap } from '@/lib/kinerja/versi';
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import { bandingRealisasi, kalimatBelumTersimpan } from '@/lib/kinerja/banding-realisasi';
 import { jumlahSskBerubah } from '@/lib/kinerja/sunting-ssk';
+import { jumlahRekeningBerubah } from '@/lib/kinerja/banding-rekening';
 import type { BulanTertutup } from '@/lib/kinerja/tutup-bulan';
 import type { VersiFinal } from '@/lib/kinerja/foto-realisasi';
 import Sidebar from './_components/Sidebar';
@@ -59,23 +60,13 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const searchParams = useSearchParams();
   const wantImportPend = searchParams.get('import') === 'pendapatan';
   const [autoImportPend, setAutoImportPend] = useState(false);
-  useEffect(() => {
-    if (wantImportPend && tabTerbuka('pend-crr')) { setActiveTab('pend-crr'); setAutoImportPend(true); }
-  }, [wantImportPend, tabTerbuka]);
   const consumeImportPend = useCallback(() => setAutoImportPend(false), []);
   // IK-4 #5: chip Rima /kinerja?import=realisasi → buka tab Realisasi + modal Import.
   const wantImportReal = searchParams.get('import') === 'realisasi';
   const [autoImportReal, setAutoImportReal] = useState(false);
-  useEffect(() => {
-    if (wantImportReal && tabTerbuka('realisasi')) { setActiveTab('realisasi'); setAutoImportReal(true); }
-  }, [wantImportReal, tabTerbuka]);
   const consumeImportReal = useCallback(() => setAutoImportReal(false), []);
   // IK-3: chip Rima "Buka Pendapatan & CRR" → /kinerja?tab=pend-crr (buka tab, tanpa modal).
   const tabParam = searchParams.get('tab');
-  useEffect(() => {
-    const valid: KTab[] = ['dashboard','master','rekening','ssk','realisasi','cetak','pend-crr','laporan','pengaturan'];
-    if (tabParam && (valid as string[]).includes(tabParam) && tabTerbuka(tabParam)) setActiveTab(tabParam as KTab);
-  }, [tabParam, tabTerbuka]);
   const [activeSumber,setActiveSumber]= useState<SumberSSK>('GAJI');
   // O2: masterTipe state dipindah ke _tabs/MasterTab (panel-lokal).
   const [masterSumber,setMasterSumber]= useState<SumberSSK>('GAJI'); // eslint-disable-line @typescript-eslint/no-unused-vars
@@ -103,9 +94,11 @@ export default function KinerjaClient({ userId, role, username, themePreference,
 
   // Data states
   // O2: kpi state dipindah ke _tabs/DashboardTab (panel-lokal).
-  // O2: masterRows state dipindah ke _tabs/MasterTab. Shell di-notify pending
-  // changes via onPendingChange callback ke pendingMasterRef untuk beforeunload guard.
+  // O2: masterRows state dipindah ke _tabs/MasterTab. Tab melapor ke penjaga shell
+  // lewat onBelumTersimpan (pesan masuk pesanTabRef).
   const [rekeningRows,setRekeningRows]= useState<RekeningRow[]>([]);
+  /** Isi Rekening TERSIMPAN terakhir — pembanding "belum tersimpan" (sama seperti sskDasar). */
+  const [rekeningDasar,setRekeningDasar]= useState<RekeningRow[]>([]);
   const [sskRows,     setSskRows]     = useState<SskRow[]>([]);
   // Refactor Versi (Checkpoint C): versi SSK aktif. Default MURNI seq=0.
   const [sskVersi,    setSskVersi]    = useState<{ tipe: 'MURNI'|'PERUBAHAN'; seq: number }>({ tipe: 'MURNI', seq: 0 });
@@ -185,11 +178,15 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   // Loaded guard (avoid double-fetch)
   const loaded = useRef<Record<string,boolean>>({});
 
-  // Ref untuk melacak pending master rows (dipakai di beforeunload listener).
-  // O2: di-set via callback `onPendingChange` dari MasterTab (state lokal panel).
-  const pendingMasterRef = useRef(false);
-  const handleMasterPendingChange = useCallback((hasPending: boolean) => {
-    pendingMasterRef.current = hasPending;
+  /** Pesan "belum tersimpan" dari tab yang state-nya lokal (Master, Pendapatan & CRR). */
+  const pesanTabRef = useRef<Record<string, string | null>>({});
+  const laporMaster = useCallback((pesan: string | null) => {
+    if (pesan) pesanTabRef.current['master'] = pesan;
+    else delete pesanTabRef.current['master'];
+  }, []);
+  const laporPendapatan = useCallback((pesan: string | null) => {
+    if (pesan) pesanTabRef.current['pend-crr'] = pesan;
+    else delete pesanTabRef.current['pend-crr'];
   }, []);
 
   // ─── Belum tersimpan: Realisasi & RKO ──────────────────────────────────────
@@ -198,12 +195,14 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   // dulu tanpa satu pertanyaan pun. Docs/CONCEPT-kinerja-simpan-realisasi.md §4.
   const bandingReal = useMemo(() => bandingRealisasi(realDasar, realisasiRows), [realDasar, realisasiRows]);
   const sskBerubah  = useMemo(() => jumlahSskBerubah(sskDasar, sskRows), [sskDasar, sskRows]);
+  const rekeningBerubah = useMemo(() => jumlahRekeningBerubah(rekeningDasar, rekeningRows), [rekeningDasar, rekeningRows]);
   const alasanBelumTersimpan = useMemo(() => {
     const bagian: string[] = [];
     if (bandingReal.adaPerubahan) bagian.push(`Realisasi ${realisasiSumber}: ${kalimatBelumTersimpan(bandingReal.perBulan)}`);
     if (sskBerubah > 0) bagian.push(`RKO ${activeSumber}: ${sskBerubah} baris`);
+    if (rekeningBerubah > 0) bagian.push(`Rekening ${activeSumber}: ${rekeningBerubah} baris`);
     return bagian.length > 0 ? bagian.join('\n') : null;
-  }, [bandingReal, sskBerubah, realisasiSumber, activeSumber]);
+  }, [bandingReal, sskBerubah, rekeningBerubah, realisasiSumber, activeSumber]);
   // Lewat ref: `guardPending` & beforeunload dipasang sekali dan dipakai Topbar/Sidebar.
   const alasanRef = useRef<string | null>(null);
   const buangRef  = useRef<() => void>(() => {});
@@ -212,14 +211,16 @@ export default function KinerjaClient({ userId, role, username, themePreference,
     // "Tinggalkan" = isiannya DIBUANG: layar dikembalikan ke isi tersimpan, kalau tidak
     // isian yang sudah ditinggalkan tetap tercatat "belum tersimpan" dan setiap
     // pergantian berikutnya menanyakannya lagi.
-    buangRef.current = () => { setRealisasiRows(realDasar); setSskRows(sskDasar); };
-  }, [alasanBelumTersimpan, realDasar, sskDasar]);
+    buangRef.current = () => {
+      setRealisasiRows(realDasar); setSskRows(sskDasar); setRekeningRows(rekeningDasar);
+    };
+  }, [alasanBelumTersimpan, realDasar, sskDasar, rekeningDasar]);
 
   /** Kalimat isian yang belum tersimpan di seluruh shell, `null` kalau aman. */
   const alasanTinggalkan = useCallback((): string | null => {
     const bagian = [
-      pendingMasterRef.current ? 'Master Rekening: ada data baru' : null,
       alasanRef.current,
+      ...Object.values(pesanTabRef.current),
     ].filter(Boolean);
     return bagian.length > 0 ? bagian.join('\n') : null;
   }, []);
@@ -246,6 +247,25 @@ export default function KinerjaClient({ userId, role, username, themePreference,
       action();
     }
   }, [alasanTinggalkan]);
+
+  // Pemicu dari query string (?import= / ?tab=) lewat penjaga yang sama: pindah tab
+  // otomatis tidak boleh membuang isian yang belum tersimpan.
+  useEffect(() => {
+    if (wantImportPend && tabTerbuka('pend-crr')) {
+      guardPending(() => { setActiveTab('pend-crr'); setAutoImportPend(true); });
+    }
+  }, [wantImportPend, tabTerbuka, guardPending]);
+  useEffect(() => {
+    if (wantImportReal && tabTerbuka('realisasi')) {
+      guardPending(() => { setActiveTab('realisasi'); setAutoImportReal(true); });
+    }
+  }, [wantImportReal, tabTerbuka, guardPending]);
+  useEffect(() => {
+    const valid: KTab[] = ['dashboard','master','rekening','ssk','realisasi','cetak','pend-crr','laporan','pengaturan'];
+    if (tabParam && (valid as string[]).includes(tabParam) && tabTerbuka(tabParam)) {
+      guardPending(() => setActiveTab(tabParam as KTab));
+    }
+  }, [tabParam, tabTerbuka, guardPending]);
 
   // Tahun change: reset loaded guard supaya semua tab re-fetch dgn tahun baru.
   // React 19: pisah dari inline JSX agar mutasi ref tidak terdeteksi sbg "during render".
@@ -279,8 +299,8 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const handleLogout = useCallback(async () => {
     setLoggingOut(true);
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    pendingMasterRef.current = false;
     alasanRef.current = null;
+    pesanTabRef.current = {};
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Keluar wajib muat ulang penuh: sisa sesi ikut terbuang
     window.location.href = '/login';
   }, []);
@@ -308,7 +328,11 @@ export default function KinerjaClient({ userId, role, username, themePreference,
     setLoadingData(true);
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/rekening?tahun=${tahun}&sumber=${sumber}`);
-      if (d.ok) setRekeningRows((d as unknown as { rows: RekeningRow[] }).rows);
+      if (d.ok) {
+        const rows = (d as unknown as { rows: RekeningRow[] }).rows;
+        setRekeningRows(rows);
+        setRekeningDasar(rows);
+      }
       else toast.error(d.message || 'Gagal memuat rekening');
     } finally { setLoadingData(false); }
   }, [tahun]);
@@ -584,6 +608,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   }, [guardPending, tabTerbuka]);
 
   // Pergantian di DALAM tab yang memuat ulang lalu menimpa layar — lewat penjaga yang sama.
+  const gantiSumberRekening  = useCallback((s: SumberSSK) => guardPending(() => setActiveSumber(s)), [guardPending]);
   const gantiSumberRealisasi = useCallback((s: SumberSSK) => guardPending(() => setRealisasiSumber(s)), [guardPending]);
   const gantiSumberRko       = useCallback((s: SumberSSK) => guardPending(() => setActiveSumber(s)), [guardPending]);
   const pilihVersi = useCallback((v: { tipe: 'MURNI'|'PERUBAHAN'; seq: number }) =>
@@ -847,7 +872,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
                   canEdit={ubah('master')}
                   masterOpts={masterOpts}
                   showConfirm={showConfirm}
-                  onPendingChange={handleMasterPendingChange}
+                  onBelumTersimpan={laporMaster}
                   onMasterOptsRefresh={segarkanMasterOpts}
                   segarkanKe={segarkanMaster}
                   isLight={isLight}
@@ -857,10 +882,13 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             {activeTab === 'rekening'   && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
                 <RekeningTab
+                  key={activeSumber}
                   rekeningRows={rekeningRows}
                   setRekeningRows={setRekeningRows}
                   activeSumber={activeSumber}
-                  setActiveSumber={setActiveSumber}
+                  setActiveSumber={gantiSumberRekening}
+                  setRekeningDasar={setRekeningDasar}
+                  belumTersimpan={rekeningBerubah}
                   masterOpts={masterOpts}
                   sskRows={sskRows}
                   tahun={tahun}
@@ -960,7 +988,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             )}
             {activeTab === 'pend-crr'   && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
-                <PendapatanCrrTab tahun={tahun} canEdit={ubah('pendapatan')} isLight={isLight} autoOpenImport={autoImportPend} onImportConsumed={consumeImportPend} />
+                <PendapatanCrrTab tahun={tahun} canEdit={ubah('pendapatan')} isLight={isLight} autoOpenImport={autoImportPend} onImportConsumed={consumeImportPend} onBelumTersimpan={laporPendapatan} />
               </Suspense>
             )}
             {activeTab === 'laporan'    && (

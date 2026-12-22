@@ -16,6 +16,7 @@ import { Pencil, Plus, Save, Upload, History } from 'lucide-react';
 import DeleteButton from '@/components/ui/DeleteButton';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import PrimaButton from '@/components/ui/PrimaButton';
+import PillTab from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import type { SumberSSK, RekeningRow, RekForm, MasterOpts } from '../_types';
 import { SUMBER_LIST, emptyRekForm } from '../_utils';
@@ -41,6 +42,10 @@ interface Props {
   setRekeningRows: React.Dispatch<React.SetStateAction<RekeningRow[]>>;
   activeSumber: SumberSSK;
   setActiveSumber: (s: SumberSSK) => void;
+  /** Isi tersimpan terakhir — diperbarui sesudah Simpan berhasil. */
+  setRekeningDasar: React.Dispatch<React.SetStateAction<RekeningRow[]>>;
+  /** Baris di layar yang belum sama dengan isi tersimpan (dari shell). */
+  belumTersimpan?: number;
   masterOpts: MasterOpts;
   sskRows?: SskRow[];
   tahun: string;
@@ -55,6 +60,7 @@ interface Props {
 
 export default function RekeningTab({
   rekeningRows, setRekeningRows, activeSumber, setActiveSumber,
+  setRekeningDasar, belumTersimpan = 0,
   masterOpts, sskRows = [], tahun, canEdit, loadingData, saving, setSaving,
   onMasterOptsRefresh, isLight = false,
 }: Props) {
@@ -72,11 +78,6 @@ export default function RekeningTab({
   const cRowOdd      = t.rowOdd;
   const cBoxShadow   = t.shadow;
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
-  const cTabActiveBg = isLight ? 'linear-gradient(135deg,#8B5CF6,#EC4899)' : 'linear-gradient(135deg,#1855bb,#0C447C)';
-  const cTabActiveBor= isLight ? '#8B5CF6' : '#0C447C';
-  const cTabInactiveBg = t.card;
-  const cTabInactiveBor= isLight ? 'rgba(139,92,246,.25)' : 'rgba(12,68,124,.5)';
-  const cTabInactiveTxt= isLight ? '#5B21B6' : '#B5D4F4';
 
   const [rekForm,    setRekForm]    = useState<RekForm>(emptyRekForm());
   const [rekEditIdx, setRekEditIdx] = useState<number | null>(null);
@@ -199,6 +200,7 @@ export default function RekeningTab({
         toast.success(`Tersimpan ${isi.saved} rekening${ikut}`);
         // id lama sudah tidak ada sesudah Simpan; suntingan berikutnya dipasangkan lewat id baru.
         if (isi.rows) setRekeningRows(isi.rows);
+        setRekeningDasar(isi.rows ?? rekeningRows);
         // Sudah tercatat di audit simpan ini; simpan berikutnya bukan lagi pulihan.
         asalPulihkanRef.current = null;
       }
@@ -256,16 +258,12 @@ export default function RekeningTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber tabs — style sama dengan Master */}
       <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => {
-          const active = activeSumber === s;
-          return (
-            <button key={s}
-              onClick={() => { setActiveSumber(s); setRekForm(emptyRekForm()); setRekEditIdx(null); }}
-              style={{ padding:'6px 20px', borderRadius:'50px', border:`1.5px solid ${active ? cTabActiveBor : cTabInactiveBor}`, fontSize:'12px', fontWeight:700, cursor:'pointer', letterSpacing:'.05em', background: active ? cTabActiveBg : cTabInactiveBg, color: active ? 'white' : cTabInactiveTxt, transition:'all .18s', boxShadow: active && isLight ? '0 3px 10px rgba(139,92,246,.35)' : undefined }}>
-              {s}
-            </button>
-          );
-        })}
+        {SUMBER_LIST.map(s => (
+          <PillTab key={s} active={activeSumber === s} isLight={isLight}
+            onClick={() => setActiveSumber(s)}>
+            {s}
+          </PillTab>
+        ))}
       </div>
 
       {/* Form card */}
@@ -343,7 +341,12 @@ export default function RekeningTab({
           </div>
 
           {/* Buttons */}
-          <div style={{ display:'flex', justifyContent:'flex-end', gap:'8px', flexWrap:'wrap' }}>
+          <div style={{ display:'flex', justifyContent:'flex-end', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
+            {belumTersimpan > 0 && (
+              <span style={{ marginRight:'auto', fontSize:'12px', fontWeight:700, color: isLight?'#854F0B':'#FAC775' }}>
+                {belumTersimpan} baris belum tersimpan
+              </span>
+            )}
             {rekEditIdx !== null && (
               <PrimaButton variant="ghost" onClick={() => { setRekForm(emptyRekForm()); setRekEditIdx(null); }}>
                 Batal Edit

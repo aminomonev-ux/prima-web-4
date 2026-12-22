@@ -5,7 +5,7 @@
 // + 3 ref state (programRef/kegiatanRef/subkegiatanRef untuk dropdown filter).
 //
 // masterRows + semua state master FULL ke MasterTab (tidak shared dengan tab lain).
-// Shell di-notify via `onPendingChange` untuk beforeunload guard.
+// Shell di-notify via `onBelumTersimpan` untuk penjaga belum-tersimpan.
 // Shell di-notify via `onMasterOptsRefresh` saat save/delete supaya tab lain
 // (Rekening/SSK) refresh dropdown options.
 
@@ -20,6 +20,7 @@ import DownloadButton from '@/components/ui/DownloadButton';
 import { confirmDialog, pilihDialog } from '@/components/ui/ConfirmDialog';
 import { simpanMasterBaru } from '@/components/kinerja/simpan-master-baru';
 import ImportMasterModal from '@/components/kinerja/ImportMasterModal';
+import PillTab from '@/components/kinerja/PillTab';
 import KelompokBelanjaPanel from './KelompokBelanjaPanel';
 import OpsiDiLuarMaster from '@/components/kinerja/OpsiDiLuarMaster';
 import LencanaRenaksi from '@/components/renaksi/LencanaRenaksi';
@@ -41,7 +42,8 @@ interface Props {
   canEdit: boolean;
   masterOpts: MasterOpts;
   showConfirm: (msg: string, action: () => void) => void;
-  onPendingChange: (hasPending: boolean) => void;
+  /** Lapor ke penjaga shell E-Anggaran: ada isian belum tersimpan, atau null kalau aman. */
+  onBelumTersimpan?: (pesan: string | null) => void;
   onMasterOptsRefresh: () => void;
   /** Naik sesudah dialog Perbarui dari Rencana Aksi: muat ulang, baris baru yang belum disimpan tetap. */
   segarkanKe?: number;
@@ -95,7 +97,7 @@ function kalimatUbah(h: HasilUbahResp): string {
 }
 
 export default function MasterTab({
-  tahun, canEdit, masterOpts, showConfirm, onPendingChange, onMasterOptsRefresh,
+  tahun, canEdit, masterOpts, showConfirm, onBelumTersimpan, onMasterOptsRefresh,
   segarkanKe = 0, isLight = false,
 }: Props) {
   // Token surface per tema
@@ -114,8 +116,6 @@ export default function MasterTab({
   const cRowNew      = isLight ? 'rgba(186,117,23,.10)' : 'rgba(186,117,23,.1)';
   const cBoxShadow   = t.shadow;
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
-  const cTabActiveBg = isLight ? 'linear-gradient(135deg,#8B5CF6,#EC4899)' : 'linear-gradient(135deg,#1855bb,#0C447C)';
-  const cTabInactiveTxt= isLight ? '#5B21B6' : '#B5D4F4';
   // ─── State lokal panel ───────────────────────────────────────────────────
   const [masterTipe,           setMasterTipe]           = useState<MasterTipe>('program');
   const [panelKelompok,        setPanelKelompok]        = useState(false);
@@ -171,15 +171,17 @@ export default function MasterTab({
     setMasterRows(p => [...rows, ...p.filter(r => r.id === 0)]);
   }, [segarkanKe]);
 
-  // ─── Notify shell saat pending changes berubah ───────────────────────────
+  // ─── Lapor shell saat ada baris baru belum tersimpan ─────────────────────
+  const jumlahBarisBaru = masterRows.filter(r => r.id === 0).length;
   useEffect(() => {
-    onPendingChange(masterRows.some(r => r.id === 0));
-  }, [masterRows, onPendingChange]);
+    onBelumTersimpan?.(jumlahBarisBaru > 0 ? `Master Rekening: ${jumlahBarisBaru} data baru` : null);
+  }, [jumlahBarisBaru, onBelumTersimpan]);
+  useEffect(() => () => { onBelumTersimpan?.(null); }, [onBelumTersimpan]);
 
   // ─── Helper guard pending sebelum switch tab ─────────────────────────────
   function guardPendingLocal(action: () => void) {
-    if (masterRows.some(r => r.id === 0)) {
-      showConfirm('Ada data baru di Master Rekening yang belum disimpan.\nAbaikan dan lanjutkan?', action);
+    if (jumlahBarisBaru > 0) {
+      showConfirm(`Ada ${jumlahBarisBaru} data baru di Master Rekening yang belum disimpan.\nAbaikan dan lanjutkan?`, action);
     } else action();
   }
 
@@ -514,12 +516,6 @@ export default function MasterTab({
     masterIndikatorId ? Number(masterIndikatorId) : null);
   const opsiIndikator = pilihanIndikator.opsi;
 
-  const gayaTab = (aktif: boolean) => ({
-    padding: '8px 16px', borderRadius: '8px', border: '1px solid transparent',
-    fontSize: '12px', fontWeight: 700, cursor: 'pointer', letterSpacing: '.05em',
-    background: aktif ? cTabActiveBg : 'transparent', color: aktif ? 'white' : cTabInactiveTxt,
-    transition: 'all .18s', boxShadow: aktif && isLight ? '0 3px 10px rgba(139,92,246,.35)' : undefined,
-  });
   const gayaLabelGrup = {
     fontSize: '10px', fontWeight: 700, color: cTextSubAlt,
     textTransform: 'uppercase' as const, letterSpacing: '.08em',
@@ -531,25 +527,17 @@ export default function MasterTab({
   return (
     <div style={{ padding:'20px' }}>
       <div style={{ marginBottom:'16px' }}>
-        <div style={{ display:'flex', flexWrap:'wrap', alignItems:'center', gap:'12px', marginBottom:'12px' }}>
-          <span style={{ ...gayaLabelGrup, width:'110px' }}>Tipe Master</span>
-          <div role="group" aria-label="Tipe master" style={{ display:'flex', flexWrap:'wrap', gap:'4px', padding:'4px', borderRadius:'12px', background:cSurface, border:`1px solid ${cBorder}`, boxShadow:cBoxShadow }}>
-            {MASTER_TIPE_LIST.map(t => {
-              const active = masterTipe === t.tipe;
-              return (
-                <button key={t.tipe} type="button" aria-pressed={active}
-                  onClick={() => guardPendingLocal(() => { setPanelKelompok(false); setMasterTipe(t.tipe); setMasterInput(''); setMasterEditId(null); setMasterProgramRef(''); setMasterKegiatanRef(''); setMasterSubkegiatanRef(''); setMasterIndikatorId(''); })}
-                  style={gayaTab(active)}>
-                  {t.label.toUpperCase()}
-                </button>
-              );
-            })}
-            <button type="button" aria-pressed={panelKelompok}
-              onClick={() => guardPendingLocal(() => { setPanelKelompok(true); setMasterInput(''); setMasterEditId(null); })}
-              style={gayaTab(panelKelompok)}>
-              KELOMPOK BELANJA
-            </button>
-          </div>
+        <div role="group" aria-label="Tipe master" style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'12px' }}>
+          {MASTER_TIPE_LIST.map(t => (
+            <PillTab key={t.tipe} active={masterTipe === t.tipe && !panelKelompok} isLight={isLight}
+              onClick={() => guardPendingLocal(() => { setPanelKelompok(false); setMasterTipe(t.tipe); setMasterInput(''); setMasterEditId(null); setMasterProgramRef(''); setMasterKegiatanRef(''); setMasterSubkegiatanRef(''); setMasterIndikatorId(''); })}>
+              {t.label.toUpperCase()}
+            </PillTab>
+          ))}
+          <PillTab active={panelKelompok} isLight={isLight}
+            onClick={() => guardPendingLocal(() => { setPanelKelompok(true); setMasterInput(''); setMasterEditId(null); })}>
+            KELOMPOK BELANJA
+          </PillTab>
         </div>
         {!panelKelompok && (
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'12px', padding:'12px 16px', borderRadius:'12px', background:cSurface, border:`1px solid ${cBorder}`, boxShadow:cBoxShadow }}>

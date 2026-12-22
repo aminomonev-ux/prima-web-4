@@ -16,6 +16,7 @@ import { exportRealisasiExcel, exportRealisasiPdf } from '../_exports';
 import { versiCetak } from '@/lib/kinerja/versi';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import PrimaButton from '@/components/ui/PrimaButton';
+import PillTab from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import Tip from '@/components/ui/Tip';
 import DeleteButton from '@/components/ui/DeleteButton';
@@ -195,7 +196,6 @@ export default function RealisasiTab({
   const cBoxShadow   = t.shadow;
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
   const cAutoBg      = isLight ? 'rgba(139,92,246,.05)' : 'rgba(12,68,124,.2)';
-  const cMonthBarBg  = isLight ? '#F4F5F8' : 'rgba(4,44,83,.6)';
   const theme = SSK_THEME[realisasiSumber];
 
   // ─── Handlers ────────────────────────────────────────────────────────────
@@ -579,15 +579,11 @@ export default function RealisasiTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber selector */}
       <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'14px' }}>
-        {SUMBER_LIST.map(s => {
-          const active = realisasiSumber === s;
-          return (
-            <button key={s} onClick={() => setRealisasiSumber(s)}
-              style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${active ? SSK_THEME[s].color : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: active ? SSK_THEME[s].grad : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: active ? 'white' : SSK_THEME[s].color, boxShadow: active ? `0 3px 10px ${SSK_THEME[s].color}44`:undefined, transition:'all .18s' }}>
-              {SSK_THEME[s].label.replace('SSK ','')}
-            </button>
-          );
-        })}
+        {SUMBER_LIST.map(s => (
+          <PillTab key={s} active={realisasiSumber === s} isLight={isLight} onClick={() => setRealisasiSumber(s)}>
+            {s}
+          </PillTab>
+        ))}
       </div>
 
       {/* Header bar */}
@@ -688,7 +684,7 @@ export default function RealisasiTab({
       )}
 
       {/* Month tabs */}
-      <div style={{ display:'flex', gap:'4px', flexWrap:'wrap', marginTop:'6px', marginBottom:'16px', background:cMonthBarBg, borderRadius:'10px', padding:'10px 8px' }}>
+      <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', marginTop:'6px', marginBottom:'16px' }}>
         {MONTH_SHORT.map((label, i) => {
           const b = i + 1;
           const active = realisasiBulan === b;
@@ -696,16 +692,9 @@ export default function RealisasiTab({
           const tutup = tertutupSet.has(b);
           const belum = bulanBelum.has(b);
           return (
-            <button key={b} onClick={() => setRealisasiBulan(b)}
-              data-tooltip={[tutup ? 'Sudah ditutup' : '', belum ? 'Ada ketikan belum tersimpan' : ''].filter(Boolean).join(' · ') || undefined}
-              style={{
-              flex:'1 0 auto', minWidth:'52px', padding:'5px 6px', borderRadius:'7px', border:'none',
-              cursor:'pointer', fontSize:'11px', fontWeight: active ? 800 : 600,
-              background: active ? theme.color : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'),
-              color: active ? 'white' : cTextSubAlt,
-              boxShadow: active ? `0 2px 8px ${theme.color}44` : '0 1px 3px rgba(0,0,0,.06)',
-              transition:'all .15s', position:'relative',
-            }}>
+            <PillTab key={b} active={active} isLight={isLight} onClick={() => setRealisasiBulan(b)}
+              tooltip={[tutup ? 'Sudah ditutup' : '', belum ? 'Ada ketikan belum tersimpan' : ''].filter(Boolean).join(' · ') || undefined}
+              style={{ flex:'1 0 auto', minWidth:'56px', padding:'5px 10px', position:'relative' }}>
               {tutup && <Lock size={10} style={{ display:'inline', verticalAlign:'-0.05em', marginRight:'3px' }} />}
               {label}
               {belum && (
@@ -723,7 +712,7 @@ export default function RealisasiTab({
                   padding:'0 4px', lineHeight:'14px', minWidth:'14px', textAlign:'center',
                 }}>{count}</span>
               )}
-            </button>
+            </PillTab>
           );
         })}
       </div>

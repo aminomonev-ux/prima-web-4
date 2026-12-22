@@ -1,6 +1,6 @@
 'use client';
 // Sidebar — extracted dari kinerja-client.tsx untuk eliminasi rule react-hooks/refs
-// (renderSidebar inline closure trace ke pendingMasterRef via guardPending).
+// (renderSidebar inline closure trace ke pesanTabRef via guardPending).
 // L21 (split god component): refs tetap di parent, di-akses via prop callback.
 
 import type { KTab, SumberSSK } from '../_types';

@@ -9,6 +9,7 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import SoftSelect from '@/components/ui/SoftSelect';
 import PrimaButton from '@/components/ui/PrimaButton';
+import PillTab from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import { ChevronDown, Printer, BarChart3, GitBranch } from 'lucide-react';
 import type { SumberSSK, RealRow, MasterOpts } from '../_types';
@@ -278,26 +279,23 @@ export default function CetakTab({
     <div id="cetak-area" style={{ padding:'20px' }}>
       {/* Sumber selector + Tab Rekap dalam 1 baris — selalu tampil */}
       <div className="no-print" style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'14px', alignItems:'center' }}>
-        {SUMBER_LIST.map(s => {
-          const active = cetakView === 'detail' && realisasiSumber === s;
-          return (
-            <button key={s}
-              onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
-              style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${active ? SSK_THEME[s].color : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: active ? SSK_THEME[s].grad : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: active ? 'white': cetakView!=='detail' ? (isLight?'#6B7280':'#4B7BA8') : SSK_THEME[s].color, transition:'all .18s', opacity: cetakView!=='detail' ? 0.5 : 1 }}>
-              {SSK_THEME[s].label.replace('SSK ','')}
-            </button>
-          );
-        })}
+        {SUMBER_LIST.map(s => (
+          <PillTab key={s} active={cetakView === 'detail' && realisasiSumber === s} isLight={isLight}
+            onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
+            style={cetakView !== 'detail' ? { opacity: .55 } : undefined}>
+            {s}
+          </PillTab>
+        ))}
         {/* Separator */}
         <div style={{ width:'1px', height:'24px', background: isLight?'rgba(139,92,246,.2)':'rgba(12,68,124,.5)', margin:'0 4px' }} />
-        <button onClick={() => { const next = cetakView === 'rekap' ? 'detail' : 'rekap'; setCetakView(next); if (next === 'rekap') onFetchAll(); }}
-          style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${cetakView==='rekap' ? '#0891b2' : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: cetakView==='rekap' ? 'linear-gradient(135deg,#0891b2,#0e7490)' : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: cetakView==='rekap' ? 'white' : cTextSub, transition:'all .18s' }}>
-          📊 Rekap
-        </button>
-        <button onClick={() => { const next = cetakView === 'indikator' ? 'detail' : 'indikator'; setCetakView(next); if (next === 'indikator') onFetchAll(); }}
-          style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${cetakView==='indikator' ? '#7c3aed' : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: cetakView==='indikator' ? 'linear-gradient(135deg,#7c3aed,#6d28d9)' : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: cetakView==='indikator' ? 'white' : cTextSub, transition:'all .18s' }}>
+        <PillTab active={cetakView === 'rekap'} isLight={isLight}
+          onClick={() => { const next = cetakView === 'rekap' ? 'detail' : 'rekap'; setCetakView(next); if (next === 'rekap') onFetchAll(); }}>
+          Rekap
+        </PillTab>
+        <PillTab active={cetakView === 'indikator'} isLight={isLight}
+          onClick={() => { const next = cetakView === 'indikator' ? 'detail' : 'indikator'; setCetakView(next); if (next === 'indikator') onFetchAll(); }}>
           Per Indikator Renaksi
-        </button>
+        </PillTab>
       </div>
 
       {/* Toolbar */}

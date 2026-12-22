@@ -128,7 +128,7 @@ const PASANGAN: Record<string, string> = {
     && !badge.includes("router.push('/profil')"))
 }
 
-// ── C. E-Anggaran punya penjaga sendiri (pendingMasterRef + guardPending) ─────
+// ── C. E-Anggaran punya penjaga sendiri (pesanTabRef + guardPending) ──────────
 {
   const topbar = kode('app/(dashboard)/kinerja/_components/Topbar.tsx')
   cek('C1 Keluar lewat onGuardPending',
@@ -141,14 +141,14 @@ const PASANGAN: Record<string, string> = {
 
   const shell = kode('app/(dashboard)/kinerja/kinerja-client.tsx')
   cek('C5 handleLogout: logout → ref dilepas → pindah',
-    urut(badan(shell, 'const handleLogout = useCallback('), LOGOUT, 'pendingMasterRef.current = false', PINDAH))
+    urut(badan(shell, 'const handleLogout = useCallback('), LOGOUT, 'pesanTabRef.current = {}', PINDAH))
   cek('C6 beforeunload E-Anggaran bertanya lewat penjaga yang sama dengan guardPending',
     urut(badan(shell, 'function handleBeforeUnload'), 'if (alasanTinggalkan())', 'e.preventDefault()'))
   // Sejak 2026-10-12 penjaganya juga menanyakan Realisasi & RKO yang belum tersimpan
   // (docs/konsep/kinerja/CONCEPT-kinerja-simpan-realisasi.md §4), bukan Master saja.
   const penjaga = badan(shell, 'const alasanTinggalkan = useCallback(')
-  cek('C7 penjaga E-Anggaran memuat Master DAN Realisasi/RKO',
-    penjaga.includes('pendingMasterRef.current') && penjaga.includes('alasanRef.current'))
+  cek('C7 penjaga E-Anggaran memuat isian shell DAN laporan tab (Master/Pendapatan)',
+    penjaga.includes('alasanRef.current') && penjaga.includes('pesanTabRef.current'))
   cek('C8 Keluar melepas pengingat Realisasi/RKO juga',
     urut(badan(shell, 'const handleLogout = useCallback('), LOGOUT, 'alasanRef.current = null', PINDAH))
 }

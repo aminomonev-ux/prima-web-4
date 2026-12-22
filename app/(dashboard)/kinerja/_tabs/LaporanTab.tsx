@@ -15,6 +15,7 @@ import { exportLaporanExcel, exportLaporanPdf, exportLaporanIndikatorExcel, expo
 import { hitungRekapIndikator, type HasilRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import PrimaButton from '@/components/ui/PrimaButton';
+import PillTab from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import SalinKeLkjip from '@/components/lkjip/SalinKeLkjip';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
@@ -138,25 +139,20 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
       {/* Mode laporan: per sumber (konsolidasi) atau per Indikator Renaksi (§10.3) */}
       <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'12px' }}>
         {([['sumber', 'Per Sumber'], ['indikator', 'Per Indikator Renaksi']] as const).map(([v, label]) => (
-          <button key={v} onClick={() => setLaporanView(v)}
-            style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${laporanView === v ? '#7c3aed' : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: laporanView === v ? 'linear-gradient(135deg,#7c3aed,#6d28d9)' : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: laporanView === v ? 'white' : cTextSub, transition:'all .18s' }}>
+          <PillTab key={v} active={laporanView === v} isLight={isLight} onClick={() => setLaporanView(v)}>
             {label}
-          </button>
+          </PillTab>
         ))}
       </div>
 
       {/* Sumber tabs */}
       {laporanView === 'sumber' && (
       <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => {
-          const active = laporanSumber === s;
-          return (
-            <button key={s} onClick={() => setLaporanSumber(s)}
-              style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${active ? SSK_THEME[s].color : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: active ? SSK_THEME[s].grad : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: active ? 'white' : SSK_THEME[s].color, boxShadow: active ? `0 3px 10px ${SSK_THEME[s].color}44`:undefined, transition:'all .18s' }}>
-              {s}
-            </button>
-          );
-        })}
+        {SUMBER_LIST.map(s => (
+          <PillTab key={s} active={laporanSumber === s} isLight={isLight} onClick={() => setLaporanSumber(s)}>
+            {s}
+          </PillTab>
+        ))}
       </div>
       )}
 

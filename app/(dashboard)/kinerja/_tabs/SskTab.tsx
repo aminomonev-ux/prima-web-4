@@ -25,6 +25,7 @@ import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import VersiPickerKinerja, { type VersiKinerja, type VersiValue } from '@/components/kinerja/VersiPickerKinerja';
 import PrimaButton from '@/components/ui/PrimaButton';
+import PillTab from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import Tip from '@/components/ui/Tip';
@@ -481,15 +482,11 @@ export default function SskTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber tabs */}
       <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => {
-          const active = activeSumber === s;
-          return (
-            <button key={s} onClick={() => setActiveSumber(s)}
-              style={{ padding:'6px 16px', borderRadius:'50px', border:`1.5px solid ${active ? SSK_THEME[s].color : (isLight?'rgba(139,92,246,.25)':'rgba(12,68,124,.5)')}`, fontSize:'11px', fontWeight:700, cursor:'pointer', background: active ? SSK_THEME[s].grad : (isLight?'#FFFFFF':'rgba(4,44,83,.5)'), color: active ? 'white' : SSK_THEME[s].color, boxShadow: active ? `0 3px 10px ${SSK_THEME[s].color}44`:undefined, transition:'all .18s' }}>
-              {SSK_THEME[s].label}
-            </button>
-          );
-        })}
+        {SUMBER_LIST.map(s => (
+          <PillTab key={s} active={activeSumber === s} isLight={isLight} onClick={() => setActiveSumber(s)}>
+            {s}
+          </PillTab>
+        ))}
       </div>
 
       {/* Toolbar */}
