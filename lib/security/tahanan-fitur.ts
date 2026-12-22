@@ -25,7 +25,7 @@ async function muatTahanan(pen: Penanya): Promise<Map<string, TahananFitur>> {
        ORDER BY sampai DESC` as Array<{ fitur: string; sampai: string; alasan: string }>;
     for (const r of rows) {
       const f = String(r.fitur);
-      if (!peta.has(f)) peta.set(f, { fitur: f, sampai: String(r.sampai), alasan: String(r.alasan) });
+      if (!peta.has(f)) peta.set(f, { fitur: f, sampai: r.sampai, alasan: String(r.alasan) });
     }
   } catch { /* tabel belum ada (migrasi belum jalan) = tidak ada tahanan, aplikasi tetap jalan */ }
   if (pen === sql) cache = { pada: now, peta };
