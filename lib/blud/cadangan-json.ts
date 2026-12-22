@@ -119,8 +119,10 @@ function berkasDari(r: BarisMentah): BerkasCadangan {
  * apa-apa di Drive — bentuk kerusakan yang paling sulit disadari.
  */
 export async function cadangkanJsonBlud(
-  opts: { batas?: number } = {},
+  opts: { batas?: number; batasWaktuMs?: number } = {},
 ): Promise<HasilCadangan> {
+  const mulai = Date.now()
+  const batasWaktuMs = opts.batasWaktuMs ?? Number.POSITIVE_INFINITY
   let folder = ''
   let galatFolder: string | null = null
   try { folder = await folderUntuk('blud_json') }
@@ -141,8 +143,10 @@ export async function cadangkanJsonBlud(
   let diunggah = 0
   let gagal = 0
   let pesan: string | null = null
+  let berhentiWaktu = false
 
   for (const r of antre) {
+    if (Date.now() - mulai >= batasWaktuMs) { berhentiWaktu = true; break }
     const id = Number(r.id)
     try {
       const berkas = berkasDari(r)
@@ -160,6 +164,9 @@ export async function cadangkanJsonBlud(
     }
   }
 
+  if (!pesan && berhentiWaktu) {
+    pesan = 'Batas waktu satu putaran manual tercapai — sisa berkas dilanjutkan pada putaran berikutnya.'
+  }
   const status = await statusCadanganJson()
   return { ...status, diunggah, gagal, pesan }
 }

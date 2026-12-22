@@ -111,9 +111,13 @@ bab('C. Satu logika, dua pemicu')
   const kCron  = kode(baca(RCRON))
   const kBerkas = kode(baca(BRK))
 
-  cek('Route Pengaturan memanggil fungsi lib', /cadangkanJsonBlud\(\)/.test(kBlud))
+  cek('Route Pengaturan memanggil fungsi lib dengan batas waktu', /cadangkanJsonBlud\(\{ batasWaktuMs: [\d_]+ \}\)/.test(kBlud))
   cek('Route cron memanggil fungsi lib yang SAMA', /cadangkanJsonBlud\(\{ batas: \d+ \}\)/.test(kCron),
     'dua salinan logika yang sama adalah cara L78 lahir')
+  cek('Putaran manual berhenti di batas waktu, bukan menggantung',
+    /batasWaktuMs\?: number/.test(kLib) && /Date\.now\(\) - mulai >= batasWaktuMs/.test(kLib)
+    && /sisa berkas dilanjutkan pada putaran berikutnya/.test(kLib),
+    'proksi bisa memutus jawaban sebelum 20 unggahan berurutan selesai')
   cek('Tidak ada route yang mengunggah sendiri',
     !/uploadBufferToDrive|unggahKeTujuan/.test(kBlud) && !/uploadBufferToDrive|unggahKeTujuan/.test(kCron))
 
@@ -192,6 +196,14 @@ bab('E. Muat dari berkas — berhenti di form, dua layar')
     cek(`Diputuskan di SEMUA jalur pengganti baris (${nama})`, berkas === salin && berkas > 0,
       `${berkas} titik vs ${salin} milik asal_salin`)
   }
+
+  const kPgt = kode(baca('app/(dashboard)/blud/pengaturan/pengaturan-client.tsx'))
+  cek('Layar Pengaturan memeriksa ulang status bila jawaban POST gagal',
+    /periksaStatusSetelahGagal/.test(kPgt) && /ambilStatusCadangan/.test(kPgt)
+    && /cache: 'no-store'/.test(kPgt) && !/toast\.error\('Pencadangan gagal — periksa sambungan/.test(kPgt),
+    '504 halaman proksi bukan bukti unggahan gagal')
+  cek('Layar Pengaturan tidak langsung menyebut gagal saat fetch melempar',
+    /catch \{\s*await periksaStatusSetelahGagal\(sebelum, null\)\s*return\s*\}/.test(kPgt))
 
   const kSkema = kode(baca('lib/blud/schemas.ts'))
   cek('AsalBerkasSchema terdaftar di KEDUA body schema',

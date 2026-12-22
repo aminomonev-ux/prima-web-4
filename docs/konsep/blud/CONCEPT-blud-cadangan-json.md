@@ -1,7 +1,7 @@
 # CONCEPT — Cadangan JSON BLUD ke Google Drive
 
 > Status: Tahap 1–3 **terpasang** (2026-08-31); Tahap 0 (jadwal) milik server.
-> Regresi: `npx tsx scripts/test-blud-cadangan-json.mts` (48), 14 uji mutasi
+> Regresi: `npx tsx scripts/test-blud-cadangan-json.mts` (51), 14 uji mutasi
 > tertangkap — salah satunya menemukan cacat nyata: jejak `asal_berkas` tidak
 > dilepas di jalur yang MENYETEL jejak lain (Pulihkan), sehingga audit simpanan
 > berikutnya akan mengaku "dimuat dari berkas" padahal bukan.
@@ -267,3 +267,28 @@ mengelompokkannya dengan keluarga pemulihan, bukan dengan penyusun.
 Kalimat dialognya menyebut tombol yang **memang ada di layar itu** — DPA "Form
 Baru atau Salin Tahun Lain", Pergeseran "Buat Pergeseran". Menyebut tombol yang
 tidak ada di layarnya adalah cacat yang sudah pernah terjadi (L79d).
+
+---
+
+## 9. Unggahan manual dibatasi waktu dan status diperiksa ulang (2026-12-22)
+
+Tombol "Cadangkan sekarang" mengunggah sampai 20 berkas berurutan. Bila Google
+lambat, jawaban HTTP bisa melewati batas waktu proksi (contohnya halaman 504
+berbentuk HTML), lalu `res.json()` di layar melempar dan toast berbunyi "Pencadangan
+gagal" padahal sebagian berkas sudah naik.
+
+Dua pagar dipasang bersamaan:
+
+- **Batas waktu putaran manual:** route Pengaturan memanggil
+  `cadangkanJsonBlud({ batasWaktuMs: 25_000 })`. Fungsi berhenti di antara berkas
+  bila waktu habis dan memulangkan sisa `belum`; cron tetap memanggil dengan
+  `batas` saja sehingga tidak terpotong. Satu unggahan yang sedang berjalan tetap
+  dibatasi 30 detik oleh klien Drive.
+- **Pemeriksaan ulang di layar:** `CadanganPanel` mencatat jumlah `belum` sebelum
+  POST. Bila fetch melempar, balasan 5xx, atau balasan bukan JSON, layar memanggil
+  `GET /api/blud/cadangan-json` beberapa kali (`cache: 'no-store'`), memperbarui
+  angka, lalu melaporkan berapa berkas yang benar-benar naik — bukan langsung
+  menyebut gagal. Balasan 4xx dengan pesan server tetap ditampilkan sebagai galat.
+
+Regresi: `npx tsx scripts/test-blud-cadangan-json.mts` memeriksa batas waktu,
+route, dan pemeriksaan ulang layar.

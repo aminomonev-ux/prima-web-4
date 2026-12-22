@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
   if (limited) return limited
 
   try {
-    const hasil = await cadangkanJsonBlud()
+    const hasil = await cadangkanJsonBlud({ batasWaktuMs: 25_000 })
     await writeAuditLog({
       req,
       eventType: 'BLUD_CADANGAN_JSON',

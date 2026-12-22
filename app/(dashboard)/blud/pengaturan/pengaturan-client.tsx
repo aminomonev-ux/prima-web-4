@@ -703,44 +703,100 @@ function Settings_Icon() {
  * Angkanya dibaca dari kolom penanda tiap foto, bukan dari catatan terpisah yang
  * bisa berbeda pendapat dengan kenyataan.
  */
+async function ambilStatusCadangan(): Promise<StatusCadangan | null> {
+  try {
+    const res = await fetch('/api/blud/cadangan-json', { cache: 'no-store' })
+    if (!res.ok) return null
+    const json = await res.json()
+    return json?.ok ? (json.data as StatusCadangan) : null
+  } catch { return null }
+}
+
 function CadanganPanel({ bolehCadang }: { bolehCadang: boolean }) {
   const [status, setStatus] = useState<StatusCadangan | null>(null)
   const [jalan, setJalan]   = useState(false)
+  const [periksa, setPeriksa] = useState(false)
 
-  // IIFE async di dalam efek, bukan `useCallback` yang dipanggil dari efek:
-  // `setStatus` di sini terjadi SESUDAH await, jadi bukan set-state sinkron yang
-  // memicu render beruntun. Pola yang sama dipakai layar Cetak.
   useEffect(() => {
     let hidup = true
-    ;(async () => {
-      try {
-        const res  = await fetch('/api/blud/cadangan-json')
-        const json = await res.json()
-        if (hidup && json.ok) setStatus(json.data as StatusCadangan)
-      } catch { /* diam — panel ini pelengkap, bukan penghalang layar */ }
-    })()
+    ambilStatusCadangan().then((s) => { if (hidup && s) setStatus(s) })
     return () => { hidup = false }
   }, [])
+
+  async function periksaStatusSetelahGagal(sebelum: number | null, pesanServer: string | null) {
+    setPeriksa(true)
+    try {
+      let terakhir: StatusCadangan | null = null
+      let acuan = sebelum
+      let turun = false
+      let samaSetelahTurun = 0
+      for (let i = 0; i < 6; i++) {
+        await new Promise((r) => setTimeout(r, 2500))
+        const s = await ambilStatusCadangan()
+        if (!s) continue
+        terakhir = s
+        if (s.belum === 0) break
+        if (acuan === null) { acuan = s.belum; continue }
+        if (s.belum < acuan) { turun = true; acuan = s.belum; samaSetelahTurun = 0 }
+        else if (turun && s.belum === acuan) {
+          samaSetelahTurun++
+          if (samaSetelahTurun >= 2) break
+        }
+      }
+      if (terakhir) setStatus(terakhir)
+      const awal = sebelum ?? terakhir?.belum ?? 0
+      const naik = terakhir ? Math.max(0, awal - terakhir.belum) : 0
+      if (naik > 0) {
+        if (terakhir!.belum === 0) toast.success(`${naik} berkas naik ke Drive. Semua sudah tercadang.`)
+        else toast.warning(`${naik} berkas naik ke Drive, tetapi masih ada ${terakhir!.belum} belum naik — cek lagi sebentar lagi atau tekan Cadangkan sekarang.`, { duration: 9000 })
+      } else if (terakhir && terakhir.belum === 0) {
+        toast.success('Semua sudah ada di Drive — tidak ada yang perlu diunggah.')
+      } else if (pesanServer) {
+        toast.warning(`${pesanServer} Status cadangan sudah diperiksa ulang.`, { duration: 9000 })
+      } else {
+        toast.warning('Jawaban server belum diterima. Status cadangan sudah diperiksa ulang — proses mungkin masih berjalan, cek lagi beberapa saat lagi.', { duration: 9000 })
+      }
+    } finally { setPeriksa(false) }
+  }
 
   async function cadangkan() {
     if (jalan) return
     setJalan(true)
     try {
-      const res  = await fetch('/api/blud/cadangan-json', { method: 'POST' })
-      const json = await res.json()
-      if (!res.ok || !json.ok) { toast.error(json.error || 'Pencadangan gagal dijalankan.'); return }
-      const h = json.data as StatusCadangan & { diunggah: number; gagal: number; pesan: string | null }
-      setStatus(h)
-      if (h.gagal > 0) {
-        toast.warning(`${h.diunggah} berkas naik, ${h.gagal} gagal — ${h.pesan ?? 'sebabnya tidak diketahui'}.`, { duration: 9000 })
-      } else if (h.diunggah === 0) {
-        toast.success(h.belum === 0 ? 'Semua sudah ada di Drive — tidak ada yang perlu diunggah.' : (h.pesan ?? 'Tidak ada yang diunggah.'))
-      } else {
-        // Sisa disebut supaya orangnya tahu harus menekan lagi, bukan mengira beres.
-        toast.success(`${h.diunggah} berkas naik ke Drive.${h.belum > 0 ? ` Masih ada ${h.belum} yang belum naik — tekan lagi.` : ''}`)
+      const segar = await ambilStatusCadangan()
+      const awal = segar ?? status
+      const sebelum = awal?.belum ?? null
+      if (awal) setStatus(awal)
+
+      let res: Response
+      try {
+        res = await fetch('/api/blud/cadangan-json', { method: 'POST' })
+      } catch {
+        await periksaStatusSetelahGagal(sebelum, null)
+        return
       }
-    } catch {
-      toast.error('Pencadangan gagal — periksa sambungan, lalu coba lagi.')
+
+      let json: { ok?: boolean; data?: unknown; error?: unknown } | null = null
+      try { json = await res.json() } catch { json = null }
+
+      if (res.ok && json?.ok) {
+        const h = json.data as StatusCadangan & { diunggah: number; gagal: number; pesan: string | null }
+        setStatus(h)
+        if (h.gagal > 0) {
+          toast.warning(`${h.diunggah} berkas naik, ${h.gagal} gagal — ${h.pesan ?? 'sebabnya tidak diketahui'}.`, { duration: 9000 })
+        } else if (h.diunggah === 0) {
+          if (h.belum === 0) toast.success('Semua sudah ada di Drive — tidak ada yang perlu diunggah.')
+          else toast.warning(h.pesan ?? 'Tidak ada yang diunggah.', { duration: 9000 })
+        } else {
+          // Sisa disebut supaya orangnya tahu harus menekan lagi, bukan mengira beres.
+          toast.success(`${h.diunggah} berkas naik ke Drive.${h.belum > 0 ? ` Masih ada ${h.belum} yang belum naik — tekan lagi.` : ''}`)
+        }
+        return
+      }
+
+      const pesanServer = typeof json?.error === 'string' ? json.error : null
+      if (res.status < 500 && pesanServer) { toast.error(pesanServer); return }
+      await periksaStatusSetelahGagal(sebelum, pesanServer)
     } finally { setJalan(false) }
   }
 
@@ -779,7 +835,7 @@ function CadanganPanel({ bolehCadang }: { bolehCadang: boolean }) {
         <PrimaButton variant="success" iconLeft={<UploadCloud size={13} />}
           onClick={cadangkan} disabled={jalan || !!belumSiap}
           data-tooltip={belumSiap ? 'Folder Drive belum diatur di .env (GOOGLE_DRIVE_FOLDER_ID_ROOT atau _BLUD_JSON)' : 'Unggah simpanan yang belum naik ke Drive'}>
-          {jalan ? 'Mengunggah…' : 'Cadangkan sekarang'}
+          {jalan ? (periksa ? 'Memeriksa…' : 'Mengunggah…') : 'Cadangkan sekarang'}
         </PrimaButton>
       )}
     </div>
