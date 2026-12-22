@@ -967,6 +967,29 @@ journalctl -u cloudflared -n 30 --no-pager
 Status harus **active (running)**. Layanan ini otomatis hidup saat boot dan tersambung
 ulang sendiri.
 
+**Kalau muncul Error 1033/530 di browser** (log Cloudflare: `530 DNS Error`,
+`originResponseStatus: 0`) padahal aplikasi hidup di `pm2 status` dan internet server
+normal (`curl https://www.cloudflare.com` → 200): periksa precheck `cloudflared`.
+Jaringan keluar yang memblokir UDP 7844 (QUIC) menampilkan
+`UDP Connectivity ... FAIL` dan `ERROR: Allow outbound QUIC traffic on port 7844 or use
+HTTP2`. Solusinya paksa HTTP/2 lewat drop-in systemd (pelajaran 2026-12-22 di
+`prima-server`; token ada di `/etc/cloudflared/token`, tanpa `config.yml`):
+
+```bash
+sudo mkdir -p /etc/systemd/system/cloudflared.service.d
+sudo tee /etc/systemd/system/cloudflared.service.d/override.conf > /dev/null <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --protocol http2 run --token-file /etc/cloudflared/token
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart cloudflared
+journalctl -u cloudflared -n 30 --no-pager | grep -E 'protocol|Registered tunnel'
+```
+
+Harus muncul `protocol=http2` dan `Registered tunnel connection`. Precheck tetap boleh
+melaporkan `hard_fail=true` untuk QUIC — selama koneksi HTTP/2 terdaftar, situs jalan.
+
 ### 9.4 Publikasikan hostname
 
 Di dashboard tunnel → tab **Routes** (atau Public Hostnames) → **Add route / Add a public
@@ -1093,7 +1116,7 @@ Urutannya:
 
    `cloudflared` boleh melaporkan `degraded transport` / HTTP2 asal log tetap memuat
    `Registered tunnel connection`; website tetap jalan. Untuk QUIC, minta IT membuka UDP
-   7844 keluar.
+   7844 keluar, atau paksa HTTP/2 (§9.3).
 8. Upgrade yang tertunda:
 
    ```bash
