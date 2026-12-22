@@ -98,7 +98,7 @@ async function jumlahNotif(ip: string): Promise<number> {
 }
 
 async function barisBlokir(ip: string) {
-  const [r] = await conn.query('SELECT id, sampai, sumber, oleh, dicabut_pada FROM ip_blokir WHERE ip = ? ORDER BY id DESC', [ip]);
+  const [r] = await conn.query("SELECT id, DATE_FORMAT(sampai, '%Y-%m-%d %H:%i:%s') AS sampai, sumber, oleh, DATE_FORMAT(dicabut_pada, '%Y-%m-%d %H:%i:%s') AS dicabut_pada FROM ip_blokir WHERE ip = ? ORDER BY id DESC", [ip]);
   return r as Array<{ id: number; sampai: string | null; sumber: string; oleh: string | null; dicabut_pada: string | null }>;
 }
 

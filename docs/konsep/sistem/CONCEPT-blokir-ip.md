@@ -1,6 +1,8 @@
 # Konsep — Blokir IP otomatis, IP perangkat, dan temuan audit keamanan (2026-12-20)
 
-Status: **dikerjakan** (kode selesai, migrasi belum dijalankan di server, uji lapangan belum).
+Status: **terpasang sebagian (2026-12-21)** — kode `56e6bcf` sudah ditarik ke server, migrasi
+`ip_blokir` sudah dijalankan, dan `TRUST_PROXY_HEADERS="true"` sudah disetel; build/restart dan
+uji lapangan belum dikonfirmasi.
 Migrasi: `docs/migrations/migration-blokir-ip.sql` — **WAJIB dijalankan sebelum kode dipasang**.
 Uji regresi: `npx tsx scripts/test-blokir-ip.mts` (16 lulus, tanpa DB).
 
@@ -246,9 +248,11 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
 
 ## 6. Belum dikerjakan / langkah lanjutan
 
-1. **Migrasi belum dijalankan di server** dan kode belum di-commit/di-deploy. Urutan pemasangan:
-   `mysql -u prima -p prima_db < docs/migrations/migration-blokir-ip.sql` → set `TRUST_PROXY_HEADERS="true"` di
-   `.env.local` (sudah sah: bind `127.0.0.1:3000` + Cloudflare Tunnel) → build + `pm2 restart prima`.
+1. **Pemasangan di server (2026-12-21)**: commit `56e6bcf` sudah di-push dan ditarik ke server,
+   `docs/migrations/migration-blokir-ip.sql` sudah dijalankan (`ip_blokir` ada), dan
+   `TRUST_PROXY_HEADERS="true"` sudah disetel di `.env.local` (sah: bind `127.0.0.1:3000` +
+   Cloudflare Tunnel). **Belum dikonfirmasi**: build selesai, `pm2 restart prima`, dan uji DB
+   `npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts`.
 2. **Uji lapangan belum**: belum dicoba login gagal 10× dari satu IP untuk melihat 403, notifikasi, dan baris di
    panel; panel `BlokirIpPanel` belum dilihat di peramban; `getSession` belum diuji dengan IP terblokir.
 3. **Tidak dicakup**: blokir di firewall OS/Nginx (mis. `limit_req`, UFW otomatis dari daftar `ip_blokir`). Route
@@ -262,7 +266,7 @@ blokir IP berjalan di sampingnya), `next.config.ts`.
 5. **Saat pindah ke LAN kantor**: pertahankan proxy (cloudflared atau Nginx di laptop sendiri) di depan aplikasi
    supaya `TRUST_PROXY_HEADERS=true` tetap sah. Tanpa proxy, set kembali `false` — IP kembali `unknown` dan blokir
    per-IP otomatis tidak berjalan (kunci akun per pengguna tetap berjalan).
-6. **Uji MySQL lokal belum bisa dijalankan di mesin kerja ini** (MySQL lokal tidak menyala saat pengujian);
-   `scripts/test-blokir-ip-db.mts` sudah ditulis dan lolos typecheck, jalankan di server/DB nyata:
-   `npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts` sesudah migrasi `migration-blokir-ip.sql`.
+6. **Uji MySQL di server** belum dijalankan; migrasi `migration-blokir-ip.sql` sudah masuk ke DB
+   server. Jalankan `npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts` sesudah build +
+   `pm2 restart prima`.
    Berkas ini kini juga menguji F3, G2b, dan I1–I2 (cek pengecualian di dalam transaksi & normalisasi `::ffff:`).

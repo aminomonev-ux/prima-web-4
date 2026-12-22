@@ -13,12 +13,17 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
   ```
   Harus: `state UP` dan ada `inet 192.168.x.x/…` (atau `10.x.x.x`).
 
-- [ ] Wi-Fi tidak menunda boot (sesudah pindah ke LAN)
+- [ ] Netplan benar dan IP kantor menetap
   ```bash
-  sudo grep -n -A3 'enp2s0' /etc/netplan/50-cloud-init.yaml
+  ls -l /etc/netplan/
+  for f in /etc/netplan/*.yaml; do echo "== $f"; sudo grep -n -A6 'enp2s0' "$f"; done
+  ip -4 addr show enp2s0
+  ip route
   ```
-  Harus: `optional: true` ada di `enp2s0`; blok `wifis:` sudah dihapus atau dikomentari
-  kalau Wi-Fi rumah tidak dipakai lagi.
+  Harus: berkas aktif (di server: `00-installer-config.yaml`) memuat `dhcp4: true` dan
+  `optional: true` untuk `enp2s0`; blok `wifis:` sudah dihapus/dikomentari; IP kantor
+  `192.168.100.82/24` dan gateway `192.168.100.1` (tulisan `dynamic` normal untuk DHCP).
+  Reservasi DHCP: MAC `54:e1:ad:af:ff:9f` → `192.168.100.82`.
 
 - [ ] Tunnel tetap hidup setelah pindah jaringan
   ```bash
@@ -30,8 +35,18 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
   ```bash
   sudo ufw status verbose
   ```
-  Harus: hanya aturan dari subnet kantor untuk port 22. **Jangan** dilakukan selama
-  laptop masih berpindah-pindah jaringan.
+  Harus: hanya aturan dari subnet kantor untuk port 22 (ditambah `tailscale0` bila memakai
+  Tailscale). **Jangan** dilakukan selama laptop masih berpindah-pindah jaringan.
+
+- [ ] Tailscale aktif untuk SSH remote
+  ```bash
+  systemctl is-active tailscaled
+  tailscale ip -4
+  tailscale status
+  ```
+  Harus: `active`; IP `100.x.y.z` tercetak (server: `100.113.184.66`); laptop juga login
+  akun Tailscale yang sama dan bisa `ssh prima@100.113.184.66`. Key expiry mesin server
+  sudah dimatikan di admin console.
 
 ## 1. Sistem, waktu, dan daya
 
@@ -47,7 +62,7 @@ pertama yang tidak cocok, lalu lihat bagian gangguan di
   swapon --show
   grep /swapfile /etc/fstab
   ```
-  Harus: `Swap` ≥ `4.0Gi`; `/swapfile` muncul di `swapon --show`; baris
+  Harus: `Swap` ≥ `8.0Gi`; `/swapfile` muncul di `swapon --show`; baris
   `/swapfile none swap sw 0 0` ada di `/etc/fstab`.
 
 - [ ] Disk masih lapang dan laptop tidak tidur saat ditutup
@@ -250,7 +265,7 @@ printf 'cron OK 5   : %s\n' "$(tail -n 5 /opt/prima/logs/cron.log 2>/dev/null | 
 printf 'backup OK   : %s\n' "$(grep -c "\[UPLOAD-OK\] prima-db-$(TZ=Asia/Jakarta date +%F)-" scripts/backup-db.log 2>/dev/null)"
 ```
 
-Yang diharapkan: `node` v22.…, `npm` 10.8.2, `swap` 4.0Gi, `mysql`/`cloudflared`/`cron`
+Yang diharapkan: `node` v22.…, `npm` 10.8.2, `swap` 8.0Gi, `mysql`/`cloudflared`/`cron`
 `active`, `pm2 prima` angka PID bukan `0`, `login lokal` `200`, `cron OK 5` ≥ 1,
 `backup OK` ≥ 1 (sesudah backup hari itu jalan). Skema & Drive tetap diperiksa lewat
 §3 dan §8 karena butuh database/token.
@@ -275,3 +290,31 @@ pm2 restart prima                                 # atau pm2 start prima bila ta
 - `sudo systemctl start mysql` harus tetap dijalankan walaupun build gagal (`Ctrl+C` dulu).
 - Jangan hapus skrip `prebuild`/`postbuild` di `package.json`; jangan panggil `next build` langsung.
 - Rincian dan penanganan OOM/Killed ada di panduan Ubuntu §7.2 dan §15.1.
+
+## 12. Rilis blokir IP (`56e6bcf`)
+
+- [ ] Migrasi dan env terpasang
+  ```bash
+  cd /opt/prima/prima-web-4
+  set -a; . ./.env.local; set +a
+  mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SHOW TABLES LIKE 'ip_blokir';"
+  grep '^TRUST_PROXY_HEADERS=' .env.local
+  ```
+  Harus: tabel `ip_blokir` muncul; `TRUST_PROXY_HEADERS="true"` (sah karena bind
+  `127.0.0.1:3000` + Cloudflare Tunnel).
+
+- [ ] Build, restart, dan uji DB
+  ```bash
+  sudo systemctl stop mysql
+  NODE_OPTIONS="--max-old-space-size=3584" npm run build 2>&1 | tee /tmp/build.log; echo "EXIT=${PIPESTATUS[0]}"
+  sudo systemctl start mysql
+  pm2 restart prima
+  npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts
+  ```
+  Harus: `EXIT=0`, `pm2` prima online, semua uji DB lulus. Kalau build gagal, tetap
+  jalankan `sudo systemctl start mysql`.
+
+- [ ] Uji lapangan: dari HP **data seluler** (bukan Wi-Fi kantor karena IP publik dipakai
+  bersama), salahkan sandi 10× → balasan 403; cek lonceng Super Admin dan
+  Admin → Insiden → BLOKIR IP. Bawaan: 10 kegagalan dalam 10 menit; atur lewat
+  `app_config.blokir_ip_atur`.

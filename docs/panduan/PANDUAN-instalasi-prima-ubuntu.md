@@ -222,12 +222,17 @@ di installer, bukan kesalahan Wi-Fi rumah. Kalau sama terjadi:
 
 #### 2.4.1 Menyambung Wi-Fi setelah terpasang (netplan)
 
-Ubuntu Server mengatur jaringan lewat netplan. Lihat berkasnya:
+Ubuntu Server mengatur jaringan lewat netplan. Lihat berkas yang ada — namanya bisa
+`00-installer-config.yaml` (bawaan installer) atau `50-cloud-init.yaml`:
 
 ```bash
-ls /etc/netplan/
-sudo nano /etc/netplan/50-cloud-init.yaml
+ls -l /etc/netplan/
+sudo nano /etc/netplan/00-installer-config.yaml   # sesuaikan dengan hasil ls
 ```
+
+Jangan membuat berkas netplan kedua untuk antarmuka yang sama. Di server kantor
+(`prima-server`), berkas aktifnya `/etc/netplan/00-installer-config.yaml`; `50-cloud-init.yaml`
+tidak ada.
 
 Bentuk yang benar (spasi 2, nama SSID dan sandi dikutip):
 
@@ -291,24 +296,34 @@ timedatectl
 ### 3.2 Alamat IP dan SSH
 
 ```bash
-ip -4 addr show | grep inet
+ip -4 addr show
+ip route
 hostname -I
+ip link show enp2s0 | grep link/ether
 ```
 
-Contoh alamat: `192.168.1.50`. Supaya alamat tidak berubah, buat **DHCP reservation** di
-router untuk MAC address laptop (lihat `ip link show` → `link/ether …`).
+Contoh di server kantor `prima-server`: `enp2s0`, MAC `54:e1:ad:af:ff:9f`, IP
+`192.168.100.82/24`, gateway `192.168.100.1`, DHCP server `192.168.100.5`.
 
-Dari Windows di komputer lain:
+Supaya alamat tidak berubah, minta IT membuat **DHCP reservation** di server DHCP/router:
+MAC laptop → satu IP tetap. Server tetap memakai DHCP (`dhcp4: true`); tulisan `dynamic`
+pada `ip -4 addr` itu normal. Jangan memasang IP statis manual di netplan kecuali IT sudah
+memberi gateway, DNS, dan memastikan IP itu di luar pool DHCP serta tidak dipakai perangkat
+lain. Kalau IP yang diminta sudah dipakai perangkat lain, minta IT memilih IP kosong lain.
+
+Dari Windows di komputer lain (satu LAN):
 
 ```powershell
-ssh prima@192.168.1.50
+ssh prima@192.168.100.82
 ```
 
+Untuk akses dari jaringan lain tanpa membuka port ke internet, pakai Tailscale (§9.7).
 Terima fingerprint hanya kalau Anda yakin itu laptop sendiri. Kalau ingin memakai kunci SSH
 (lebih nyaman dan aman), di Windows buat kunci lalu salin dengan `ssh-copy-id` (tersedia di
 Git Bash/WSL) atau tempel isi `~/.ssh/id_ed25519.pub` ke `~/.ssh/authorized_keys` di Ubuntu.
 Setelah kunci terbukti bisa dipakai, login sandi boleh dimatikan di `/etc/ssh/sshd_config`
-(`PasswordAuthentication no`) — **jangan** membuka port 22 ke internet; cukup dari LAN.
+(`PasswordAuthentication no`) — **jangan** membuka port 22 ke internet publik; cukup dari LAN
+atau Tailscale.
 
 ### 3.3 Firewall (UFW)
 
@@ -998,44 +1013,134 @@ Catatan penting:
 - Batas unggah Cloudflare (100 MB) jauh di atas batas aplikasi (10 MB), jadi tidak
   mengganggu impor Excel/lampiran.
 
-### 9.6 Pindah ke kabel LAN (Senin di kantor)
+### 9.6 Pindah ke kabel LAN kantor
 
 Server dipasang di rumah (Wi-Fi atau tanpa jaringan), lalu di kantor memakai kabel LAN.
+Pelajaran nyata 2026-12-21 di `prima-server`:
+
+- port switch yang stabil: port 32 `SWITCHDIKLAT (UBUNT-UST48-8218D)`, link 1 Gbps full;
+- NIC internal `enp2s0`, MAC `54:e1:ad:af:ff:9f`;
+- subnet kantor `192.168.100.0/24` — gateway `192.168.100.1`, DHCP server `192.168.100.5`;
+- IP server `192.168.100.82/24`, direservasi IT untuk MAC di atas;
+- berkas netplan aktif `/etc/netplan/00-installer-config.yaml` (bukan `50-cloud-init.yaml`).
+
 Urutannya:
 
-1. Colok kabel LAN ke port RJ-45 laptop dan router/switch kantor.
-2. Cek alamat baru: `ip -4 addr show enp2s0`. Alamat kantor bisa `10.x.x.x` atau
-   `192.168.x.x` — tunnel Cloudflare tidak peduli IP LAN berubah.
-3. Pastikan `ethernets.enp2s0` di `/etc/netplan/50-cloud-init.yaml` berisi `dhcp4: true`
-   dan `optional: true`. Kalau laptop sebelumnya memakai Wi-Fi rumah, **hapus atau
-   komentari** blok `wifis:` supaya boot tidak menunggu SSID yang tidak ada.
-4. Uji:
+1. Colok kabel LAN ke port switch yang diketahui stabil. Cek link:
+   `ip -br link show enp2s0` atau `networkctl status enp2s0 --no-pager`. Port yang
+   naik-turun (flapping) — ganti kabel/port.
+2. Lihat berkas netplan yang benar-benar ada; jangan mengarang nama berkas:
 
    ```bash
-   sudo netplan try   # 120 detik; tekan Enter untuk menerima kalau jaringan baru benar
+   ls -l /etc/netplan/
+   sudo cat /etc/netplan/00-installer-config.yaml
    ```
 
-   Kalau koneksi SSH putus saat mencoba, netplan membatalkan perubahannya sendiri dan
-   jaringan lama kembali. Alternatif tanpa uji: `sudo netplan apply`.
-5. Pastikan layanan jalan: `systemctl is-active cloudflared`, lalu buka domain dari HP
-   dengan data seluler.
-6. Kerjakan yang tertunda karena sebelumnya tanpa internet:
+   Isi yang benar di server ini:
+
+   ```yaml
+   network:
+     version: 2
+     ethernets:
+       enp2s0:
+         match:
+           macaddress: "54:e1:ad:af:ff:9f"
+         set-name: enp2s0
+         dhcp4: true
+         optional: true
+   ```
+
+   Kalau laptop sebelumnya memakai Wi-Fi rumah, **hapus atau komentari** blok `wifis:`
+   supaya boot tidak menunggu SSID yang tidak ada. Satu berkas netplan saja; jangan membuat
+   berkas kedua untuk `enp2s0`.
+3. Terapkan:
 
    ```bash
-   sudo apt update && sudo apt full-upgrade -y
+   sudo netplan try   # 120 detik; Enter = terima. Kalau SSH putus, perubahan dibatalkan.
+   # atau tanpa uji: sudo netplan apply
+   ```
+4. Cek IP, gateway, dan rute:
+
+   ```bash
+   ip -4 addr show enp2s0
+   ip route
+   ```
+
+   Hasil normal: `192.168.100.82/24` (tulisan `dynamic` wajar karena tetap DHCP) dan
+   `default via 192.168.100.1`.
+5. Minta IT **reservasi DHCP**: MAC `54:e1:ad:af:ff:9f` → `192.168.100.82`. Server tetap
+   DHCP; tidak perlu IP statis manual. Kalau `.82` sudah dipakai perangkat lain, minta IT
+   memilih IP kosong lain. Jangan mengubah netplan ke statis tanpa data gateway/DNS dan
+   kepastian IP di luar pool.
+6. Uji internet dengan DNS/HTTP, bukan hanya `ping` (ICMP bisa diblokir):
+
+   ```bash
+   curl -4 -sS -m 10 -o /dev/null -w 'github %{http_code}\n' https://api.github.com
+   curl -4 -sS -m 10 -o /dev/null -w 'tailscale %{http_code}\n' https://controlplane.tailscale.com
+   sudo apt update
+   ```
+
+   `ubuntu 403` dari URL HTTPS `archive.ubuntu.com/ubuntu/` wajar (direktori); apt memakai
+   HTTP dan tetap jalan.
+7. Pastikan layanan dan tunnel:
+
+   ```bash
+   systemctl is-active mysql cloudflared
+   pm2 status
+   journalctl -u cloudflared -n 30 --no-pager | grep -E 'Registered tunnel|precheck|protocol'
+   curl -sS -m 5 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/login
+   ```
+
+   `cloudflared` boleh melaporkan `degraded transport` / HTTP2 asal log tetap memuat
+   `Registered tunnel connection`; website tetap jalan. Untuk QUIC, minta IT membuka UDP
+   7844 keluar.
+8. Upgrade yang tertunda:
+
+   ```bash
+   sudo apt full-upgrade -y
+   [ -f /var/run/reboot-required ] && sudo reboot || echo "tidak perlu reboot"
    ```
 
    Lanjutkan panduan dari §3.6 / §4.
-7. **Jangan** membatasi SSH ke subnet rumah. Batasi ke subnet kantor hanya setelah IP
-   laptop menetap di kantor:
+9. **Jangan** membatasi SSH ke subnet rumah. Setelah IP kantor menetap:
 
    ```bash
-   sudo ufw allow from 192.168.x.0/24 to any port 22 proto tcp
+   sudo ufw allow from 192.168.100.0/24 to any port 22 proto tcp
    sudo ufw status numbered   # lalu hapus aturan OpenSSH lebar: sudo ufw delete <nomor>
    ```
 
-   Ganti `192.168.x.0/24` dengan subnet kantor yang terlihat di `ip -4 addr show enp2s0`.
-   Selama laptop masih berpindah jaringan, cukup `sudo ufw allow OpenSSH` (§3.3).
+   Selama laptop masih berpindah jaringan, cukup `sudo ufw allow OpenSSH` (§3.3). Kalau
+   memakai Tailscale (§9.7), tambahkan juga:
+   `sudo ufw allow in on tailscale0 to any port 22 proto tcp`.
+
+### 9.7 Akses remote lewat Tailscale (opsional)
+
+Tailscale dipakai untuk SSH dari luar LAN tanpa membuka port ke internet publik. Di server
+ini sudah terpasang (2026-12-21), terdaftar di akun `aminomonev@gmail.com`, dan **key expiry
+dimatikan**.
+
+Pasang di server bila dari awal:
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+```
+
+Buka link login yang muncul di browser, login dengan akun yang sama. Lalu di admin console
+Tailscale → **Machines** → pilih mesin server → **Disable key expiry**.
+
+Di laptop yang dipakai SSH: pasang Tailscale (Windows: https://tailscale.com/download/windows),
+lalu login dengan akun yang sama. Setelah tersambung, dari PowerShell/CMD:
+
+```powershell
+ssh prima@100.113.184.66   # ganti dengan hasil `tailscale ip -4` di server
+```
+
+Cek di server: `tailscale ip -4` dan `tailscale status`. Cukup login sekali di laptop;
+sesudah itu Tailscale jalan otomatis dan bisa dipakai dari internet mana pun, termasuk
+hotspot HP. Ini bukan membuka SSH ke internet publik. Kalau SSH gagal: pastikan kedua
+perangkat online di Tailscale, `ss -ltnp | grep ':22'` menunjukkan `0.0.0.0:22`/`[::]:22`,
+dan UFW mengizinkan `tailscale0` atau `OpenSSH`.
 
 ---
 
@@ -1590,10 +1695,23 @@ node scripts/check-schema.mjs                     # 5. tabel/kolom/indeks yang b
    sudah berisi data (aturan lengkap: `PANDUAN-instalasi-prima.md` §18.2). Catat sendiri
    migrasi yang sudah dijalankan di `/opt/prima/migrasi-dijalankan.txt`. Ulangi
    `check-schema` sampai **SINKRON**.
-   Rilis blokir IP (2026-12-20) WAJIB menjalankan `docs/migrations/migration-blokir-ip.sql`
-   (tabel `ip_blokir`, aman diulang) SEBELUM kode di-deploy: login, `getSession`, cron
-   Penjaga, dan panel Blokir IP membaca tabelnya:
-   `mysql -u prima -p prima_db < /opt/prima/prima-web-4/docs/migrations/migration-blokir-ip.sql`.
+   Rilis blokir IP (commit `56e6bcf`) WAJIB menjalankan
+   `docs/migrations/migration-blokir-ip.sql` (tabel `ip_blokir`, aman diulang) **sebelum**
+   build/restart: login, `getSession`, cron Penjaga, dan panel Blokir IP membaca tabelnya.
+   Urutan lengkapnya:
+
+   ```bash
+   cd /opt/prima/prima-web-4
+   cp .env.local .env.local.bak-$(date +%F)
+   set -a; . ./.env.local; set +a
+   mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" < docs/migrations/migration-blokir-ip.sql
+   mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -e "SHOW TABLES LIKE 'ip_blokir';"
+   ```
+
+   Karena aplikasi di belakang Cloudflare Tunnel dan hanya bind `127.0.0.1:3000`, pastikan
+   `.env.local` berisi `TRUST_PROXY_HEADERS="true"` (lihat §6.3), lalu build ulang dan
+   `pm2 restart prima`. Setelah itu jalankan uji DB:
+   `npx tsx --env-file=.env.local scripts/test-blokir-ip-db.mts`.
 7. Build & nyalakan:
    ```bash
    sudo systemctl stop mysql
@@ -1688,6 +1806,11 @@ lain tanpa mengubah panduan/CI.
 | Wi-Fi installer berputar terus (RTL8821AE) | pilih **Continue without network**; lanjutkan dengan kabel LAN (§2.4, §9.6) |
 | Prompt `Password:` tidak menampilkan ketikan | normal, ketikan tetap masuk — ketik sandi lalu Enter (§2.2) |
 | Boot lambat ±2 menit setelah pindah jaringan | netplan belum `optional: true` atau blok `wifis:` SSID rumah masih ada (§2.4.1, §9.6) |
+| `ping 1.1.1.1` 100% loss padahal tunnel jalan | ICMP bisa diblokir jaringan kantor — bukan berarti internet mati; uji `curl -4 … https://api.github.com`, `apt update`, dan log `cloudflared` |
+| Log cloudflared `degraded transport` / `QUIC connection failed` | QUIC UDP 7844 sebagian diblokir; tetap normal bila ada `Registered tunnel connection` (cloudflared pindah ke HTTP/2). Minta IT membuka UDP 7844 keluar bila ingin QUIC |
+| `ip -4 addr` menampilkan `dynamic` padahal sudah direservasi IT | normal: reservasi DHCP tidak mengubah cara kerja DHCP di server; IP tetap sama saat reboot/lease |
+| SSH lewat Tailscale gagal | pastikan Tailscale aktif di laptop dan server (`tailscale status`), akun sama, `ss -ltnp \| grep ':22'` menunjukkan `0.0.0.0:22`/`[::]:22`; UFW: `sudo ufw allow in on tailscale0 to any port 22 proto tcp` |
+| `25-usb.network:3: Unknown section 'Match'. Ignoring` | berkas bantuan USB rusak; hapus/pindahkan `/etc/systemd/network/25-usb.network` bila tethering USB tidak dipakai, lalu `sudo netplan apply` |
 
 ---
 
@@ -1730,3 +1853,9 @@ Bagian yang **belum** diuji langsung: §3.6 ke atas — instalasi paket, build d
 `cloudflared service install`, cron, Drive, dan restore. Perlakukan §17 dan
 `DAFTAR-PERIKSA-prima-ubuntu.md` sebagai uji wajib terhadap kenyataan laptop Anda; kalau
 ada yang berbeda, catat dan sesuaikan.
+
+Pelajaran lapangan 2026-12-21 (sudah dimasukkan ke §3.2, §9.6, §9.7): pindah kabel LAN
+kantor memakai port switch stabil, berkas netplan aktif `00-installer-config.yaml` (bukan
+`50-cloud-init.yaml`), subnet `192.168.100.0/24`, IP `192.168.100.82` direservasi DHCP,
+`cloudflared` tersambung lewat HTTP/2 saat QUIC 7844 terblokir, dan Tailscale dipakai untuk
+SSH remote. Deploy rilis blokir IP (`56e6bcf`) memakai urutan §15.1.
