@@ -24,6 +24,7 @@ interface HasilBaca {
   rows: BarisRekening[];
   warnings: string[];
   sumberSheet: string | null;
+  tahunBerkas: string | null;
   source: string;
 }
 
@@ -129,6 +130,7 @@ export default function ImportRekeningModal({
   }
 
   const salahTab = baca?.sumberSheet && baca.sumberSheet !== sumber;
+  const salahTahun = baca?.tahunBerkas && baca.tahunBerkas !== tahun;
   const th: React.CSSProperties = { padding: '7px 9px', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: t.textSub, textAlign: 'left', borderBottom: `1px solid ${cBorder}`, position: 'sticky', top: 0, background: t.card };
   const td: React.CSSProperties = { padding: '6px 9px', fontSize: 11, color: t.text, borderBottom: `1px solid ${isLight ? 'rgba(139,92,246,.08)' : 'rgba(51,65,85,.4)'}`, verticalAlign: 'top' };
   const optStyle = (aktif: boolean): React.CSSProperties => ({
@@ -175,6 +177,13 @@ export default function ImportRekeningModal({
                 <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 10, background: 'rgba(226,75,74,.12)', border: '1px solid rgba(226,75,74,.4)', color: isLight ? '#B91C1C' : '#FCA5A5', fontSize: 12, lineHeight: 1.55 }}>
                   <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
                   <span>Berkas ini bertuliskan <strong>{baca.sumberSheet}</strong>, sedangkan tab yang terbuka <strong>{sumber}</strong>. Kalau diteruskan, barisnya masuk ke tab {sumber}.</span>
+                </div>
+              )}
+
+              {salahTahun && (
+                <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 10, background: 'rgba(186,117,23,.12)', border: '1px solid rgba(186,117,23,.4)', color: isLight ? '#854F0B' : '#FAC775', fontSize: 12, lineHeight: 1.55 }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span>Kop berkas ini bertuliskan <strong>TAHUN ANGGARAN {baca.tahunBerkas}</strong>, sedangkan tahun yang terbuka <strong>{tahun}</strong>. Barisnya tetap masuk ke tahun {tahun}; tahun di dalam berkas tidak perlu diganti.</span>
                 </div>
               )}
 

@@ -88,10 +88,25 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
     { id: 1, program: P, kegiatan: K, subkegiatan: 'Penyediaan Alat Tulis', uraian_ssk: 'Alat Tulis Kantor', uraian: 'Belanja ATK', sumber_anggaran: 'BLUD' },
     { id: 2, program: P, kegiatan: K, subkegiatan: 'Penyediaan Alat Tulis', uraian_ssk: 'Alat Tulis Kantor', uraian: 'Belanja Cetak', sumber_anggaran: 'BLUD' },
   ]
-  const hRek = await parseRekeningImport(await satu(X.dokRekening(rek, 'BLUD', '2099'), 'Rekening BLUD'))
+  // Sertakan opsi kelompok: unduhan berkelompok membawa kolom "Jenis Belanja" & "Sub-jenis Belanja"
+  // SEBELUM "Rekening Belanja" — bentuk yang dulu membuat 14 dari 15 baris terbaca kembar.
+  const sskKel = [
+    { uraian_ssk: 'Alat Tulis Kantor', uraian: 'Belanja ATK', kelompok_belanja_id: 1 },
+    { uraian_ssk: 'Alat Tulis Kantor', uraian: 'Belanja Cetak', kelompok_belanja_id: 2 },
+  ]
+  const kel = [
+    { id: 1, jenis: 'BARANG_JASA' as const, nama: 'Barang Habis Pakai', urut: 1 },
+    { id: 2, jenis: 'MODAL' as const, nama: 'Peralatan', urut: 1 },
+  ]
+  const dokKel = X.dokRekening(rek, 'BLUD', '2099', { sskRows: sskKel, kelompokBelanja: kel })
+  ok('C0 dokRekening berkelompok membawa Jenis Belanja sebelum Rekening Belanja',
+    dokKel.kolom.map(k => k.judul).join('|') === 'No|Program|Kegiatan|Sub Kegiatan|Uraian SSK|Jenis Belanja|Sub-jenis Belanja|Rekening Belanja|Sumber Anggaran',
+    dokKel.kolom.map(k => k.judul).join('|'))
+  const hRek = await parseRekeningImport(await satu(dokKel, 'Rekening BLUD'))
   ok('C1 Rekening: dua baris, kop & nomor kolom tidak ikut', hRek.rows.length === 2
     && hRek.rows.map(r => r.uraian).join('|') === 'Belanja ATK|Belanja Cetak' && hRek.rows[0].program === P,
     JSON.stringify(hRek.rows.map(r => r.uraian)) + ' ' + hRek.warnings.join(' / '))
+  ok('C1b Rekening: tahun kop terbaca', hRek.tahunBerkas === '2099', String(hRek.tahunBerkas))
 
   const opts = {
     program: ['PROGRAM A', 'PROGRAM B'], programRows: [], kegiatan: ['KEG A'],

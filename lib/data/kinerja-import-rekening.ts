@@ -19,6 +19,8 @@ export interface ParseRekeningResult {
   warnings: string[];
   /** Sumber yang tertulis di nama sheet ("REKENING BLUD") — null kalau tak terbaca. */
   sumberSheet: SumberSSK | null;
+  /** Tahun anggaran di kop berkas ("TAHUN ANGGARAN 2026") — null kalau tak tertulis. */
+  tahunBerkas: string | null;
   source:   string;
   /** field → label kolom sumber, untuk panel "Pemetaan kolom" di modal. */
   mapping:  Partial<Record<Kolom, string>>;
@@ -79,6 +81,11 @@ function kolomDariJudul(h: string): Kolom | null {
   if (!h || h.length > 40) return null;
   if (/\bsub\s*keg/.test(h))                    return 'subkegiatan';
   if (/\bssk\b/.test(h))                        return 'uraian_ssk';
+  // "Jenis Belanja" / "Sub-jenis Belanja" BUKAN Rekening Belanja: keduanya kolom
+  // tetangga di unduhan PRIMA sendiri (nilainya "Pegawai", "Gaji dan Tunjangan PNS").
+  // Kalau ikut cocok, seluruh baris terbaca beruraian "Pegawai" lalu 14 dari 15
+  // baris jadi "kembar di berkas".
+  if (/\bjenis\b/.test(h))                      return null;
   if (/\brekening\b|\bbelanja\b/.test(h))       return 'uraian';
   if (/\bprogram\b/.test(h))                    return 'program';
   if (/\bkegiatan\b/.test(h))                   return 'kegiatan';
@@ -106,8 +113,13 @@ function cariHeader(grid: Grid): { row: number; cols: Partial<Record<Kolom, numb
     if (adalahBarisJudul(grid[r] ?? [])) continue;   // kop unduhan PRIMA (sel gabung)
     const cols: Partial<Record<Kolom, number>> = {};
     for (let c = 0; c < (grid[r]?.length ?? 0); c++) {
-      const k = kolomDariJudul(normHeader(grid[r][c] ?? ''));
-      if (k && cols[k] === undefined) cols[k] = c;
+      const h = normHeader(grid[r][c] ?? '');
+      const k = kolomDariJudul(h);
+      if (!k) continue;
+      if (cols[k] === undefined) { cols[k] = c; continue; }
+      // Dua kolom cocok: yang judulnya menyebut "rekening" menang.
+      if (k === 'uraian' && /\brekening\b/.test(h)
+          && !/\brekening\b/.test(normHeader(grid[r][cols[k]!] ?? ''))) cols[k] = c;
     }
     // Kolom Rekening Belanja itu isi barisnya; tanpa dia tidak ada yang bisa diimpor.
     // Syarat kedua (satu kolom hierarki) menolak baris judul dokumen yang kebetulan
@@ -143,12 +155,24 @@ export function sumberDariNama(teks: string): SumberSSK | null {
   return SUMBER_VALID.find(s => new RegExp(`\\b${s}\\b`).test(t)) ?? null;
 }
 
+/** Tahun anggaran di kop ("TAHUN ANGGARAN 2026") — dibaca dari atas tabel saja. */
+function tahunDariKop(grid: Grid, batas: number): string | null {
+  for (let r = 0; r < Math.min(batas, grid.length); r++) {
+    for (const sel of grid[r] ?? []) {
+      const m = /tahun\s+anggaran\s+(\d{4})/i.exec(sel ?? '');
+      if (m) return m[1];
+    }
+  }
+  return null;
+}
+
 function gridKeBaris(grid: Grid, source: string, sumberSheet: SumberSSK | null): ParseRekeningResult {
   const warnings: string[] = [];
   const header = cariHeader(grid);
-  if (!header) return { rows: [], warnings, sumberSheet, source, mapping: {} };
+  if (!header) return { rows: [], warnings, sumberSheet, tahunBerkas: null, source, mapping: {} };
 
   const { cols } = header;
+  const tahunBerkas = tahunDariKop(grid, header.row);
   const mapping: Partial<Record<Kolom, string>> = {};
   for (const k of Object.keys(cols) as Kolom[]) mapping[k] = colLabel(cols[k]!);
 
@@ -184,7 +208,7 @@ function gridKeBaris(grid: Grid, source: string, sumberSheet: SumberSSK | null):
   if (hilang.length > 0) {
     warnings.push(`Kolom tidak ditemukan di berkas: ${hilang.join(', ')} — baris tetap masuk, isian itu dikosongkan.`);
   }
-  return { rows, warnings, sumberSheet, source, mapping };
+  return { rows, warnings, sumberSheet, tahunBerkas, source, mapping };
 }
 
 export async function parseRekeningImport(buf: Buffer): Promise<ParseRekeningResult> {

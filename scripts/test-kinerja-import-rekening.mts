@@ -85,6 +85,23 @@ bab('B. Berkas bergaya ekspor aplikasi ("Sumber Anggaran")');
   cek('kolom Sumber Anggaran terbaca', 'APBD', h.rows[0].sumber_anggaran);
 }
 
+// ── B2. Unduhan berkelompok PRIMA: "Jenis Belanja" bukan "Rekening Belanja" ─
+bab('B2. Unduhan dengan Jenis Belanja & Sub-jenis Belanja sebelum Rekening Belanja');
+{
+  const buf = await buatBerkas('Rekening GAJI',
+    ['No', 'Program', 'Kegiatan', 'Sub Kegiatan', 'Uraian SSK', 'Jenis Belanja', 'Sub-jenis Belanja', 'Rekening Belanja', 'Sumber Anggaran'],
+    [
+      ['1', P, 'Administrasi Keuangan Perangkat Daerah', 'Penyediaan Gaji dan Tunjangan ASN **', 'Penyediaan Gaji dan Tunjangan ASN', 'Pegawai', 'Gaji dan Tunjangan PNS', 'Belanja Gaji Pokok PNS', 'APBD'],
+      ['2', P, 'Administrasi Keuangan Perangkat Daerah', 'Penyediaan Gaji dan Tunjangan ASN **', 'Penyediaan Gaji dan Tunjangan ASN', 'Pegawai', 'Gaji dan Tunjangan PNS', 'Belanja Tunjangan Keluarga PNS', 'APBD'],
+    ]);
+  const h = await parseRekeningImport(buf);
+  cek('dua baris terbaca', 2, h.rows.length);
+  cek('Rekening Belanja (bukan Jenis Belanja)', ['Belanja Gaji Pokok PNS', 'Belanja Tunjangan Keluarga PNS'], h.rows.map(r => r.uraian));
+  cek('mapping uraian menunjuk kolom Rekening Belanja (H)', 'Kolom H', h.mapping.uraian);
+  cek('nol kembar di berkas', 0, ringkasImpor(bandingkanRekening([], h.rows)).kembar);
+  cek('kop tanpa tahun = tahunBerkas null', null, h.tahunBerkas);
+}
+
 // ── C. Jebakan urutan judul ─────────────────────────────────────────────────
 bab('C. "Sub Kegiatan" tidak terbaca sebagai "Kegiatan"');
 {
