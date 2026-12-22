@@ -9,7 +9,7 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import SoftSelect from '@/components/ui/SoftSelect';
 import PrimaButton from '@/components/ui/PrimaButton';
-import PillTab from '@/components/kinerja/PillTab';
+import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import { ChevronDown, Printer, BarChart3, GitBranch } from 'lucide-react';
 import type { SumberSSK, RealRow, MasterOpts } from '../_types';
@@ -278,24 +278,26 @@ export default function CetakTab({
   return (
     <div id="cetak-area" style={{ padding:'20px' }}>
       {/* Sumber selector + Tab Rekap dalam 1 baris — selalu tampil */}
-      <div className="no-print" style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'14px', alignItems:'center' }}>
-        {SUMBER_LIST.map(s => (
-          <PillTab key={s} active={cetakView === 'detail' && realisasiSumber === s} isLight={isLight}
-            onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
-            style={cetakView !== 'detail' ? { opacity: .55 } : undefined}>
-            {s}
+      <div className="no-print" style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'14px', alignItems:'center' }}>
+        <PillTabGroup isLight={isLight} ariaLabel="Sumber data">
+          {SUMBER_LIST.map(s => (
+            <PillTab key={s} active={cetakView === 'detail' && realisasiSumber === s} isLight={isLight}
+              onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
+              style={cetakView !== 'detail' ? { opacity: .55 } : undefined}>
+              {s}
+            </PillTab>
+          ))}
+        </PillTabGroup>
+        <PillTabGroup isLight={isLight} ariaLabel="Tampilan cetak">
+          <PillTab active={cetakView === 'rekap'} isLight={isLight}
+            onClick={() => { const next = cetakView === 'rekap' ? 'detail' : 'rekap'; setCetakView(next); if (next === 'rekap') onFetchAll(); }}>
+            Rekap
           </PillTab>
-        ))}
-        {/* Separator */}
-        <div style={{ width:'1px', height:'24px', background: isLight?'rgba(139,92,246,.2)':'rgba(12,68,124,.5)', margin:'0 4px' }} />
-        <PillTab active={cetakView === 'rekap'} isLight={isLight}
-          onClick={() => { const next = cetakView === 'rekap' ? 'detail' : 'rekap'; setCetakView(next); if (next === 'rekap') onFetchAll(); }}>
-          Rekap
-        </PillTab>
-        <PillTab active={cetakView === 'indikator'} isLight={isLight}
-          onClick={() => { const next = cetakView === 'indikator' ? 'detail' : 'indikator'; setCetakView(next); if (next === 'indikator') onFetchAll(); }}>
-          Per Indikator Renaksi
-        </PillTab>
+          <PillTab active={cetakView === 'indikator'} isLight={isLight}
+            onClick={() => { const next = cetakView === 'indikator' ? 'detail' : 'indikator'; setCetakView(next); if (next === 'indikator') onFetchAll(); }}>
+            Per Indikator Renaksi
+          </PillTab>
+        </PillTabGroup>
       </div>
 
       {/* Toolbar */}

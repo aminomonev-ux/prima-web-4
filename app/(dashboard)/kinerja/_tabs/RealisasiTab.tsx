@@ -16,7 +16,7 @@ import { exportRealisasiExcel, exportRealisasiPdf } from '../_exports';
 import { versiCetak } from '@/lib/kinerja/versi';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import PrimaButton from '@/components/ui/PrimaButton';
-import PillTab from '@/components/kinerja/PillTab';
+import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import Tip from '@/components/ui/Tip';
 import DeleteButton from '@/components/ui/DeleteButton';
@@ -578,13 +578,13 @@ export default function RealisasiTab({
   return (
     <div style={{ padding:'20px' }}>
       {/* Sumber selector */}
-      <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'14px' }}>
+      <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'14px' }}>
         {SUMBER_LIST.map(s => (
           <PillTab key={s} active={realisasiSumber === s} isLight={isLight} onClick={() => setRealisasiSumber(s)}>
             {s}
           </PillTab>
         ))}
-      </div>
+      </PillTabGroup>
 
       {/* Header bar */}
       <div style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'20px 22px', marginBottom:'18px', display:'flex', flexWrap:'wrap', gap:'10px', alignItems:'center', justifyContent:'space-between' }}>
@@ -684,7 +684,7 @@ export default function RealisasiTab({
       )}
 
       {/* Month tabs */}
-      <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', marginTop:'6px', marginBottom:'16px' }}>
+      <PillTabGroup isLight={isLight} ariaLabel="Bulan realisasi" style={{ marginTop:'6px', marginBottom:'16px' }}>
         {MONTH_SHORT.map((label, i) => {
           const b = i + 1;
           const active = realisasiBulan === b;
@@ -715,7 +715,7 @@ export default function RealisasiTab({
             </PillTab>
           );
         })}
-      </div>
+      </PillTabGroup>
 
       {/* Tutup Bulan — per versi, berurutan (lib/kinerja/tutup-bulan.ts). Versi final tertutup
           semua dengan sendirinya: tidak ada yang bisa dibuka atau ditutup di sana. */}

@@ -15,7 +15,7 @@ import { exportLaporanExcel, exportLaporanPdf, exportLaporanIndikatorExcel, expo
 import { hitungRekapIndikator, type HasilRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import PrimaButton from '@/components/ui/PrimaButton';
-import PillTab from '@/components/kinerja/PillTab';
+import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import SalinKeLkjip from '@/components/lkjip/SalinKeLkjip';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
@@ -137,23 +137,23 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
   return (
     <div style={{ padding:'20px' }}>
       {/* Mode laporan: per sumber (konsolidasi) atau per Indikator Renaksi (§10.3) */}
-      <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'12px' }}>
+      <PillTabGroup isLight={isLight} ariaLabel="Tampilan laporan" style={{ marginBottom:'12px' }}>
         {([['sumber', 'Per Sumber'], ['indikator', 'Per Indikator Renaksi']] as const).map(([v, label]) => (
           <PillTab key={v} active={laporanView === v} isLight={isLight} onClick={() => setLaporanView(v)}>
             {label}
           </PillTab>
         ))}
-      </div>
+      </PillTabGroup>
 
       {/* Sumber tabs */}
       {laporanView === 'sumber' && (
-      <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'16px' }}>
+      <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
         {SUMBER_LIST.map(s => (
           <PillTab key={s} active={laporanSumber === s} isLight={isLight} onClick={() => setLaporanSumber(s)}>
             {s}
           </PillTab>
         ))}
-      </div>
+      </PillTabGroup>
       )}
 
       {/* Toolbar */}

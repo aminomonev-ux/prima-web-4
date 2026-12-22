@@ -25,7 +25,7 @@ import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
 import VersiPickerKinerja, { type VersiKinerja, type VersiValue } from '@/components/kinerja/VersiPickerKinerja';
 import PrimaButton from '@/components/ui/PrimaButton';
-import PillTab from '@/components/kinerja/PillTab';
+import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import Tip from '@/components/ui/Tip';
@@ -481,13 +481,13 @@ export default function SskTab({
   return (
     <div style={{ padding:'20px' }}>
       {/* Sumber tabs */}
-      <div style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'16px' }}>
+      <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
         {SUMBER_LIST.map(s => (
           <PillTab key={s} active={activeSumber === s} isLight={isLight} onClick={() => setActiveSumber(s)}>
             {s}
           </PillTab>
         ))}
-      </div>
+      </PillTabGroup>
 
       {/* Toolbar */}
       {canEdit && (

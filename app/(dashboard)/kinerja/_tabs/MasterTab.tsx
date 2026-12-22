@@ -20,7 +20,7 @@ import DownloadButton from '@/components/ui/DownloadButton';
 import { confirmDialog, pilihDialog } from '@/components/ui/ConfirmDialog';
 import { simpanMasterBaru } from '@/components/kinerja/simpan-master-baru';
 import ImportMasterModal from '@/components/kinerja/ImportMasterModal';
-import PillTab from '@/components/kinerja/PillTab';
+import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import KelompokBelanjaPanel from './KelompokBelanjaPanel';
 import OpsiDiLuarMaster from '@/components/kinerja/OpsiDiLuarMaster';
 import LencanaRenaksi from '@/components/renaksi/LencanaRenaksi';
@@ -527,17 +527,20 @@ export default function MasterTab({
   return (
     <div style={{ padding:'20px' }}>
       <div style={{ marginBottom:'16px' }}>
-        <div role="group" aria-label="Tipe master" style={{ display:'flex', flexWrap:'wrap', gap:'6px', marginBottom:'12px' }}>
-          {MASTER_TIPE_LIST.map(t => (
-            <PillTab key={t.tipe} active={masterTipe === t.tipe && !panelKelompok} isLight={isLight}
-              onClick={() => guardPendingLocal(() => { setPanelKelompok(false); setMasterTipe(t.tipe); setMasterInput(''); setMasterEditId(null); setMasterProgramRef(''); setMasterKegiatanRef(''); setMasterSubkegiatanRef(''); setMasterIndikatorId(''); })}>
-              {t.label.toUpperCase()}
+        <div style={{ display:'flex', flexWrap:'wrap', alignItems:'center', gap:'12px', marginBottom:'12px' }}>
+          <span style={{ ...gayaLabelGrup, width:'110px' }}>Tipe Master</span>
+          <PillTabGroup isLight={isLight} ariaLabel="Tipe master">
+            {MASTER_TIPE_LIST.map(t => (
+              <PillTab key={t.tipe} active={masterTipe === t.tipe && !panelKelompok} isLight={isLight}
+                onClick={() => guardPendingLocal(() => { setPanelKelompok(false); setMasterTipe(t.tipe); setMasterInput(''); setMasterEditId(null); setMasterProgramRef(''); setMasterKegiatanRef(''); setMasterSubkegiatanRef(''); setMasterIndikatorId(''); })}>
+                {t.label.toUpperCase()}
+              </PillTab>
+            ))}
+            <PillTab active={panelKelompok} isLight={isLight}
+              onClick={() => guardPendingLocal(() => { setPanelKelompok(true); setMasterInput(''); setMasterEditId(null); })}>
+              KELOMPOK BELANJA
             </PillTab>
-          ))}
-          <PillTab active={panelKelompok} isLight={isLight}
-            onClick={() => guardPendingLocal(() => { setPanelKelompok(true); setMasterInput(''); setMasterEditId(null); })}>
-            KELOMPOK BELANJA
-          </PillTab>
+          </PillTabGroup>
         </div>
         {!panelKelompok && (
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'12px', padding:'12px 16px', borderRadius:'12px', background:cSurface, border:`1px solid ${cBorder}`, boxShadow:cBoxShadow }}>
