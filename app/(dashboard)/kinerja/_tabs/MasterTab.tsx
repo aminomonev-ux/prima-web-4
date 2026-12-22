@@ -131,6 +131,7 @@ export default function MasterTab({
   const [saving,               setSaving]               = useState(false);
   const [imporPenandaSibuk,    setImporPenandaSibuk]    = useState(false);
   const filePenandaRef = useRef<HTMLInputElement>(null);
+  const formMasterRef = useRef<HTMLDivElement>(null);
 
   const [initOpen,     setInitOpen]     = useState(false);
   const [initLoading,  setInitLoading]  = useState(false);
@@ -432,6 +433,7 @@ export default function MasterTab({
   }
 
   function editMaster(row: MasterRow) {
+    formMasterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     setMasterInput(row.nama);
     setMasterEditId(row.id);
     if (['kegiatan','subkegiatan','uraian_ssk'].includes(row.tipe)) setMasterProgramRef(row.program_ref ?? '');
@@ -635,7 +637,7 @@ export default function MasterTab({
 
       {/* Form tambah/edit */}
       {canEdit && (
-        <div style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', marginBottom:'16px', boxShadow:cBoxShadow }}>
+        <div ref={formMasterRef} style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', marginBottom:'16px', boxShadow:cBoxShadow }}>
           <div style={{ fontSize:'12px', fontWeight:800, color:cTextSubAlt, textTransform:'uppercase', letterSpacing:'.07em', marginBottom:'8px', textAlign:'center' }}>
             {masterEditId ? `Edit ${activeTipeInfo.label}` : activeTipeInfo.label}
             {' '}<span style={{ color:'#E24B4A' }}>*</span>
