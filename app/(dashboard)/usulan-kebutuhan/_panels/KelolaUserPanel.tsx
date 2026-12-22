@@ -12,8 +12,10 @@
 
 'use client';
 
-import { RefreshCw, ExternalLink } from 'lucide-react';
+import { useState } from 'react';
+import { RefreshCw, ExternalLink, KeyRound } from 'lucide-react';
 import PrimaButton from '@/components/ui/PrimaButton';
+import { fetchJson } from '@/lib/shared/api';
 import { useKunciTulis } from '@/components/ui/KunciTulis';
 import { ROLE_LABELS } from '@/lib/constants';
 import PilihPeran, { konfirmasiUbahPeran, masihProbation, useStatKuota } from '@/components/admin/PilihPeran';
@@ -38,15 +40,38 @@ interface Props {
    */
   isSA?: boolean;
   isLight?: boolean;
+  /** SUPER_ADMIN sedang terkunci passphrase Admin Panel (dari 403 ADMIN_TERKUNCI). */
+  terkunci?: boolean;
+  onTerbuka?: () => void;
 }
 
 export function KelolaUserPanel({
   searchQ, onSearchChange, data, loading,
   page, totalPages, total, setPage, doChangeRole,
-  isSA = false, isLight = false,
+  isSA = false, isLight = false, terkunci = false, onTerbuka,
 }: Props) {
   const statKuota = useStatKuota();
   const kunci = useKunciTulis();
+  const [passphrase, setPassphrase] = useState('');
+  const [sibuk, setSibuk] = useState(false);
+  const [galat, setGalat] = useState('');
+  const [perluBuat, setPerluBuat] = useState(false);
+
+  async function bukaGerbang(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passphrase.trim()) { setGalat('Passphrase wajib diisi.'); return; }
+    setSibuk(true);
+    setGalat('');
+    const j = await fetchJson('/api/admin/buka-kunci', {
+      method: 'POST', body: JSON.stringify({ passphrase }),
+    }) as { ok: boolean; message?: string };
+    setSibuk(false);
+    setPassphrase('');
+    if (j.ok) { setPerluBuat(false); onTerbuka?.(); return; }
+    const pesan = j.message ?? 'Gagal membuka Admin Panel.';
+    setGalat(pesan);
+    setPerluBuat(pesan.toLowerCase().includes('belum dibuat'));
+  }
 
   async function gantiPeran(u: UserRow, peranBaru: string) {
     if (!peranBaru || peranBaru === u.role) return;
@@ -61,6 +86,35 @@ export function KelolaUserPanel({
     });
     if (jawab === null) return;
     doChangeRole(u.id, peranBaru, jawab.alasan, jawab.centang);
+  }
+
+  if (terkunci) {
+    return (
+      <div style={{maxWidth:520,padding:16,border:'1px solid rgba(167,139,250,.28)',borderRadius:10,background:isLight?'#FFFFFF':'rgba(4,44,83,.55)'}}>
+        <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:800,fontSize:12,letterSpacing:.4,color:'#A78BFA',marginBottom:8}}>
+          <KeyRound size={14}/> ADMIN PANEL TERKUNCI
+        </div>
+        <p style={{fontSize:12,lineHeight:1.65,color:isLight?'#374151':'#B5D4F4',margin:'0 0 12px'}}>
+          Super Admin wajib memasukkan passphrase Admin Panel dulu sebelum mengubah peran pengguna dari halaman ini.
+        </p>
+        <form onSubmit={(e) => void bukaGerbang(e)} style={{display:'grid',gap:8}}>
+          <input className="filter-input" type="password" autoFocus autoComplete="current-password"
+            placeholder="Passphrase Super Admin" maxLength={128} value={passphrase}
+            onChange={(e) => setPassphrase(e.target.value)} style={{width:'100%'}}/>
+          {galat && <div style={{fontSize:11,color:isLight?'#B91C1C':'#FCA5A5'}}>{galat}</div>}
+          <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+            <PrimaButton type="submit" variant="primary" iconLeft={<KeyRound size={13}/>} disabled={sibuk || !passphrase.trim()}>
+              {sibuk ? 'MEMERIKSA…' : 'BUKA'}
+            </PrimaButton>
+            {isSA && (
+              <a href="/admin" style={{color:'#A78BFA',fontSize:11,fontWeight:700,display:'inline-flex',alignItems:'center',gap:3,textDecoration:'underline'}}>
+                {perluBuat ? 'Buat passphrase di Admin Panel' : 'Buka Admin Panel'} <ExternalLink size={11}/>
+              </a>
+            )}
+          </div>
+        </form>
+      </div>
+    );
   }
 
   return (

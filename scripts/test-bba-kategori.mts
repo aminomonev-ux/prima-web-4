@@ -197,7 +197,7 @@ console.log('\nB. Bentuk kode (urutan kunci, satu aturan Modal)')
 console.log('\nC. MySQL sungguhan (kotak pasir 2063)')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
 } catch (e) { ok(`C0 MySQL bisa dihubungi (${(e as { code?: string }).code ?? e})`, false) }
 if (c) {
   const k = c

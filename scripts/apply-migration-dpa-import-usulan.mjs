@@ -6,7 +6,7 @@ import mysql from 'mysql2/promise'
 // Next.js simpan kredensial di .env.local — dotenv default hanya baca .env
 dotenv.config({ path: ['.env.local', '.env'] })
 
-const conn = await mysql.createConnection({
+const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: process.env.MYSQL_HOST ?? 'localhost',
   port: parseInt(process.env.MYSQL_PORT ?? '3306'),
   user: process.env.MYSQL_USER ?? '',

@@ -39,7 +39,7 @@ function env() {
 }
 
 const E = env()
-const conn = await mysql.createConnection({
+const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: E.MYSQL_HOST || 'localhost',
   port: +(E.MYSQL_PORT || 3306),
   user: E.MYSQL_USER,

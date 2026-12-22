@@ -11,7 +11,7 @@ for (const line of fs.readFileSync('.env.local', 'utf8').split(/\r?\n/)) {
 }
 
 const MODUL = ['dashboard', 'rencana_aksi', 'buku_besar_aset', 'blud', 'perjanjian_kinerja', 'iki', 'lkjip', 'new_econtrolling', 'usulan_aset']
-const c = await mysql.createConnection({ host: env.MYSQL_HOST, port: +env.MYSQL_PORT || 3306, user: env.MYSQL_USER, password: env.MYSQL_PASSWORD, database: env.MYSQL_DATABASE })
+const c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: env.MYSQL_HOST, port: +env.MYSQL_PORT || 3306, user: env.MYSQL_USER, password: env.MYSQL_PASSWORD, database: env.MYSQL_DATABASE })
 
 if (process.argv[2] === 'hapus') {
   const [r] = await c.query("DELETE FROM users WHERE username = 'ss.konsep'")

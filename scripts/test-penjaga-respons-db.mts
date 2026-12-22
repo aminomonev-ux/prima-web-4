@@ -26,7 +26,7 @@ function cek(nama: string, syarat: boolean, catatan = '') {
 
 let conn: mysql.Connection;
 try {
-  conn = await mysql.createConnection({
+  conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST || 'localhost',
     port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER,

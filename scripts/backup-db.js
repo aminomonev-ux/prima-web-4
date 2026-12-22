@@ -120,6 +120,7 @@ async function db() {
     password: process.env.MYSQL_PASSWORD ?? '',
     database: requireEnv('MYSQL_DATABASE'),
     ssl: process.env.MYSQL_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    allowPublicKeyRetrieval: process.env.MYSQL_SSL !== 'true',
   });
   return koneksi;
 }

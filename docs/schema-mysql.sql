@@ -334,6 +334,19 @@ CREATE TABLE IF NOT EXISTS ip_blokir (
   INDEX idx_ip_blokir_waktu (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ─── PASSPHRASE SUPER ADMIN (migration-admin-passphrase.sql) ─────────────────
+-- Gerbang passphrase per akun Super Admin untuk membuka /admin dan API panel.
+-- Hash bcrypt (cost 12); salah 5× membekukan 15 menit, berlipat sampai 24 jam.
+CREATE TABLE IF NOT EXISTS admin_passphrase (
+  user_id       INT          NOT NULL PRIMARY KEY,
+  hash          VARCHAR(255) NOT NULL,
+  gagal         INT          NOT NULL DEFAULT 0,
+  beku_ke       INT          NOT NULL DEFAULT 0,
+  kunci_sampai  DATETIME     NULL,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ─── RIMA UNANSWERED (#2 fail-log mining + RAL-2/3 active learning) ──────────
 -- Pertanyaan Rima yang gagal dijawab classifier + telemetri belajar (klik
 -- kandidat A5, thumbs, label admin). Teks di-redaksi PII di klien + server

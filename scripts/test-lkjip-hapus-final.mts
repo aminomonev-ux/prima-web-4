@@ -103,7 +103,7 @@ const TAHUN_UJI = 2099
 const AWALAN = 'UJI hapus final'
 
 // Tanpa DB suite ini GAGAL, bukan melompati: bagian D yang diam-diam dilewati terlihat seperti lulus.
-const koneksi = await mysql.createConnection({
+const koneksi = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
   user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
 }).catch((e: Error) => { ok('D0 tersambung ke MySQL (jalankan dengan --env-file=.env.local)', false, e.message); return null })

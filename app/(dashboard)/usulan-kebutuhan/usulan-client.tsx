@@ -633,7 +633,10 @@ export default function UsulanClient({ userId, role, username, themePreference, 
     endpoint: '/api/admin/users',
     params: { search: userSearchQ },
     enabled: panel === 'kelola-user',
-    onError: (msg) => showToast(msg || 'Gagal memuat user.'),
+    onError: (msg, hasil) => {
+      if (hasil.code === 'ADMIN_TERKUNCI') return;
+      showToast(msg || 'Gagal memuat user.');
+    },
   });
   const {
     data: userList,
@@ -641,6 +644,7 @@ export default function UsulanClient({ userId, role, username, themePreference, 
     page: userPage,
     total: userTotal,
     totalPages: userPages,
+    error: userError,
   } = usersHook;
   const fetchUsers = usersHook.setPage;
 
@@ -952,6 +956,8 @@ export default function UsulanClient({ userId, role, username, themePreference, 
       // dipakai Pusat Akses, jadi kalimat yang tercatat berbentuk sama di dua layar.
       body: JSON.stringify({ id: uid, action: 'ubah-role', role, alasan, putus_sesi: putusSesi }),
     });
+    // Kunci passphrase habis di tengah kerja: muat ulang daftar supaya gerbang inline tampil.
+    if (!d.ok && d.code === 'ADMIN_TERKUNCI') { fetchUsers(userPage); return; }
     // Konfirmasinya sudah ditanyakan `KelolaUserPanel` lewat komponen bersama (D1/T-8);
     // di sini tinggal menulis. Angka kuota di dropdown dibuang cache-nya supaya penanda
     // `(n/max)` ikut bergeser tanpa perlu memuat ulang halaman.
@@ -2019,6 +2025,8 @@ export default function UsulanClient({ userId, role, username, themePreference, 
                 doChangeRole={doChangeRole}
                 isSA={role === 'SUPER_ADMIN'}
                 isLight={isLight}
+                terkunci={userError?.code === 'ADMIN_TERKUNCI'}
+                onTerbuka={() => { void usersHook.refetch(); }}
               />
             )}
 

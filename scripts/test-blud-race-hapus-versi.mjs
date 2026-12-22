@@ -167,12 +167,12 @@ async function pagarHapus(c, versi) {
  * pemeriksaan dan DELETE milik T1.
  */
 async function balapan(pakaiKunci) {
-  const bootstrap = await mysql.createConnection(cfg)
+  const bootstrap = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   await siapkan(bootstrap)
   await bootstrap.end()
 
-  const c1 = await mysql.createConnection(cfg)
-  const c2 = await mysql.createConnection(cfg)
+  const c1 = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
+  const c2 = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   await c1.query('SET SESSION innodb_lock_wait_timeout = 10')
   await c2.query('SET SESSION innodb_lock_wait_timeout = 10')
   await c1.beginTransaction()
@@ -205,7 +205,7 @@ async function balapan(pakaiKunci) {
     await c2.end().catch(() => {})
   }
 
-  const c = await mysql.createConnection(cfg)
+  const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   const [mx] = await c.query('SELECT MAX(versi_tanggal) AS v FROM pergeseran_dpa WHERE tahun_anggaran = ?', [TAHUN])
   const versiAkhir = mx[0]?.v ? toStr(mx[0].v) : null
   const [pg] = await c.query(
@@ -252,8 +252,8 @@ cek('Pagu akhir tidak pernah di bawah realisasi', b.paguAkhir >= TERSERAP,
 // Kunci setahun tidak boleh mengunci tahun LAIN.
 console.log('\n── C. Kuncinya berlingkup satu tahun, bukan seluruh tabel ──')
 {
-  const x = await mysql.createConnection(cfg)
-  const y = await mysql.createConnection(cfg)
+  const x = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
+  const y = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   await x.query('SET SESSION innodb_lock_wait_timeout = 5')
   await y.query('SET SESSION innodb_lock_wait_timeout = 5')
   await x.beginTransaction(); await y.beginTransaction()
@@ -270,7 +270,7 @@ console.log('\n── C. Kuncinya berlingkup satu tahun, bukan seluruh tabel ─
     'kalau ikut, seluruh BLUD antre di belakang satu penghapusan')
 }
 
-const c = await mysql.createConnection(cfg)
+const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
 await bersih(c)
 const [sisa] = await c.query('SELECT COUNT(*) AS n FROM pergeseran_dpa WHERE tahun_anggaran = ?', [TAHUN])
 await c.end()

@@ -44,6 +44,8 @@ export async function verifyToken(token: string): Promise<SessionPayload | null>
   try {
     // SEC-W7: pin algorithm to HS256 (prevent alg-confusion)
     const { payload } = await jwtVerify(token, SECRET, { algorithms: ['HS256'] });
+    // Token buka-kunci Admin Panel tidak boleh diterima sebagai token sesi.
+    if ((payload as { jenis?: string }).jenis === 'admin-unlock') return null;
     return payload as unknown as SessionPayload;
   } catch {
     return null;

@@ -418,7 +418,7 @@ const bedaPertama = (a: SelGrid[][], b: SelGrid[][]) => {
 console.log('\nH. MySQL sungguhan (kotak pasir 2090)')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
   })

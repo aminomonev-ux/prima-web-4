@@ -347,7 +347,7 @@ const CONTOH_PIC: Array<[string, string | null, string | null]> = [
 console.log('\nD. MySQL sungguhan')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
 } catch (e) { ok(`D0 MySQL bisa dihubungi (${(e as { code?: string }).code ?? e})`, false) }
 if (c) {
   const k = c
@@ -525,7 +525,7 @@ if (c) {
 
     // Urutan BARU (imporSuratMatriks): kunci bernama, surat tak dikunci → ganti nama tidak menunggu impor.
     const [ab] = await k.query("SELECT COUNT(*) AS n FROM blud_locks WHERE entity = 'bba_penawaran_impor' AND key_id = 'semua'") as [Array<{ n: number }>, unknown]
-    const tahan = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+    const tahan = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
     try {
       await tahan.query('START TRANSACTION')
       await tahan.query("INSERT INTO blud_locks (entity, key_id, version) VALUES ('bba_penawaran_impor', 'semua', 0) ON DUPLICATE KEY UPDATE version = version")

@@ -61,7 +61,7 @@ async function fetchRows() {
   }
   loadEnv()
   const mysql = (await import('mysql2/promise')).default
-  const conn = await mysql.createConnection({
+  const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST || 'localhost',
     port: parseInt(process.env.MYSQL_PORT || '3306', 10),
     user: process.env.MYSQL_USER || 'root',

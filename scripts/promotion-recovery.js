@@ -113,7 +113,7 @@ async function main() {
     console.error('[FATAL] MYSQL_PASSWORD belum di-set di .env.local. Set eksplisit (boleh kosong kalau DB memang tanpa password).');
     process.exit(1);
   }
-  const conn = await mysql.createConnection({
+  const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host:     process.env.MYSQL_HOST     || 'localhost',
     port:     parseInt(process.env.MYSQL_PORT || '3306', 10),
     user:     process.env.MYSQL_USER     || 'root',

@@ -160,8 +160,8 @@ async function keadaan(c) {
 }
 
 async function duaKoneksi() {
-  const c1 = await mysql.createConnection(cfg)
-  const c2 = await mysql.createConnection(cfg)
+  const c1 = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
+  const c2 = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   await c1.query('SET SESSION innodb_lock_wait_timeout = 10')
   await c2.query('SET SESSION innodb_lock_wait_timeout = 10')
   return [c1, c2]
@@ -182,7 +182,7 @@ async function siapPerubahan(c, pakaiPerbaikan) {
 
 // -- Balapan 1A: Simpan menyelinap SEBELUM Perubahan menulis ------------------
 async function balapan1a(pakaiPerbaikan) {
-  const boot = await mysql.createConnection(cfg); await siapkan(boot); await boot.end()
+  const boot = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); await siapkan(boot); await boot.end()
   const [c1, c2] = await duaKoneksi()
   const hasil = { galatT1: null, tolakT2: null }
   try {
@@ -201,13 +201,13 @@ async function balapan1a(pakaiPerbaikan) {
     } catch (e) { hasil.galatT1 = e.code || e.message; await c1.rollback().catch(() => {}) }
     hasil.tolakT2 = await p2
   } finally { await c1.end().catch(() => {}); await c2.end().catch(() => {}) }
-  const c = await mysql.createConnection(cfg); hasil.akhir = await keadaan(c); await c.end()
+  const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); hasil.akhir = await keadaan(c); await c.end()
   return hasil
 }
 
 // -- Balapan 1B: Simpan membaca pagarnya SEBELUM penguncian, menulis SESUDAH --
 async function balapan1b(pakaiPerbaikan) {
-  const boot = await mysql.createConnection(cfg); await siapkan(boot); await boot.end()
+  const boot = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); await siapkan(boot); await boot.end()
   const [c1, c2] = await duaKoneksi()
   const hasil = { tolakT2: null }
   try {
@@ -225,13 +225,13 @@ async function balapan1b(pakaiPerbaikan) {
     if (alasan) { await c2.rollback() } else { await tulisSsk(c2, PAGU_BARU); await c2.commit() }
     hasil.tolakT2 = alasan
   } finally { await c1.end().catch(() => {}); await c2.end().catch(() => {}) }
-  const c = await mysql.createConnection(cfg); hasil.akhir = await keadaan(c); await c.end()
+  const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); hasil.akhir = await keadaan(c); await c.end()
   return hasil
 }
 
 // -- Balapan 2: dua Buat Perubahan berbarengan -------------------------------
 async function balapan2(pakaiPerbaikan) {
-  const boot = await mysql.createConnection(cfg); await siapkan(boot); await boot.end()
+  const boot = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); await siapkan(boot); await boot.end()
   const [c1, c2] = await duaKoneksi()
   const jalan = async (c, jeda) => {
     try {
@@ -244,14 +244,14 @@ async function balapan2(pakaiPerbaikan) {
   }
   const [g1, g2] = await Promise.all([jalan(c1, 400), jalan(c2, 0)])
   await c1.end().catch(() => {}); await c2.end().catch(() => {})
-  const c = await mysql.createConnection(cfg); const akhir = await keadaan(c); await c.end()
+  const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true }); const akhir = await keadaan(c); await c.end()
   return { galat1: g1, galat2: g2, akhir }
 }
 
 // -- Jalan -------------------------------------------------------------------
 console.log('\n== 0. Penjaga di lapisan basis data =============================\n')
 {
-  const c = await mysql.createConnection(cfg)
+  const c = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
   const [idx] = await c.query("SHOW INDEX FROM kinerja_ssk WHERE Key_name = 'uq_ks_canonical_versi'")
   await c.end()
   // Diperiksa, bukan diandaikan: indeks ini ADA di migration-022 tapi TIDAK di
@@ -318,7 +318,7 @@ cek('2b nomornya urut: PERUBAHAN-1 dan PERUBAHAN-2',
       === JSON.stringify(['PERUBAHAN-1','PERUBAHAN-2']),
     JSON.stringify(c1x.akhir.map(x => x.versi)))
 
-const con = await mysql.createConnection(cfg)
+const con = await mysql.createConnection({ ...cfg, allowPublicKeyRetrieval: true })
 await bersih(con)
 const [sisa] = await con.query('SELECT COUNT(*) AS n FROM kinerja_ssk WHERE tahun = ?', [TAHUN])
 cek('bersih: nol sisa di tahun uji', Number(sisa[0].n) === 0, `sisa ${sisa[0].n}`)

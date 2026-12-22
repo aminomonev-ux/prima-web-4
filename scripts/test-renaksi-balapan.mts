@@ -45,7 +45,7 @@ const keg = (nama: string, indikator: string, program: string, induk: string | n
   outcome: null, indikator, indikator_induk: induk, satuan: '%', jenis: 'Akumulatif', target_tahunan: 1, q: [0, 0, 0, 1], bulan: null, anggaran: null,
 })
 
-const k = await mysql.createConnection({
+const k = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
   user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
 })

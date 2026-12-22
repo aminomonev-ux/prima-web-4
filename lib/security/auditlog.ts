@@ -293,7 +293,13 @@ export type AuditEventType =
   | 'PENJAGA_TINDAKAN_DICABUT'         // tindakan Penjaga Responsif dicabut Super Admin
   // ─── Blokir IP ────────────────────────────────────────────────────────────
   | 'IP_DIBLOKIR'                     // otomatis (ambang gagal login) atau manual dari Admin Panel
-  | 'IP_BLOKIR_DICABUT';              // blokir dicabut SA
+  | 'IP_BLOKIR_DICABUT'               // blokir dicabut SA
+  // ─── Gerbang Super Admin & IP server ───────────────────────────────────────
+  | 'ADMIN_PASSPHRASE_SET'            // passphrase Super Admin dibuat / diganti
+  | 'ADMIN_BUKA_KUNCI'                // passphrase benar — Admin Panel terbuka untuk sesi ini
+  | 'ADMIN_PASSPHRASE_DITOLAK'        // passphrase salah (satu percobaan)
+  | 'ADMIN_PASSPHRASE_DIKUNCI'        // salah 5× — passphrase dibekukan berlipat
+  | 'IP_SERVER_BERUBAH';              // tombol Cek IP menemukan alamat publik server yang baru
 
 /**
  * Sudah ketahuan bahwa basis data ini belum menjalankan

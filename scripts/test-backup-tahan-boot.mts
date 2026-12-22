@@ -92,15 +92,15 @@ cek('A7 pesanGalat tidak pernah kosong (log 7 Des: "drive_health:" tanpa sebab)'
     const dasar = { host: process.env.MYSQL_HOST ?? 'localhost', user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD ?? '', database: process.env.MYSQL_DATABASE }
     const asli = Number(process.env.MYSQL_PORT ?? 3306)
     let galatAsli: unknown = null
-    try { await mysql.createConnection({ ...dasar, port: 1, connectTimeout: 4000 }) } catch (e) { galatAsli = e }
+    try { await mysql.createConnection({ allowPublicKeyRetrieval: true, ...dasar, port: 1, connectTimeout: 4000 }) } catch (e) { galatAsli = e }
     cek(`C1 galat mysql2 ke port tertutup dikenali sebagai "belum hidup" (${pesanGalat(galatAsli)})`, galatAsli !== null && galatSambungan(galatAsli))
     let galatSandi: unknown = null
-    try { await mysql.createConnection({ ...dasar, port: asli, password: 'sandi-contoh-salah-' + Date.now() }) } catch (e) { galatSandi = e }
+    try { await mysql.createConnection({ allowPublicKeyRetrieval: true, ...dasar, port: asli, password: 'sandi-contoh-salah-' + Date.now() }) } catch (e) { galatSandi = e }
     cek(`C2 sandi salah BUKAN "belum hidup" (${pesanGalat(galatSandi).slice(0, 40)})`, galatSandi !== null && !galatSambungan(galatSandi))
     // Dua percobaan pertama ke port tertutup (MySQL "belum hidup"), sesudahnya port asli.
     let n = 0; const tidur: number[] = []
     const h = await tungguSiap({
-      coba: async () => { const c = await mysql.createConnection({ ...dasar, port: ++n <= 2 ? 1 : asli, connectTimeout: 4000 }); await c.query('SELECT 1'); await c.end() },
+      coba: async () => { const c = await mysql.createConnection({ allowPublicKeyRetrieval: true, ...dasar, port: ++n <= 2 ? 1 : asli, connectTimeout: 4000 }); await c.query('SELECT 1'); await c.end() },
       batasMs: 60_000, selangMs: 10, tidur: async (ms: number) => { tidur.push(ms) },
     })
     cek('C3 menunggu melewati dua kegagalan sambungan sungguhan lalu tersambung', h.siap && h.percobaan === 3 && tidur.length === 2)

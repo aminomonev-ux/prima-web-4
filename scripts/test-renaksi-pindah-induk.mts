@@ -112,7 +112,7 @@ ok('E2 item yang menunggu induk baru tidak dimatikan', DLG.includes('mati: !menu
 
 console.log('D. Ujung-ke-ujung (MySQL kotak pasir 2076)')
 const TAHUN = 2076
-const c = await mysql.createConnection({
+const c = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
   user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
 })

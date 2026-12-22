@@ -197,7 +197,7 @@ ok('E5 tabel baru tercatat di skema acuan + migrasi', skema.includes('CREATE TAB
 console.log('\nF. MySQL sungguhan — impor, impor ulang, kartu aset')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
 } catch (e) { console.log(`DILEWATI bagian DB: MySQL tidak bisa dihubungi (${(e as { code?: string }).code ?? e})`) }
 if (c) {
   const k = c

@@ -197,7 +197,7 @@ if (!process.env.MYSQL_HOST) {
   const { kirimDalam, batalkanDalam, bukaLoginDalam, terapkanKeluar, hitungSesiLain, bacaJadwalSekarang, alasanSesiDitolak, JadwalKeluarError } = await import('../lib/security/jadwal-keluar-data')
   const { createToken } = await import('../lib/security/auth')
   const { sql } = await import('../lib/data/db')
-  const c = await mysql.createConnection({
+  const c = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
     timezone: '+07:00',

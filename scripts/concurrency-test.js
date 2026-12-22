@@ -613,7 +613,7 @@ async function testIzinRace(pool, pakaiKunci) {
 }
 
 (async () => {
-  const pool = await mysql.createPool({ ...cfg, connectionLimit: 12, waitForConnections: true });
+  const pool = await mysql.createPool({ allowPublicKeyRetrieval: true, ...cfg, connectionLimit: 12, waitForConnections: true });
   try {
     console.log('=== Audit Fase A — Race Konklusif (DB-layer) ===\n');
 

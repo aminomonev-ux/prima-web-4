@@ -39,7 +39,7 @@ const tglLokal = (v) => {
   return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`
 }
 
-const conn = await mysql.createConnection({
+const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host: process.env.MYSQL_HOST ?? 'localhost',
   port: parseInt(process.env.MYSQL_PORT ?? '3306'),
   user: process.env.MYSQL_USER ?? '',

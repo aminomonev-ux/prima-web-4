@@ -110,8 +110,8 @@ const GS = badan(AUTH, 'export async function getSession')
 const PENOLONG = badan(AUTH, 'function buangCookieSesi')
 ok('B1 penolong menangkap galat hapus cookie', /try \{\s*cookieStore\.delete\(COOKIE_NAME\);\s*\} catch/.test(PENOLONG), PENOLONG)
 ok('B2 getSession tidak menghapus cookie langsung', GS.length > 0 && !GS.includes('cookieStore.delete('))
-ok('B3 kelima penolakan (dicabut, status, pemeliharaan, diam, umur absolut) lewat penolong lalu return null',
-  (GS.match(/buangCookieSesi\(cookieStore\);\s*return null;/g) ?? []).length === 5)
+ok('B3 keenam penolakan (IP diblokir, dicabut, status, pemeliharaan, diam, umur absolut) lewat penolong lalu return null',
+  (GS.match(/buangCookieSesi\(cookieStore\);\s*return null;/g) ?? []).length === 6)
 ok('B4 getSession tidak menulis cookie lewat jalan lain', !/cookieStore\.set\(|cookies\(\)\.(delete|set)\(/.test(GS))
 ok('B5 Keluar (clearSessionCookie) TIDAK ditelan — gagal menghapus harus kelihatan',
   /cookieStore\.delete\(COOKIE_NAME\);/.test(badan(AUTH, 'export async function clearSessionCookie'))

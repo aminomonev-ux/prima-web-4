@@ -64,7 +64,7 @@ console.log('\nC. Route & layar')
 console.log('\nD. MySQL sungguhan (kotak pasir 2068)')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
 } catch (e) { ok(`D0 MySQL bisa dihubungi (${(e as { code?: string }).code ?? e})`, false) }
 if (c) {
   const k = c
@@ -155,7 +155,7 @@ if (c) {
 
     // Balapan dengan Tempatkan: koneksi lain memegang kunci penerimaan+rencana (bentuk SELECT Tempatkan) lalu menambah register.
     const s7 = await siapkan('UJIH balapan', { tempatkan: false })
-    const lain = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+    const lain = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
     await lain.query('START TRANSACTION')
     await lain.query('SELECT p.id FROM bba_penerimaan p JOIN buku_besar_aset b ON b.id = p.rencana_id WHERE p.id = ? FOR UPDATE', [s7.pen])
     const v7 = await versi(s7.id)

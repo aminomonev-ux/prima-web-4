@@ -48,6 +48,11 @@ export async function fetchJson<T = unknown>(
       // satu laci saja menampilkan "HTTP 503" padahal kalimatnya ada di laci sebelah.
       const msg = pesanDari(body) || `HTTP ${res.status} ${res.statusText}`.trim();
       const code = typeof body.code === 'string' ? body.code : undefined;
+      // Di dalam /admin, kunci yang habis memuat ulang layar gerbang. Di luar panel (Kelola User),
+      // pemanggil menampilkan gerbang passphrase inline sendiri.
+      if (code === 'ADMIN_TERKUNCI' && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+        window.location.reload();
+      }
       // Sisa isi balasan IKUT diteruskan: 409 membawa bahan untuk kalimatnya sendiri
       // (`existing`/`incoming` pagar penurunan, `pelanggaran` bulan tertutup, `oleh`/`pada`
       // bentrok). Dulu hanya message/status/code yang lolos, jadi dialog penurunan

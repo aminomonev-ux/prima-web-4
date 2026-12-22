@@ -52,7 +52,7 @@ const AKUN = [
 
 const ROLE_QUOTA = 3 // lib/constants.ts — berlaku untuk BIDANG_ROLES, KEUANGAN salah satunya
 
-const conn = await mysql.createConnection({
+const conn = await mysql.createConnection({ allowPublicKeyRetrieval: true,
   host:     process.env.MYSQL_HOST ?? 'localhost',
   port:     parseInt(process.env.MYSQL_PORT ?? '3306'),
   user:     process.env.MYSQL_USER ?? '',

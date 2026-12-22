@@ -13,13 +13,16 @@ declare global {
 }
 
 function createPool(): mysql.Pool {
+  const ssl = process.env.MYSQL_SSL === 'true' ? { rejectUnauthorized: false } : undefined;
   return mysql.createPool({
     host:             process.env.MYSQL_HOST     ?? 'localhost',
     port:             parseInt(process.env.MYSQL_PORT ?? '3306'),
     user:             process.env.MYSQL_USER     ?? '',
     password:         process.env.MYSQL_PASSWORD ?? '',
     database:         process.env.MYSQL_DATABASE ?? '',
-    ssl:              process.env.MYSQL_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+    ssl,
+    // mysql2 3.27 menolak caching_sha2_password lewat koneksi non-TLS kecuali opsi ini aktif (perilaku lama).
+    allowPublicKeyRetrieval: !ssl,
     waitForConnections: true,
     connectionLimit:  10,
     // Q3 — `queueLimit: 0` berarti antrean TIDAK dibatasi: permintaan ke-11 dan

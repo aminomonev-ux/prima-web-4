@@ -4,6 +4,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import type { SessionPayload } from '@/types';
+import {
+  COOKIE_ADMIN_UNLOCK, buatTokenAdminUnlock, opsiCookieAdminUnlock, verifikasiTokenAdminUnlock,
+} from '@/lib/security/admin-unlock-token';
 
 const COOKIE_NAME = 'prima_session';
 // SEC-C1: NO fallback. Edge Runtime — module evaluation must fail fast if secret missing.
@@ -25,6 +28,8 @@ async function verifyToken(token: string): Promise<SessionPayload | null> {
     // SEC-W7: pin algorithm to HS256
     const { payload } = await jwtVerify(token, SECRET, { algorithms: ['HS256'] });
     const p = payload as unknown as SessionPayload;
+    // Token buka-kunci Admin Panel tidak boleh diterima sebagai token sesi.
+    if ((payload as { jenis?: string }).jenis === 'admin-unlock') return null;
     // SEC-W3: defense-in-depth — reject di edge supaya stolen JWT
     // tidak bisa lewat proxy meskipun server component tidak dipanggil.
     const originalIat = p.originalIat ?? p.iat;
@@ -96,6 +101,22 @@ const ROLE_ROUTES: Record<string, string[]> = {
   '/menu/kasubag':  ['ADMIN_KASUBAG', 'SUPER_ADMIN'],
   '/menu/kabag':    ['ADMIN_KABAG', 'SUPER_ADMIN'],
 };
+
+// GET berkala latar di panel (email, pemeliharaan) TIDAK memperpanjang kunci 15 menit:
+// tab yang ditinggal terbuka tidak boleh membuat Admin Panel tetap terbuka tanpa batas.
+const ADMIN_API_TANPA_PERPANJANG = new Set([
+  '/api/admin/email-log', '/api/admin/email-quota', '/api/admin/pemeliharaan',
+]);
+
+// API baca di luar panel (menu, kill-switch, kuota peran) dan endpoint gerbang sendiri.
+// `/api/admin/users` SENGAJA tidak dikecualikan: untuk SUPER_ADMIN ia ikut digerbang;
+// ADMIN tetap bebas (gerbang hanya untuk SUPER_ADMIN), SA di Kelola User Usulan memasukkan passphrase inline.
+function apiAdminBebasKunci(pathname: string, method: string): boolean {
+  if (pathname === '/api/admin/buka-kunci' || pathname === '/api/admin/passphrase') return true;
+  if (pathname === '/api/admin/role-quota-stats' && method === 'GET') return true;
+  if (pathname === '/api/admin/app-status' && method === 'GET') return true;
+  return false;
+}
 
 export async function proxy(req: NextRequest) {
   const nonce     = crypto.randomUUID().replace(/-/g, '');
@@ -176,6 +197,34 @@ export async function proxy(req: NextRequest) {
     }
   }
 
+  // Gerbang passphrase Super Admin. Halaman /admin yang belum terbuka dibiarkan lewat supaya
+  // page.tsx menggambar layar gerbang; API panel ditolak 403 ADMIN_TERKUNCI. Cookie buka-kunci
+  // ditandatangani & terikat sesi, berlaku 15 menit sejak terakhir dipakai (sliding diperpanjang di sini).
+  let tokenUnlockBaru: string | null = null;
+  if (session.role === 'SUPER_ADMIN') {
+    const halamanAdmin = pathname === '/admin' || pathname.startsWith('/admin/');
+    const apiAdmin = pathname.startsWith('/api/admin/');
+    if ((halamanAdmin || apiAdmin) && !(apiAdmin && apiAdminBebasKunci(pathname, req.method))) {
+      const tokenLama = req.cookies.get(COOKIE_ADMIN_UNLOCK)?.value;
+      const isi = tokenLama ? await verifikasiTokenAdminUnlock(tokenLama) : null;
+      const sesiCocok = !!isi
+        && isi.userId === session.userId
+        && isi.sessionId === String(session.sessionId ?? '');
+      if (!sesiCocok) {
+        if (apiAdmin) {
+          return NextResponse.json(
+            { ok: false, code: 'ADMIN_TERKUNCI', message: 'Admin Panel terkunci. Masukkan passphrase Super Admin.' },
+            { status: 403 },
+          );
+        }
+        // Hanya halaman /admin yang boleh menggambar gerbang sendiri; subpath lain dialihkan ke sana.
+        if (pathname !== '/admin') return NextResponse.redirect(new URL('/admin', req.url));
+      } else if (!(req.method === 'GET' && ADMIN_API_TANPA_PERPANJANG.has(pathname))) {
+        tokenUnlockBaru = await buatTokenAdminUnlock(session.userId, String(session.sessionId ?? ''));
+      }
+    }
+  }
+
   // V3-1: set identitas terverifikasi di REQUEST header (bukan response) +
   // strip header klien dulu — cegah spoofing x-user-* untuk privilege escalation/IDOR.
   reqHeaders.delete('x-user-id');
@@ -187,6 +236,7 @@ export async function proxy(req: NextRequest) {
 
   const response = nextWithNonce();
   response.headers.set('Content-Security-Policy', csp);
+  if (tokenUnlockBaru) response.cookies.set(COOKIE_ADMIN_UNLOCK, tokenUnlockBaru, opsiCookieAdminUnlock());
   return response;
 }
 

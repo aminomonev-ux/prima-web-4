@@ -58,8 +58,10 @@ export type UsePaginatedListOpts = {
   params: PaginatedParams;
   enabled?: boolean;
   limit?: number;
-  onError?: (message: string) => void;
+  onError?: (message: string, hasil: { code?: string; status?: number }) => void;
 };
+
+export type UsePaginatedListError = { message: string; code?: string; status?: number };
 
 export type UsePaginatedListReturn<T> = {
   data: T[];
@@ -67,6 +69,7 @@ export type UsePaginatedListReturn<T> = {
   total: number;
   totalPages: number;
   loading: boolean;
+  error: UsePaginatedListError | null;
   refetch: () => Promise<void>;
   setPage: (pg: number) => void;
   // SWR-style: untuk optimistic update tanpa round-trip (mis. drop item setelah delete).
@@ -96,6 +99,7 @@ export function usePaginatedList<T>({
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<UsePaginatedListError | null>(null);
 
   // paramHash = stable string yang berubah hanya saat content filter berubah.
   // Tanpa hash, params object cycles tiap render → effect terus refire.
@@ -118,6 +122,7 @@ export function usePaginatedList<T>({
     abortRef.current = controller;
 
     setLoading(true);
+    setError(null);
     try {
       const q = new URLSearchParams();
       q.set('page', String(pg));
@@ -145,8 +150,11 @@ export function usePaginatedList<T>({
         setPageState(pg);
         setTotal(pag.total);
         setTotalPages(pag.totalPages);
-      } else if (onErrorRef.current) {
-        onErrorRef.current(d.message);
+        setError(null);
+      } else {
+        const galat = { message: d.message, ...(d.code ? { code: d.code } : {}), ...(d.status ? { status: d.status } : {}) };
+        setError(galat);
+        if (onErrorRef.current) onErrorRef.current(d.message, galat);
       }
     } finally {
       // Hanya reset loading kalau request belum disuperseded oleh request berikutnya
@@ -170,5 +178,5 @@ export function usePaginatedList<T>({
     // paramHash di dep array — string stable, refire hanya saat content berubah.
   }, [enabled, paramHash, fetchPage]);
 
-  return { data, page, total, totalPages, loading, refetch, setPage, mutate };
+  return { data, page, total, totalPages, loading, error, refetch, setPage, mutate };
 }

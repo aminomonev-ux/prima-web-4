@@ -5,7 +5,7 @@ import {
   Monitor, Shield, Activity, Users,
   Radio, Search, Mail,
   Power, ShieldCheck, MessageSquareWarning, ListChecks, Menu, Stethoscope,
-  ClipboardCheck, Wrench, HardDrive, Timer, User, Table,
+  ClipboardCheck, Wrench, HardDrive, Timer, User, Table, Globe, KeyRound,
 } from 'lucide-react';
 import { ROLE_LABELS } from '@/lib/constants';
 import ThemeToggle from '@/components/ui/ThemeToggle';
@@ -30,6 +30,8 @@ import { TabPemeriksaan } from './_panels/TabPemeriksaan';
 import { TabPemeliharaan } from './_panels/TabPemeliharaan';
 import { TabDriveBackup } from './_panels/TabDriveBackup';
 import { TabTugasTerjadwal } from './_panels/TabTugasTerjadwal';
+import { IpServerPanel } from './_panels/IpServerPanel';
+import { PassphrasePanel } from './_panels/PassphrasePanel';
 import { fetchJson } from '@/lib/shared/api';
 import { bolehTinggalkanHalaman } from '@/lib/shared/belum-tersimpan';
 import { useKabarInsiden, useMerahSistem } from '@/lib/shared/kabar-sa';
@@ -41,7 +43,7 @@ import './admin.css';
 
 interface Props { userId: number; username: string; role: Role; sessionId: string; themePreference: 'dark' | 'light'; }
 
-type Tab = 'sessions'|'app-control'|'insiden'|'pusat-akses'|'menu-access'|'security-status'|'broadcast'|'audit-trail'|'email-notif'|'promotion'|'rima-feedback'|'pemeriksaan'|'tinjauan'|'pemeliharaan'|'drive-backup'|'tugas-terjadwal';
+type Tab = 'sessions'|'app-control'|'insiden'|'pusat-akses'|'menu-access'|'security-status'|'broadcast'|'audit-trail'|'email-notif'|'promotion'|'rima-feedback'|'pemeriksaan'|'tinjauan'|'pemeliharaan'|'drive-backup'|'tugas-terjadwal'|'ip-server'|'passphrase';
 
 /**
  * Rel diringkas 2026-12-07 (CONCEPT-pusat-kendali §2.4b): 16 menu jadi 10. Yang digabung WADAH-nya saja —
@@ -234,6 +236,10 @@ export default function AdminClient({ userId, username, role, sessionId, themePr
           ket: 'Permohonan naik peran yang menunggu keputusan, yang sedang dalam masa tunggu, dan riwayatnya.' },
       ]},
       { label: 'Peran', icon: <ListChecks size={15}/>, subs: [{ id: 'menu-access', label: 'Peran', icon: <ListChecks size={13}/> }] },
+      { label: 'Passphrase Admin', icon: <KeyRound size={15}/>, subs: [
+        { id: 'passphrase', label: 'Passphrase Admin', icon: <KeyRound size={13}/>, sa: true,
+          ket: 'Ganti passphrase yang diminta saat membuka Admin Panel.' },
+      ]},
     ]},
     // §3 Pusat Kendali (Tahap 3): kesehatan mesin dipisah dari keamanan akun.
     { judul: 'Aplikasi & Sistem', items: [
@@ -250,6 +256,10 @@ export default function AdminClient({ userId, username, role, sessionId, themePr
       ]},
       { label: 'Tugas terjadwal', icon: <Timer size={15}/>, subs: [{ id: 'tugas-terjadwal', label: 'Tugas terjadwal', icon: <Timer size={13}/>, sa: true }] },
       { label: 'Drive & Backup',  icon: <HardDrive size={15}/>, subs: [{ id: 'drive-backup', label: 'Drive & Backup', icon: <HardDrive size={13}/>, sa: true }] },
+      { label: 'IP Server', icon: <Globe size={15}/>, subs: [
+        { id: 'ip-server', label: 'IP Server', icon: <Globe size={13}/>, sa: true,
+          ket: 'Lihat IP publik server dan periksa apakah sudah berubah.' },
+      ]},
     ]},
     { judul: 'Keamanan', items: [
       { label: 'Sesi Aktif', icon: <Monitor size={15}/>, subs: [{ id: 'sessions', label: 'Sesi Aktif', icon: <Monitor size={13}/> }] },
@@ -381,6 +391,8 @@ export default function AdminClient({ userId, username, role, sessionId, themePr
         {tab === 'pemeliharaan'    && isSA && <TabPemeliharaan keSakelar={()=>setTab('app-control')} pesanAwal={pesanPemeliharaan} alasanBekuAwal={alasanBeku}/>}
         {tab === 'drive-backup'    && isSA && <TabDriveBackup/>}
         {tab === 'tugas-terjadwal' && isSA && <TabTugasTerjadwal/>}
+        {tab === 'ip-server' && isSA && <IpServerPanel/>}
+        {tab === 'passphrase' && isSA && <PassphrasePanel/>}
         {tab === 'audit-trail'     && <TabAuditTrail/>}
         {tab === 'email-notif'     && <TabEmailNotif   isSA={isSA}/>}
         {tab === 'promotion'       && isSA && <PromotionRequestsPanel onJumlahMenunggu={setPromosiMenunggu}/>}

@@ -48,6 +48,7 @@ const AWALAN: readonly (readonly [string, ModulAudit])[] = [
   ['RESEND_VERIFY', 'MASUK'],
   ['CONFIG_UPDATE', 'SISTEM'], ['PEMELIHARAAN_', 'SISTEM'], ['CRON_', 'SISTEM'], ['BROADCAST', 'SISTEM'],
   ['PENJAGA_', 'SISTEM'], ['AUDIT_LOG_', 'SISTEM'], ['IP_DIBLOKIR', 'SISTEM'], ['IP_BLOKIR_', 'SISTEM'],
+  ['ADMIN_PASSPHRASE_', 'MASUK'], ['ADMIN_BUKA_KUNCI', 'MASUK'], ['IP_SERVER_', 'SISTEM'],
 ];
 
 /** `null` = jenis tak dikenal (nama lama yang masih ada di tabel). Uji memastikan jenis yang dikenal selalu bermodul. */

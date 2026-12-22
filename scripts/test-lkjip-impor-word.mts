@@ -344,7 +344,7 @@ ok('D7 ekspor → impor: daftar mulai 3 tetap mulai 3', narasiDi(hRt.bagian[0].a
 console.log('\nE. Tulis sungguhan (MySQL, tahun 2099)')
 let c: mysql.Connection | null = null
 try {
-  c = await mysql.createConnection({ host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
+  c = await mysql.createConnection({ allowPublicKeyRetrieval: true, host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306), user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE })
 } catch (e) { console.log(`DILEWATI bagian E: MySQL tidak bisa dihubungi (${(e as { code?: string }).code ?? e}) — jalankan dengan --env-file=.env.local`) }
 const JUDUL_UJI = 'UJI impor word — dokumen sementara'
 if (c) {

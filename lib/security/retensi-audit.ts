@@ -95,6 +95,9 @@ export const RETENSI_PERISTIWA: Record<AuditEventType, KelasRetensi> = {
   // Penjaga — mengubah ambang = mengubah apa yang dilihat pemantau; penanganan dugaan = keputusan keamanan
   PENJAGA_ATURAN_UBAH: P, PENJAGA_INSIDEN_UBAH: P, PENJAGA_TINDAKAN: P, PENJAGA_TINDAKAN_DICABUT: P,
   IP_DIBLOKIR: P, IP_BLOKIR_DICABUT: P,
+  // Gerbang passphrase Super Admin (keamanan akun) & catatan IP server
+  ADMIN_PASSPHRASE_SET: S, ADMIN_BUKA_KUNCI: S, ADMIN_PASSPHRASE_DITOLAK: S, ADMIN_PASSPHRASE_DIKUNCI: S,
+  IP_SERVER_BERUBAH: S,
 };
 
 /**

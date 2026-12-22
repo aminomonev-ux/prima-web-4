@@ -119,7 +119,7 @@ if (process.argv[2] === '--anak') {
     rows[0].jumlah = rows.filter(r => r.parent_id).reduce((s, r) => s + r.jumlah, 0)
     return rows
   }
-  const koneksi = () => mysql.createConnection({
+  const koneksi = () => mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
   })

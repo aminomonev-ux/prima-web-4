@@ -468,7 +468,7 @@ try {
   await upsertRencanaAksi({ ...s('SUB TIGA'), indikator: 'I4', pagu_rincian: [R('APBD', 10_000_000)] }, uid);
   await rekening('GAJI', 'Belanja R', 'APBD', 'SUB TIGA');
   await rekening('BLUD', 'Belanja S', 'APBD', 'SUB TIGA');
-  const k = await mysql.createConnection({
+  const k = await mysql.createConnection({ allowPublicKeyRetrieval: true,
     host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
     user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
   });
