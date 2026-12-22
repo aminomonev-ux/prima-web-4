@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/security/auth';
 import { checkRateLimit } from '@/lib/security/ratelimit';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import { JamKerjaSchema, bacaAturPusatKendali, bacaStatusTugas, ubahAturPusatKendali, jedaTugas, lanjutkanTugas, bacaJedaSekarang } from '@/lib/admin/denyut-cron';
 import { BISA_DIJEDA, MIN_ALASAN_JEDA, menitLamaJeda, LAMA_JEDA_MAKS_JAM } from '@/lib/admin/jeda-cron';
 import { jadwalCron, type EndpointCron } from '@/lib/admin/jadwal-cron';
@@ -52,6 +53,9 @@ const labelTugas = (t: readonly string[]) => t.map((e) => jadwalCron(e)?.label ?
 export async function POST(req: NextRequest) {
   const session = await sesiSuperAdmin();
   if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 403 });
+  // A5 — jeda tugas adalah perubahan sakelar; Penjaga bisa menahannya sementara (SA lolos).
+  const tahan = await cekTahananFitur('sakelar', session);
+  if (tahan) return tahan;
   const rl = await checkRateLimit(`cron-jeda:${session.userId}`, 10, 600);
   if (!rl.allowed) return NextResponse.json({ ok: false, message: `Terlalu sering. Coba lagi dalam ${rl.resetIn} detik.` }, { status: 429 });
   let raw: unknown;

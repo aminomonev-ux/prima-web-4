@@ -9,6 +9,7 @@ import { getSession } from '@/lib/security/auth';
 import { getClientIp } from '@/lib/security/ratelimit';
 import { verifyTurnstile } from '@/lib/security/recaptcha';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import {
   PromotionSubmitBodySchema,
   promotionRateLimit,
@@ -45,6 +46,10 @@ export async function POST(req: NextRequest) {
     if (!session) {
       return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 401 });
     }
+
+    // A6 — permohonan promosi ditahan sementara oleh Penjaga bila modulnya disalahgunakan.
+    const tahan = await cekTahananFitur('penyalahgunaan:promosi', session);
+    if (tahan) return tahan;
 
     // Rate limit anti-DoS (terpisah dari L4 attempt counter).
     const limited = await promotionRateLimit(session.userId, 'submit', 5);

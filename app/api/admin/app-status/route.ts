@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sql, withTransaction } from '@/lib/data/db';
 import { getSession } from '@/lib/security/auth';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import {
   KUNCI_SAKELAR, KUNCI_PESAN, KUNCI_SAMPAI, kunciPesan, kunciSampai, LABEL_SAKELAR, RE_SAMPAI,
   KEADAAN_SAKELAR, infoSakelar, SEBAB_TAK_BISA_BEKU,
@@ -88,6 +89,9 @@ export async function POST(req: NextRequest) {
   if (!session || session.role !== 'SUPER_ADMIN') {
     return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 403 });
   }
+  // A5 — tahanan sakelar sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+  const tahan = await cekTahananFitur('sakelar', session);
+  if (tahan) return tahan;
   try {
     const parsed = BodySchema.safeParse(await req.json());
     if (!parsed.success) {

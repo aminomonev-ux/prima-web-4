@@ -289,6 +289,8 @@ export type AuditEventType =
   // ─── Penjaga (Pusat Kendali Tahap 7) ─────────────────────────────────────
   | 'PENJAGA_ATURAN_UBAH'             // ambang/jendela/masa tenang aturan pantau diubah (lama → baru, §5.2)
   | 'PENJAGA_INSIDEN_UBAH'            // status dugaan diubah SA (Periksa/Selesai/Abaikan + alasan)
+  | 'PENJAGA_TINDAKAN'                 // Penjaga Responsif: tindakan otomatis direncanakan/diambil (SISTEM)
+  | 'PENJAGA_TINDAKAN_DICABUT'         // tindakan Penjaga Responsif dicabut Super Admin
   // ─── Blokir IP ────────────────────────────────────────────────────────────
   | 'IP_DIBLOKIR'                     // otomatis (ambang gagal login) atau manual dari Admin Panel
   | 'IP_BLOKIR_DICABUT';              // blokir dicabut SA

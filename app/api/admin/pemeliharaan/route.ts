@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { getSession } from '@/lib/security/auth';
 import { checkRateLimit } from '@/lib/security/ratelimit';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import {
   PILIHAN_JEDA_MENIT, TAHAN_LOGIN_BAWAAN_JAM, PESAN_TAHAN_TIDAK_SAH, menitTahan, labelTahan, ringkasJadwal, jamDari, kapanDari,
 } from '@/lib/security/jadwal-keluar';
@@ -75,6 +76,9 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const session = await sesiSuperAdmin();
   if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 403 });
+  // A5 — tahanan sakelar sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+  const tahan = await cekTahananFitur('sakelar', session);
+  if (tahan) return tahan;
   const rl = await checkRateLimit(`pemeliharaan-admin:${session.userId}`, 10, 600);
   if (!rl.allowed) {
     return NextResponse.json({ ok: false, message: `Terlalu sering. Coba lagi dalam ${rl.resetIn} detik.` }, { status: 429 });

@@ -31,6 +31,7 @@ import { LABEL_MENU_USULAN, PERAN_MENU_USULAN } from '@/lib/usulan/peran'
 import { wewenangModul, wewenangPeran } from '@/lib/akses/wewenang-khusus'
 import { MenuAccessBodySchema } from '@/lib/data/menu-access-schemas'
 import { checkRateLimit, getClientIp } from '@/lib/security/ratelimit'
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur'
 import { RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS } from '@/lib/constants'
 
 export const dynamic = 'force-dynamic'
@@ -156,6 +157,9 @@ export async function POST(req: NextRequest) {
   const session = await getSession()
   if (!session) return unauthorized()
   if (session.role !== 'SUPER_ADMIN') return forbidden()
+  // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+  const tahan = await cekTahananFitur('wewenang', session)
+  if (tahan) return tahan
 
   // Sepasang dengan rem di route admin lain (`users/route.ts`): pertahanan berlapis
   // kalau sesi admin disalahgunakan. Tiap penyimpanan itu DELETE + INSERT dalam

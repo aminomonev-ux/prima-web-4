@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/security/auth';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import { safeInt } from '@/lib/data/db';
 import { promotionRateLimit } from '@/lib/data/promotion-schemas';
 import {
@@ -30,6 +31,9 @@ export async function POST(
     if (session.role !== 'SUPER_ADMIN') {
       return NextResponse.json({ ok: false, message: 'Hanya Super Admin.' }, { status: 403 });
     }
+    // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+    const tahan = await cekTahananFitur('wewenang', session);
+    if (tahan) return tahan;
     const limited = await promotionRateLimit(session.userId, 'approve', 10);
     if (limited) return limited;
 

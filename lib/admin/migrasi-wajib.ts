@@ -50,6 +50,8 @@ export const MIGRASI_WAJIB: readonly MigrasiWajib[] = [
   { berkas: 'migration-iki-custom.sql', penanda: [{ tabel: 'iki_dokumen', kolom: 'varian', tipeMemuat: "'custom'" }, { tabel: 'iki_templat' }] },
   { berkas: 'migration-audit-email-lebar.sql', penanda: [{ tabel: 'audit_log', kolom: 'event_type', tipeMemuat: 'varchar(64)' }, { tabel: 'email_log', kolom: 'status', tipeMemuat: "'skipped_no_provider'" }] },
   { berkas: 'migration-penjaga-insiden.sql', penanda: [{ tabel: 'penjaga_insiden' }, { tabel: 'audit_log', indeks: 'idx_audit_log_event_waktu' }] },
+  { berkas: 'migration-blokir-ip.sql', penanda: [{ tabel: 'ip_blokir' }] },
+  { berkas: 'migration-penjaga-tindakan.sql', penanda: [{ tabel: 'penjaga_tindakan' }] },
   { berkas: 'migration-users-email-opsional.sql', penanda: [{ tabel: 'users', kolom: 'email', bolehNull: true }] },
   { berkas: 'migration-renaksi-rab.sql', penanda: [{ tabel: 'renaksi_rab' }, { tabel: 'renaksi_rab_baris' }] },
   { berkas: 'migration-renaksi-rab-uid-tingkat.sql', penanda: [{ tabel: 'renaksi_rab_baris', kolom: 'uid' }, { tabel: 'renaksi_rab_baris', kolom: 'tingkat' }, { tabel: 'renaksi_rab_baris', indeks: 'uq_rab_baris_uid' }] },

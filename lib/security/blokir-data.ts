@@ -22,6 +22,9 @@ let cache: { pada: number; peta: Map<string, number | null> } | null = null;
 
 function invalidasi() { cache = null; }
 
+/** Buang cache blokir (dipakai modul lain sesudah mengubah ip_blokir di transaksinya sendiri). */
+export function invalidasiBlokir() { invalidasi(); }
+
 export async function bacaAturBlokir(pen: Penanya = sql): Promise<PolaBlokir> {
   try {
     const r = await pen`SELECT value FROM app_config WHERE \`key\` = ${KUNCI_ATUR_BLOKIR} LIMIT 1` as Array<{ value: unknown }>;

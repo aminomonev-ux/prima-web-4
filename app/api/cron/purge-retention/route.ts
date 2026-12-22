@@ -10,6 +10,7 @@ import { denganDenyut } from '@/lib/admin/denyut-cron';
 import { SESSION_DURATION_HOURS } from '@/lib/constants';
 import { pangkasAuditLog } from '@/lib/security/retensi-audit';
 import { pangkasInsiden } from '@/lib/admin/penjaga-data';
+import { pangkasTindakan } from '@/lib/admin/penjaga-respons-data';
 
 export async function POST(req: NextRequest) {
   // V4K-1: cron secret guard constant-time.
@@ -30,6 +31,7 @@ async function kerjakan(req: NextRequest) {
     notifications_deleted: 0,
     users_anonymized: 0,
     penjaga_insiden_deleted: 0,
+    penjaga_tindakan_deleted: 0,
     email_log_deleted: 0,
   };
 
@@ -87,6 +89,8 @@ async function kerjakan(req: NextRequest) {
     // belum dibuat (migrasi belum jalan) tidak boleh menggagalkan pemangkasan data pribadi.
     try { result.penjaga_insiden_deleted = await pangkasInsiden(); }
     catch (e) { console.error('[CronPurgeRetention] penjaga_insiden', e); }
+    try { result.penjaga_tindakan_deleted = await pangkasTindakan(); }
+    catch (e) { console.error('[CronPurgeRetention] penjaga_tindakan', e); }
 
     await writeAuditLog({
       req,

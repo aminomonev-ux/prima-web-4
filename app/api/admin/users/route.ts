@@ -10,6 +10,7 @@ import { checkRateLimit, getClientIp } from '@/lib/security/ratelimit';
 import { hapusIzinOrang } from '@/lib/data/menu-access';
 import { RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS } from '@/lib/constants';
 import { putusSesiPengguna } from '@/lib/security/sesi';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 
 // Marker untuk membedakan konflik dup (409) dari error lain di dalam transaksi create-user.
 class DuplicateUserError extends Error {}
@@ -238,6 +239,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (data.action === 'ubah-role') {
+      // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+      const tahan = await cekTahananFitur('wewenang', session);
+      if (tahan) return tahan;
       const { role } = data;
       // SEC-W5: ADMIN tier roles hanya boleh di-assign oleh SUPER_ADMIN.
       // Tanpa guard ini, ADMIN biasa bisa promote user lain ke ADMIN_KASUBAG/

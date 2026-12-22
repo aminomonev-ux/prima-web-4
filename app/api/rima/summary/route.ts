@@ -3,6 +3,7 @@ import { getSession } from '@/lib/security/auth';
 import { hasAppAccess } from '@/lib/security/guard';
 import { checkRateLimit } from '@/lib/security/ratelimit';
 import { writeAuditLog } from '@/lib/security/auditlog';
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur';
 import { RIMA_APPS, RIMA_PROVIDERS } from '@/lib/rima/registry';
 import { rimaTanyaMati } from '../_guard';
 
@@ -18,6 +19,10 @@ export async function GET(req: NextRequest) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 401 });
+
+    // A6 — fitur Rima ditahan sementara oleh Penjaga bila modulnya disalahgunakan (SA lolos).
+    const tahan = await cekTahananFitur('penyalahgunaan:rima', session);
+    if (tahan) return tahan;
 
     // G30 — kill-switch FAIL-CLOSED. Sejak 2026-09-16 lewat `modulMati` di guard.ts,
     // bukan kueri `app_config` tulisan tangan: dua salinan aturan yang sama adalah

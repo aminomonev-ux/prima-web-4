@@ -25,6 +25,7 @@ import {
   AlasanWajibError, LantaiSuperAdminError, PeranBerubahError, BULAN_GARIS_WAKTU,
 } from '@/lib/admin/pusat-akses'
 import { addNotif } from '@/lib/services/notifications'
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur'
 import { labelModul } from '@/lib/admin/permintaan-baris'
 
 export const dynamic = 'force-dynamic'
@@ -179,6 +180,9 @@ export async function PUT(req: NextRequest) {
   const g = await jagaSA()
   if (!g.ok) return g.res
   const { session } = g
+  // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+  const tahan = await cekTahananFitur('wewenang', session)
+  if (tahan) return tahan
 
   try {
     const parsed = PusatAksesSimpanSchema.safeParse(await req.json().catch(() => null))

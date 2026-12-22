@@ -7,6 +7,7 @@ import { aplikasiMenu, MENU_APP_KEYS } from '@/lib/registry/menu-apps'
 import { BoronganBodySchema } from '@/lib/data/menu-access-schemas'
 import { BoronganDitolakError, daftarOrangModul, simpanBorongan } from '@/lib/admin/izin-per-modul'
 import { checkRateLimit, getClientIp } from '@/lib/security/ratelimit'
+import { cekTahananFitur } from '@/lib/security/tahanan-fitur'
 import { RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS } from '@/lib/constants'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,9 @@ export async function PUT(req: NextRequest) {
   const g = await jagaSA()
   if (g.tolak) return g.tolak
   const session = g.session
+  // A4 — tahanan perubahan wewenang sementara oleh Penjaga (Super Admin tidak ikut ditahan).
+  const tahan = await cekTahananFitur('wewenang', session)
+  if (tahan) return tahan
   const rl = await checkRateLimit(`admin-menu-access:${session.userId}:${getClientIp(req)}`, RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW_SECONDS)
   if (!rl.allowed) {
     return NextResponse.json({ ok: false, message: `Terlalu cepat menyimpan berturut-turut. Tunggu ${rl.resetIn} detik.` },

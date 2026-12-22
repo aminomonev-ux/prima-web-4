@@ -292,6 +292,32 @@ CREATE TABLE IF NOT EXISTS penjaga_insiden (
   INDEX idx_pi_kode_akun (kode, user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ─── PENJAGA TINDAKAN (Penjaga Responsif tahap 1, migration-penjaga-tindakan.sql) ──
+-- Satu baris = satu tindakan yang direncanakan/diambil mesin untuk satu dugaan; `sampai` wajib terisi.
+-- Tahap 1 hanya mencatat RENCANA (mode LAPOR); kolom mode/status disiapkan untuk tahap 2–3.
+CREATE TABLE IF NOT EXISTS penjaga_tindakan (
+  id           INT AUTO_INCREMENT PRIMARY KEY,
+  kode         ENUM('A1a','A1b','A2','A4','A5','A6') NOT NULL,
+  insiden_id   INT          NULL,
+  jenis        ENUM('BLOKIR_IP','KUNCI_AKUN','LOGOUT_PAKSA','TAHAN_FITUR','CATAT_SAJA') NOT NULL,
+  sasaran      VARCHAR(100) NOT NULL,
+  fitur        VARCHAR(50)  NULL,
+  alasan       VARCHAR(255) NOT NULL,
+  mode         ENUM('LAPOR','AKTIF') NOT NULL DEFAULT 'LAPOR',
+  mulai        DATETIME     NOT NULL,
+  sampai       DATETIME     NOT NULL,
+  status       ENUM('RENCANA','AKTIF','SELESAI','DICABUT') NOT NULL DEFAULT 'RENCANA',
+  oleh         VARCHAR(50)  NOT NULL DEFAULT 'SISTEM',
+  dicabut_pada DATETIME     NULL,
+  dicabut_oleh VARCHAR(50)  NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_pt_status (status, sampai),
+  INDEX idx_pt_sasaran (sasaran, status),
+  INDEX idx_pt_eskalasi (kode, sasaran, created_at),
+  INDEX idx_pt_insiden (insiden_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ─── BLOKIR IP (migration-blokir-ip.sql) ────────────────────────────────────
 -- Blokir otomatis (ambang gagal login per IP) & manual. Sampai NULL = sampai dicabut.
 CREATE TABLE IF NOT EXISTS ip_blokir (

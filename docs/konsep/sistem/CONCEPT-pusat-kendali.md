@@ -726,6 +726,8 @@ Catatan per aturan:
 - **Tidak dikerjakan**: tombol pintasan "Putus sesi" langsung — pintasannya membuka Sesi Aktif / Pusat Akses /
   Pemeliharaan (pesan terisi); tindakan tetap di tab masing-masing (satu jalur tulis).
 
+**Penjaga Responsif (tindakan otomatis terbatas).** Rancangan final perpanjangan Penjaga: [`CONCEPT-penjaga-respons-otomatis.md`](CONCEPT-penjaga-respons-otomatis.md). Tahap 1 (pencatatan rencana mode `LAPOR`, tabel `penjaga_tindakan`, panel daftar, perluasan A8) terpasang 2026-12-21; tahap 2–4 (eksekusi blokir/kunci/tahan fitur, pencabutan, eskalasi 2× maks 24 jam, uji MySQL) terpasang 2026-12-22.
+
 ### 6.5 Fase lanjut (menunggu)
 
 - **Fase 3.** Kejadian yang belum masuk audit (403 pagar modul, 404 alamat dicari-cari, 429): dihitung **di memori**
