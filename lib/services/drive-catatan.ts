@@ -12,10 +12,27 @@ import { sql } from '@/lib/data/db';
 import { jenisGalatDrive, uploadBufferToDrive, perbaruiBerkasDrive, cariAtauBuatFolder, kodeGalatDrive, type JejakIsiDrive } from '@/lib/services/drive';
 import { folderUntuk, type DriveTujuan } from '@/lib/services/drive-tujuan';
 
+/** Kode & pesan akar (cause/errors) — `request to … failed, reason:` saja tidak memberi tahu sebabnya. */
+function rinciGalat(err: unknown, kedalaman = 0): string[] {
+  if (!err || typeof err !== 'object' || kedalaman > 3) return [];
+  const e = err as { message?: unknown; code?: unknown; cause?: unknown; errors?: unknown };
+  const out: string[] = [];
+  if (typeof e.code === 'string' && e.code) out.push(e.code);
+  if (kedalaman > 0 && typeof e.message === 'string' && e.message.trim()) out.push(e.message);
+  if (Array.isArray(e.errors)) {
+    for (const x of e.errors) out.push(...rinciGalat(x, kedalaman + 1));
+  }
+  if (e.cause) out.push(...rinciGalat(e.cause, kedalaman + 1));
+  return out;
+}
+
 /** Pesan galat dipotong — kolomnya VARCHAR(255), dan pesan Google bisa memuat isi respons panjang. */
 export function ringkasGalat(err: unknown): string {
-  const m = err instanceof Error ? err.message : String(err ?? '');
-  return m.replace(/\s+/g, ' ').trim().slice(0, 250) || 'galat tidak dikenal';
+  const utama = (err instanceof Error ? err.message : String(err ?? '')).replace(/\s+/g, ' ').trim();
+  const rinci = [...new Set(rinciGalat(err).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean))]
+    .filter((s) => !utama.includes(s));
+  const gabung = [utama, rinci.length ? `sebab: ${rinci.join(' / ')}` : ''].filter(Boolean).join(' · ');
+  return gabung.slice(0, 250) || 'galat tidak dikenal';
 }
 
 /** `galat` kosong = berhasil. `kode` menimpa golongan dari `jenisGalatDrive` (mis. 'lama_tak_terbaca' dari Uji). */

@@ -238,7 +238,7 @@ Tidak otomatis: berkas naik ke Drive saat **Simpan Versi** atau **Finalisasi** d
 
 - Word & PDF salinan = buffer yang SAMA dengan arsip versinya (`arsipkanVersi` → `salinLaporanLkjip`), tanpa merakit ulang. Unggahnya lewat `tulisBerkasLaporan` — jalur & catatan status (`drive_laporan`) yang sama dengan cron, jadi kartu Admin menyebutnya (lencana MANUAL, tanpa sakelar).
 - Simpan Versi tanpa perubahan isi = tidak diunggah ulang (sidik isi Word tanpa docProps).
-- Gagal unggah tidak menggagalkan versi/Finalisasi; sebabnya disebut di toast & audit `LKJIP_DRIVE_ARCHIVE`.
+- Gagal unggah tidak menggagalkan versi/Finalisasi; sebabnya disebut di audit `LKJIP_DRIVE_ARCHIVE` dan kartu Admin (galat LKJIP). **Sejak 2026-12-22** arsip dikerjakan sesudah jawaban (`after()`): toast Simpan Versi/Finalisasi langsung menyebut versi tersimpan + arsip Drive diproses di latar belakang, jadi layar tidak menunggu LibreOffice/Drive.
 - Dokumen dihapus: ~~berkas di Drive dibiarkan~~ **sejak 2026-12-02** salinan "terkini"/FINAL-nya dipindah ke `LKJIP/_Dihapus` oleh route hapus (`pindahkanLaporanLkjip`, sesudah dokumennya terhapus, tidak pernah melempar; hasilnya ikut audit `LKJIP_DELETE`). Arsip versi di folder "02 LKJIP" tetap dibiarkan (kebijakan arsip LKJIP yang sudah ada).
 - Satu kunci `drive_laporan:lkjip` untuk semua salinan LKJIP (Simpan Versi, Finalisasi, hapus): dua Simpan Versi bersamaan dulu masing-masing mengunggah "terkini" baru (berkas kembar); dua dokumen setahun yang disimpan bersamaan pertama kali sama-sama membuat folder tahunnya (INSERT `drive_folder_catatan` kedua gagal); Simpan Versi yang masih berjalan saat dokumen dihapus bisa menulis ulang berkas yang sedang dipindah. Folder induk disiapkan sebelum kunci (pola `kirimLaporanModul`).
 

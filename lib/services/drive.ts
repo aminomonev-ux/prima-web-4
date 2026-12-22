@@ -7,7 +7,20 @@ import { PassThrough } from 'stream';
 /** Panggilan Drive tanpa batas waktu bisa menggantung selamanya (googleapis tidak membatasi). */
 export const BATAS_WAKTU_DRIVE_MS = 30_000;
 
-/** Build Drive v3 client dari env OAuth. Throw kalau env belum lengkap. */
+function buatAuthDrive(clientId: string, clientSecret: string, refreshToken: string) {
+  const oauth2 = new google.auth.OAuth2(clientId, clientSecret, 'https://developers.google.com/oauthplayground');
+  oauth2.setCredentials({ refresh_token: refreshToken });
+  return oauth2;
+}
+let authDrive: ReturnType<typeof buatAuthDrive> | null = null;
+let kunciAuthDrive = '';
+
+/**
+ * Build Drive v3 client dari env OAuth. Throw kalau env belum lengkap.
+ * Objek OAuth diingat satu proses supaya access token dipakai ulang sampai kedaluwarsa — dulu tiap panggilan
+ * membuat objek baru sehingga tiap operasi meminta token baru ke oauth2.googleapis.com (sumber galat
+ * "request to https://oauth2.googleapis.com/token failed" saat jaringan sedang goyah).
+ */
 export function getDriveClient() {
   const clientId     = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim()     ?? '';
   const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ?? '';
@@ -15,9 +28,12 @@ export function getDriveClient() {
   if (!clientId || !clientSecret || !refreshToken) {
     throw new Error('Konfigurasi Google Drive belum lengkap di .env.local (CLIENT_ID / CLIENT_SECRET / REFRESH_TOKEN).');
   }
-  const oauth2 = new google.auth.OAuth2(clientId, clientSecret, 'https://developers.google.com/oauthplayground');
-  oauth2.setCredentials({ refresh_token: refreshToken });
-  return google.drive({ version: 'v3', auth: oauth2 });
+  const kunci = `${clientId}|${clientSecret}|${refreshToken}`;
+  if (!authDrive || kunciAuthDrive !== kunci) {
+    authDrive = buatAuthDrive(clientId, clientSecret, refreshToken);
+    kunciAuthDrive = kunci;
+  }
+  return google.drive({ version: 'v3', auth: authDrive });
 }
 
 /**
@@ -55,11 +71,21 @@ export function jenisGalatDrive(err: unknown): JenisGalatDrive {
   if (kode === 401) return 'token';
   if (kode === 403) return alasan.includes('storageQuotaExceeded') || alasan.includes('quotaExceeded') ? 'quota' : 'permission';
   if (kode === 404) return 'notfound';
-  if (kode === null) {
-    const c = String((err as { code?: unknown })?.code ?? '');
-    if (/^(ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ECONNABORTED)$/.test(c)) return 'jaringan';
-  }
+  if (kode === null && kodeJaringan(err)) return 'jaringan';
   return 'lain';
+}
+
+/** Kode jaringan bisa bersarang di `cause` atau `errors[]` (AggregateError IPv4+IPv6 dari fetch). */
+const POLA_KODE_JARINGAN = /^(ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ECONNABORTED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET)$/;
+function kodeJaringan(err: unknown, kedalaman = 0): string | null {
+  if (!err || typeof err !== 'object' || kedalaman > 3) return null;
+  const e = err as { code?: unknown; cause?: unknown; errors?: unknown };
+  if (typeof e.code === 'string' && POLA_KODE_JARINGAN.test(e.code)) return e.code;
+  if (Array.isArray(e.errors)) {
+    for (const x of e.errors) { const k = kodeJaringan(x, kedalaman + 1); if (k) return k; }
+  }
+  if (e.cause) return kodeJaringan(e.cause, kedalaman + 1);
+  return null;
 }
 
 /** Penanda isi & revisi berkas biner (xlsx) — dasar deteksi "diubah di luar PRIMA" (CONCEPT-bba-drive-balik §3). */
@@ -78,7 +104,7 @@ export async function uploadBufferToDrive(opts: {
     requestBody: { name: opts.name, parents: [opts.folderId] },
     media:       { mimeType: opts.mimeType, body: stream },
     fields:      'id,name,size,md5Checksum,headRevisionId,modifiedTime',
-  });
+  }, { timeout: BATAS_WAKTU_DRIVE_MS });
   const size = res.data.size == null ? null : Number(res.data.size);
   return { fileId: res.data.id ?? '', name: res.data.name ?? opts.name, size: Number.isFinite(size) ? size : null, ...jejakIsi(res.data) };
 }

@@ -28,7 +28,7 @@ import type { LkjipDetail } from '@/lib/lkjip/data';
 import { nomorObjek, sebutObjek, daftarObjekRujukan, type SectionNode, type BlockNode, type NomorObjek, type ObjekRujukan } from '@/lib/lkjip/numbering';
 import type { VersiMeta } from '@/lib/lkjip/versi';
 import { kalimatBandingVersi, type RingkasBandingVersi } from '@/lib/lkjip/banding-versi';
-import { arsipLengkap, ringkasArsip, teksArsipVersi, type HasilArsip } from '@/lib/lkjip/arsip-teks';
+import { teksArsipVersi } from '@/lib/lkjip/arsip-teks';
 import { lanjutanDaftar, type LanjutanBlok } from '@/lib/lkjip/lanjut-daftar';
 import SpandukBeku from '@/components/ui/SpandukBeku';
 import type { InfoBeku } from '@/lib/security/beku';
@@ -531,10 +531,9 @@ export default function EditorClient({ initialDetail, username, role, themePrefe
     setVersiSibuk(true);
     try {
       const res = await fetch(`/api/lkjip/${detail.id}/versi`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
-      const json = await res.json();
-      if (!json.ok) { toast.error(json.msg ?? 'Gagal menyimpan versi'); return; }
-      const arsip = json.arsip as HasilArsip | undefined;
-      (arsipLengkap(arsip) ? toast.success : toast.warning)(`Versi ${json.versi_no} tersimpan${arsip ? ` · ${ringkasArsip(arsip)}` : ''}`);
+      const json = await res.json().catch(() => null) as { ok?: boolean; msg?: string; versi_no?: number; arsipLatar?: boolean } | null;
+      if (!json?.ok) { toast.error(json?.msg ?? 'Gagal menyimpan versi'); return; }
+      toast.success(`Versi ${json.versi_no} tersimpan · ${json.arsipLatar ? 'arsip Drive diproses di latar belakang' : 'Drive belum diatur — tanpa arsip'}`);
       setVersiSelesai(true);
       setTimeout(() => setVersiSelesai(false), 2600);
     } catch { toast.error('Gagal terhubung ke server'); }
@@ -632,13 +631,12 @@ export default function EditorClient({ initialDetail, username, role, themePrefe
     setBusy(true);
     try {
       const res = await fetch(`/api/lkjip/${detail.id}/finalize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: detail.id, expected_version: detail.version }) });
-      const json = await res.json();
-      if (!json.ok) { toast.error(json.msg ?? 'Operasi gagal'); return; }
+      const json = await res.json().catch(() => null) as { ok?: boolean; msg?: string; versi_no?: number | null; arsipLatar?: boolean } | null;
+      if (!json?.ok) { toast.error(json?.msg ?? 'Operasi gagal'); return; }
       await refresh();
-      // K7: Finalisasi ikut membuat versi "Final" + arsip Word & PDF; yang tidak jadi disebut, bukan didiamkan.
-      const arsip = json.arsip as HasilArsip | null;
+      // K7: Finalisasi ikut membuat versi "Final" + arsip Word & PDF di latar belakang; yang tidak jadi disebut.
       if (json.versi_no == null) toast.warning('Dokumen difinalisasi · foto versi Final gagal dibuat — tekan Simpan Versi');
-      else (arsipLengkap(arsip) ? toast.success : toast.warning)(`Dokumen difinalisasi · versi ${json.versi_no} (Final)${arsip ? ` · ${ringkasArsip(arsip)}` : ''}`);
+      else toast.success(`Dokumen difinalisasi · versi ${json.versi_no} (Final)${json.arsipLatar ? ' · arsip Drive diproses di latar belakang' : ' · Drive belum diatur — tanpa arsip'}`);
     } catch { toast.error('Gagal terhubung ke server'); }
     finally { setBusy(false); }
   }

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { safeInt } from '@/lib/data/db';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { DokumenFinalizeSchema, lkjipRateLimit } from '@/lib/lkjip/schemas';
@@ -8,6 +8,7 @@ import {
 } from '@/lib/lkjip/data';
 import { saveVersi } from '@/lib/lkjip/versi';
 import { arsipkanDanCatat, LABEL_VERSI_FINAL } from '@/lib/lkjip/arsip-versi';
+import { tujuanTerkonfigurasi } from '@/lib/services/drive-tujuan';
 import { guard, tolakKecualiEdit } from '../../_guard';
 
 export const dynamic = 'force-dynamic';
@@ -44,6 +45,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     versi = await saveVersi(id, LABEL_VERSI_FINAL, g.session.userId);
     await writeAuditLog({ req, eventType: 'LKJIP_VERSI_SAVE', userId: g.session.userId, username: g.session.username, detail: `LKJIP simpan versi ${versi.versi_no} doc=${id} (Finalisasi)` });
   } catch (e) { console.error('[LKJIP versi final]', e); }
-  const arsip = versi ? await arsipkanDanCatat(req, g.session, id, versi, true) : null;
-  return NextResponse.json({ ok: true, versi_no: versi?.versi_no ?? null, arsip });
+  // Arsip Word + PDF + salinan FINAL di Drive dikerjakan SESUDAH jawaban: dokumen sudah terkunci dan versi
+  // tersimpan, jadi layar tidak perlu (dan tidak boleh) menunggu LibreOffice + unggahan Drive.
+  const versiFinal = versi;
+  const arsipLatar = !!versiFinal && await tujuanTerkonfigurasi('lkjip_arsip');
+  if (versiFinal && arsipLatar) {
+    after(async () => {
+      try { await arsipkanDanCatat(req, g.session, id, versiFinal, true); }
+      catch (e) { console.error('[LKJIP arsip final latar]', e); }
+    });
+  }
+  return NextResponse.json({ ok: true, versi_no: versiFinal?.versi_no ?? null, arsipLatar });
 }

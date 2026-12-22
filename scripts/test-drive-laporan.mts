@@ -119,7 +119,7 @@ ok('C1c versi sebelumnya = terakhir yang lebih lama; acuan Pergeseran dari baris
 const avs = tanpaKomentar(sumber('lib/lkjip/arsip-versi.ts'))
 ok('C3b LKJIP: salinan memakai Word/PDF arsip versi (tanpa merakit ulang); Finalisasi = final, Simpan Versi = terkini; unggah lewat jalur cron',
   /hasil\.laporan = await salinLaporanLkjip\(dokumenId, final, docx\.buffer, pdf\)/.test(avs) && (avs.match(/generateLkjipDocx\(/g) ?? []).length === 1
-  && /arsipkanDanCatat\(req, g\.session, id, versi, true\)/.test(sumber('app/api/lkjip/[id]/finalize/route.ts'))
+  && /arsipkanDanCatat\(req, g\.session, id, versi(?:Final)?, true\)/.test(sumber('app/api/lkjip/[id]/finalize/route.ts'))
   && /arsipkanDanCatat\(req, g\.session, id, saved\)/.test(sumber('app/api/lkjip/[id]/versi/route.ts'))
   && /tulisBerkasLaporan\(\{/.test(sumber('lib/data/laporan-drive-lkjip.ts')) && /await tulisBerkasLaporan\(\{/.test(sumber('lib/data/laporan-drive.ts'))
   && /MODUL_MANUAL\.has\(b\.modul\)/.test(sumber('app/api/admin/drive/route.ts')))

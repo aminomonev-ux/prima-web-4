@@ -156,6 +156,7 @@ Sesudah Simpan Pengaturan, layar menyebut bila ada yang terdampak, misalnya "3 g
 - **Finalisasi:** versi "Final" dibuat SESUDAH dokumen terkunci. Bila foto/arsip gagal, Finalisasi tetap berlaku dan toast menyebutnya.
 - **Bersih-bersih uji:** berkas Drive uji dihapus, `drive_arsip.dihapus_pada` diisi, baris versi dan dokumen uji 2099 dihapus, dan peran dummy dikembalikan.
 - **Regresi:** `npx tsx --env-file=.env.local scripts/test-lkjip-arsip-pdf.mts` (26; bagian C MySQL dokumen kotak pasir 2040), 12 uji mutasi tertangkap.
+- **2026-12-22 — arsip tidak lagi menahan jawaban:** Simpan Versi dan Finalisasi menjawab sesudah versi tersimpan; arsip Word + PDF + salinan laporan modul dikerjakan `after()` (Next.js). Dulu LibreOffice + beberapa unggahan Drive bisa melewati batas waktu proksi sehingga layar berbunyi "Gagal terhubung ke server" padahal berkasnya sudah naik. Toast kini menyebut arsip Drive diproses di latar belakang; hasil/gagal masuk audit `LKJIP_DRIVE_ARCHIVE`. Klien Drive juga mengingat objek OAuth (access token dipakai ulang) dan unggahan punya batas waktu 30 detik.
 
 ---
 
