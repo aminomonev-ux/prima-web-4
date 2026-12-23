@@ -151,6 +151,7 @@ export default function SskTab({
   function terapkanBulkKelompok(id: number, indeks: number[]) {
     const dipilih = new Set(indeks);
     const kunci = new Set(indeks.map(i => (sskRows[i] ? kunciDraft(sskRows[i], i) : '')).filter(Boolean));
+    const nama = kelompokById.get(id)?.nama ?? 'Sub-jenis';
     setSskRows(p => p.map((r, i) => (dipilih.has(i) ? { ...r, kelompok_belanja_id: id } : r)));
     setJenisDraft(p => {
       const sisa = { ...p };
@@ -158,7 +159,7 @@ export default function SskTab({
       return sisa;
     });
     setShowBulk(false);
-    toast.success('Sub-jenis dipasang ke ' + indeks.length + ' baris di layar — tekan Simpan Semua untuk menyimpan.');
+    toast.success(`${nama} dipasang ke ${indeks.length} baris di layar — tekan Simpan Semua untuk menyimpan.`);
   }
 
   // ─── Handlers ────────────────────────────────────────────────────────────

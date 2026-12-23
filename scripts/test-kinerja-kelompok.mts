@@ -5,6 +5,7 @@
 import {
   petaKelompokSsk, kelompokUntukRekening, kunciKelompokRekening,
   cocokCariKelompok, indeksCocokKelompok, opsiKelompokBelanja, saringItemKelompok, namaKelompokPilih,
+  rinciKecocokanKelompok, saranSubJenisKelompok,
   type KelompokBelanjaRingkas,
 } from '../lib/kinerja/kelompok-belanja';
 import { kalimatSelBentrokSsk } from '../lib/kinerja/bentrok-ssk';
@@ -217,6 +218,44 @@ ok('E4 hanyaBelum menyisihkan baris yang sudah berkelompok',
   JSON.stringify(indeksCocokKelompok(barisBulk, { cari: 'perjalanan', mode: 'rekening', hanyaBelum: true })) === '[2]'
   && JSON.stringify(indeksCocokKelompok(barisBulk, { cari: 'perjalanan', mode: 'rekening', hanyaBelum: false })) === '[1,2]');
 ok('E5 kata kunci kosong tidak memilih semua', indeksCocokKelompok(barisBulk, { cari: '  ', mode: 'keduanya', hanyaBelum: false }).length === 0);
+ok('E8 batas kata: "gaji" tidak menyasar "Penggajian", tetapi "honor" tetap menyasar "Honorarium"',
+  !cocokCariKelompok({ uraian: 'Penggajian Pegawai', uraian_ssk: '' }, 'gaji', 'rekening')
+  && cocokCariKelompok({ uraian: 'Gaji Pokok', uraian_ssk: '' }, 'gaji', 'rekening')
+  && cocokCariKelompok(barisBulk[0], 'honor', 'rekening'));
+ok('E9 beberapa kata: urutan bebas, semua kata wajib ada',
+  cocokCariKelompok(barisBulk[2], 'dinas perjalanan', 'rekening') && !cocokCariKelompok(barisBulk[2], 'dinas honor', 'rekening'));
+ok('E10 tanda baca & spasi diabaikan: "obat obatan" cocok "Obat-obatan"',
+  cocokCariKelompok({ uraian: 'Belanja Obat-obatan', uraian_ssk: '' }, 'obat obatan', 'rekening'));
+ok('E11 beberapa kata kunci dipisah koma: salah satu cocok sudah masuk',
+  JSON.stringify(indeksCocokKelompok(barisBulk, { cari: 'honor, dinas', mode: 'rekening', hanyaBelum: false })) === '[0,1,2]');
+ok('E12 kata kunci 1 huruf diabaikan supaya tidak salah cocok; kata kunci lain tetap jalan',
+  indeksCocokKelompok(barisBulk, { cari: 'a', mode: 'rekening', hanyaBelum: false }).length === 0
+  && JSON.stringify(indeksCocokKelompok(barisBulk, { cari: 'a, jasa', mode: 'uraian', hanyaBelum: false })) === '[0,1]');
+{
+  const kembar = [...barisBulk, { uraian_ssk: 'Belanja Modal', uraian: 'Perjalanan Dinas Dalam Daerah', kelompok_belanja_id: 1, pagu: 400 }];
+  const r1 = rinciKecocokanKelompok(kembar, { cari: 'perjalanan', mode: 'rekening', hanyaBelum: true });
+  ok('E13 "Hanya belum": baris kembar berkelompok lain dilaporkan tertinggal (bisa jadi Campur), yang belum tetap dipilih',
+    JSON.stringify(r1.dipilih) === '[2]' && r1.diganti.length === 0 && JSON.stringify(r1.tertinggal) === '[3]', JSON.stringify(r1));
+  const r2 = rinciKecocokanKelompok(kembar, { cari: 'perjalanan', mode: 'rekening', hanyaBelum: false });
+  ok('E14 tanpa "Hanya belum": baris yang sudah berkelompok lain dilaporkan akan diganti',
+    JSON.stringify(r2.dipilih) === '[1,2,3]' && JSON.stringify(r2.diganti) === '[1,3]' && r2.tertinggal.length === 0, JSON.stringify(r2));
+}
+ok('E15 id kelompok yang sudah tidak ada di master dianggap belum dikelompokkan',
+  JSON.stringify(indeksCocokKelompok([{ uraian: 'Gaji Honor', uraian_ssk: '', kelompok_belanja_id: 999 }],
+    { cari: 'gaji', mode: 'rekening', hanyaBelum: true, kelompok: master })) === '[0]'
+  && indeksCocokKelompok([{ uraian: 'Gaji Honor', uraian_ssk: '', kelompok_belanja_id: 999 }],
+    { cari: 'gaji', mode: 'rekening', hanyaBelum: true }).length === 0);
+{
+  const lebih: KelompokBelanjaRingkas[] = [
+    ...master,
+    { id: 5, jenis: 'BARANG_JASA', nama: 'Perjalanan Dinas', urut: 2 },
+    { id: 6, jenis: 'BARANG_JASA', nama: 'Obat-obatan', urut: 3 },
+  ];
+  ok('E16 saran sub-jenis dari kata kunci (hanya saran): "perjalanan" → Perjalanan Dinas, "obat obatan" → Obat-obatan',
+    saranSubJenisKelompok(lebih, 'perjalanan').map(k => k.nama).join() === 'Perjalanan Dinas'
+    && saranSubJenisKelompok(lebih, 'obat obatan').map(k => k.nama).join() === 'Obat-obatan'
+    && saranSubJenisKelompok(lebih, '').length === 0);
+}
 ok('E6 kalimat bentrok kelompok memakai nama sub-jenis',
   kalimatSelBentrokSsk({ kunci: 'c:1', label: 'Rek A', kolom: 'kelompok_belanja_id', milikSaya: 4, tersimpan: 3 },
     n => 'Rp ' + n, id => id === 4 ? 'Tanah' : 'Gaji')

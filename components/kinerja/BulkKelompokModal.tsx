@@ -7,7 +7,7 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { uiTheme } from '@/lib/theme';
 import {
   JENIS_KELOMPOK_BELANJA, LABEL_JENIS_KELOMPOK_BELANJA,
-  indeksCocokKelompok,
+  pecahKataKunci, rinciKecocokanKelompok, saranSubJenisKelompok,
   type JenisKelompokBelanja, type KelompokBelanjaRingkas, type ModeCocokKelompok,
 } from '@/lib/kinerja/kelompok-belanja';
 import type { SskRow } from '@/app/(dashboard)/kinerja/_types';
@@ -50,16 +50,25 @@ export default function BulkKelompokModal({ rows, kelompok, isLight = false, onT
   const [hanyaBelum, setHanyaBelum] = useState(true);
 
   const opsiSub = useMemo(() => kelompok.filter(k => k.jenis === jenis), [kelompok, jenis]);
-  const cocok = useMemo(
-    () => indeksCocokKelompok(rows, { cari, mode, hanyaBelum }),
-    [rows, cari, mode, hanyaBelum],
+  const rinci = useMemo(
+    () => rinciKecocokanKelompok(rows, { cari, mode, hanyaBelum, kelompok }),
+    [rows, cari, mode, hanyaBelum, kelompok],
   );
+  const cocok = rinci.dipilih;
   const paguCocok = useMemo(() => cocok.reduce((s, i) => s + (rows[i]?.pagu || 0), 0), [cocok, rows]);
   const contoh = cocok.slice(0, 5).map(i => rows[i]?.uraian || rows[i]?.uraian_ssk || '(tanpa nama)');
+  const kataAda = useMemo(() => pecahKataKunci(cari).length > 0, [cari]);
+  const saranSub = useMemo(() => saranSubJenisKelompok(kelompok, cari), [kelompok, cari]);
+  const target = opsiSub.find(k => k.id === Number(subId)) ?? null;
 
   function gantiJenis(j: JenisKelompokBelanja) {
     setJenis(j);
     setSubId(kelompok.find(k => k.jenis === j)?.id ?? '');
+  }
+
+  function pakaiSaran(k: KelompokBelanjaRingkas) {
+    setJenis(k.jenis);
+    setSubId(k.id);
   }
 
   function terapkan() {
@@ -118,10 +127,32 @@ export default function BulkKelompokModal({ rows, kelompok, isLight = false, onT
               <div>
                 <label style={lblStyle}>Kata Kunci</label>
                 <input value={cari} onChange={e => setCari(e.target.value)} autoFocus
-                  placeholder="mis. perjalanan dinas"
+                  placeholder="mis. perjalanan, honor"
                   style={selStyle} />
               </div>
             </div>
+
+            <div style={{ fontSize: '11px', color: cTextSub, lineHeight: 1.55, margin: '0 0 10px' }}>
+              Dicocokkan per kata di awal kata (urutan bebas). Beberapa kata kunci dipisah koma — salah satu cocok sudah masuk.
+            </div>
+
+            {cari.trim() !== '' && !kataAda && (
+              <div style={{ fontSize: '11px', color: '#BA7517', marginBottom: '10px', lineHeight: 1.55 }}>
+                Kata kunci minimal 2 huruf per kata — yang lebih pendek diabaikan supaya tidak salah cocok.
+              </div>
+            )}
+
+            {saranSub.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '10px', fontSize: '11px', color: cTextSub }}>
+                <span>Kata kunci mirip sub-jenis:</span>
+                {saranSub.map(k => (
+                  <button key={k.id} type="button" onClick={() => pakaiSaran(k)}
+                    style={{ padding: '3px 9px', borderRadius: '999px', border: `1px solid ${cBorder}`, background: 'transparent', color: cTextPrimary, fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}>
+                    {k.nama}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: cTextPrimary, marginBottom: '12px', cursor: 'pointer' }}>
               <input type="checkbox" checked={hanyaBelum} onChange={e => setHanyaBelum(e.target.checked)} />
@@ -132,6 +163,25 @@ export default function BulkKelompokModal({ rows, kelompok, isLight = false, onT
               <div style={{ fontSize: '13px', fontWeight: 700, color: cTextPrimary }}>
                 {cocok.length} baris cocok · pagu Rp {fmtNum(paguCocok)}
               </div>
+              {cocok.length > 0 && (
+                <div style={{ fontSize: '11px', color: cTextSub, lineHeight: 1.6, marginTop: '4px' }}>
+                  {cocok.length - rinci.diganti.length} belum dikelompokkan
+                  {rinci.diganti.length > 0 ? ` · ${rinci.diganti.length} sudah berkelompok lain` : ''}
+                  {target ? ` → akan dipasang ${target.nama}` : ''}
+                </div>
+              )}
+              {rinci.diganti.length > 0 && (
+                <div style={{ fontSize: '11px', color: '#BA7517', lineHeight: 1.55, marginTop: '5px' }}>
+                  {rinci.diganti.length} baris sudah punya kelompok lain dan akan diganti.
+                  {' '}Centang “Hanya baris yang belum dikelompokkan” untuk melewatinya.
+                </div>
+              )}
+              {rinci.tertinggal.length > 0 && (
+                <div style={{ fontSize: '11px', color: '#BA7517', lineHeight: 1.55, marginTop: '5px' }}>
+                  {rinci.tertinggal.length} baris lain dengan rekening yang sama sudah berkelompok lain dan tidak ikut —
+                  {' '}Rekening & LKJIP akan menandainya “Campur”. Matikan centang di atas untuk menyamakannya juga.
+                </div>
+              )}
               {contoh.length > 0 && (
                 <div style={{ fontSize: '11px', color: cTextSub, lineHeight: 1.6, marginTop: '5px' }}>
                   {contoh.map((n, i) => <div key={i}>• {n}</div>)}
@@ -146,7 +196,7 @@ export default function BulkKelompokModal({ rows, kelompok, isLight = false, onT
           <PrimaButton variant="ghost" onClick={onClose}>Batal</PrimaButton>
           {kelompok.length > 0 && (
             <PrimaButton variant="purple" onClick={terapkan} disabled={subId === '' || cocok.length === 0}>
-              Kelompokkan {cocok.length > 0 ? `${cocok.length} Baris` : ''}
+              Kelompokkan {cocok.length > 0 ? `${cocok.length} Baris` : ''}{rinci.diganti.length > 0 ? ' (Ganti)' : ''}
             </PrimaButton>
           )}
         </div>

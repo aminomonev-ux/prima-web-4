@@ -63,7 +63,17 @@ Migrasi skema hanya membuat tabel dan kolom; nama sub-jenis diisi berkas data
 `docs/migrations/data-kinerja-kelompok-belanja-20261218.sql`. Selama master kosong, semua baris
 SSK masih **Belum dikelompokkan** dan baris tersebut tetap tampil di tabel LKJIP.
 
-Pengelompokan massal di tab SSK memasang satu sub-jenis ke semua baris yang cocok dengan kata
+Pengelompokan massal di tab SSK (RKO) memasang satu sub-jenis ke semua baris yang cocok dengan kata
 kunci Rekening Belanja atau Uraian SSK; penanda baru tersimpan lewat tombol Simpan Semua.
+Pencocokannya (`cocokCariKelompok`, `pecahKataKunci`) per kata di **awal kata** — `honor` cocok
+`Honorarium`, tetapi `gaji` tidak menyasar `Penggajian`; urutan kata bebas (`dinas perjalanan`),
+tanda baca dan aksen diabaikan (`obat obatan` = `Obat-obatan`), beberapa kata kunci dipisah koma
+(salah satu cocok sudah masuk), dan kata di bawah 2 huruf dibuang. Id kelompok yang sudah tidak ada
+di master dihitung belum dikelompokkan. Sebelum menerapkan, `rinciKecocokanKelompok` memisahkan
+baris belum dikelompokkan, baris yang akan **diganti** (sudah berkelompok lain), dan baris kembar
+berekening sama yang **tertinggal** karena "Hanya belum" (bisa membuat Rekening/LKJIP menandai
+"Campur"); tombolnya berbunyi "Kelompokkan N Baris (Ganti)" bila ada yang ditimpa.
+`saranSubJenisKelompok` menampilkan usulan sub-jenis dari kata kunci (hanya tombol saran, pilihan
+tidak berubah otomatis).
 
 Regresi: `npx tsx scripts/test-kinerja-kelompok.mts`.

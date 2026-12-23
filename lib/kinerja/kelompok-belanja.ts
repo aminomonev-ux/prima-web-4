@@ -34,21 +34,49 @@ export const kunciKelompokRekening = (r: BarisKelompokRekening): string =>
 
 export type ModeCocokKelompok = 'rekening' | 'uraian' | 'keduanya';
 
+/** Huruf kecil, tanda baca jadi spasi, aksen dilipat — "Obat-obatan" dan "obat obatan" sama. */
+export const normalKataKelompok = (s: string | null | undefined): string =>
+  String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** Satu huruf terlalu mudah salah cocok ("a" cocok dengan hampir semua kata). */
+export const PANJANG_KATA_KUNCI_MIN = 2;
+
+/**
+ * Kata kunci dipecah per koma / titik koma / baris baru (boleh beberapa kata kunci sekaligus, salah satu
+ * cocok = masuk). Tiap kelompok kata: semua kata wajib ada, urutan bebas. Kata < 2 huruf dibuang.
+ */
+export function pecahKataKunci(cari: string): string[][] {
+  return String(cari).split(/[,;\n]+/)
+    .map(g => normalKataKelompok(g).split(' ').filter(w => w.length >= PANJANG_KATA_KUNCI_MIN))
+    .filter(g => g.length > 0);
+}
+
+/** Kata kunci cocok di AWAL salah satu kata ("honor" → "Honorarium", "gaji" bukan → "Penggajian"). */
+const adaKataMulai = (kataTeks: readonly string[], kata: string): boolean =>
+  kataTeks.some(w => w.startsWith(kata));
+
+const kataTeks = (s: string | null | undefined): string[] => normalKataKelompok(s).split(' ').filter(Boolean);
+
 export interface OpsiCocokKelompok {
   cari: string;
   mode: ModeCocokKelompok;
   hanyaBelum: boolean;
+  /** Master sub-jenis — id yang sudah tidak ada di master dianggap belum dikelompokkan. */
+  kelompok?: readonly KelompokBelanjaRingkas[];
 }
 
-/** Cocokkan kata kunci dengan uraian rekening dan/atau uraian SSK (huruf kecil, potongan teks). */
+export const sudahBerkelompok = (r: BarisKelompokSsk, kelompok?: readonly KelompokBelanjaRingkas[]): boolean =>
+  r.kelompok_belanja_id != null && (!kelompok || kelompok.some(k => k.id === r.kelompok_belanja_id));
+
+/** Cocokkan kata kunci dengan uraian rekening dan/atau uraian SSK — per kata, batas kata, urutan bebas. */
 export function cocokCariKelompok(r: BarisKelompokSsk, cari: string, mode: ModeCocokKelompok): boolean {
-  const q = cari.trim().toLowerCase();
-  if (!q) return false;
-  const rek = String(r.uraian ?? '').toLowerCase();
-  const uraianSsk = String(r.uraian_ssk ?? '').toLowerCase();
-  if (mode === 'rekening') return rek.includes(q);
-  if (mode === 'uraian') return uraianSsk.includes(q);
-  return rek.includes(q) || uraianSsk.includes(q);
+  const grup = pecahKataKunci(cari);
+  if (grup.length === 0) return false;
+  const rek = kataTeks(r.uraian);
+  const usk = kataTeks(r.uraian_ssk);
+  const teks = mode === 'rekening' ? rek : mode === 'uraian' ? usk : [...usk, ...rek];
+  return grup.some(g => g.every(k => adaKataMulai(teks, k)));
 }
 
 /** Indeks baris yang cocok untuk pengelompokan massal; kata kunci kosong = tidak ada yang cocok. */
@@ -56,13 +84,54 @@ export function indeksCocokKelompok(
   rows: readonly BarisKelompokSsk[],
   opsi: OpsiCocokKelompok,
 ): number[] {
-  if (!opsi.cari.trim()) return [];
+  if (pecahKataKunci(opsi.cari).length === 0) return [];
   const hasil: number[] = [];
   rows.forEach((r, i) => {
-    if (opsi.hanyaBelum && r.kelompok_belanja_id != null) return;
+    if (opsi.hanyaBelum && sudahBerkelompok(r, opsi.kelompok)) return;
     if (cocokCariKelompok(r, opsi.cari, opsi.mode)) hasil.push(i);
   });
   return hasil;
+}
+
+export interface RinciKelompok {
+  /** Baris yang akan dipasangi sub-jenis. */
+  dipilih: number[];
+  /** Bagian dari `dipilih` yang sudah berkelompok lain — penandanya akan DITIMPA. */
+  diganti: number[];
+  /**
+   * Baris lain dengan rekening yang sama (`uraian_ssk||uraian`) yang cocok tetapi dilewati "Hanya belum"
+   * karena sudah berkelompok lain. Membiarkannya berbeda membuat Rekening/LKJIP menandai "Campur".
+   */
+  tertinggal: number[];
+}
+
+/** Rincian kecocokan untuk ditampilkan sebelum diterapkan (supaya tidak ada kejutan). */
+export function rinciKecocokanKelompok(
+  rows: readonly BarisKelompokSsk[],
+  opsi: OpsiCocokKelompok,
+): RinciKelompok {
+  const dipilih = indeksCocokKelompok(rows, opsi);
+  const kunciDipilih = new Set(dipilih.map(i => kunciKelompokRekening(rows[i])));
+  const semua = indeksCocokKelompok(rows, { ...opsi, hanyaBelum: false });
+  const dipilihSet = new Set(dipilih);
+  return {
+    dipilih,
+    diganti: dipilih.filter(i => sudahBerkelompok(rows[i], opsi.kelompok)),
+    tertinggal: semua.filter(i => !dipilihSet.has(i) && kunciDipilih.has(kunciKelompokRekening(rows[i]))),
+  };
+}
+
+/** Sub-jenis yang namanya cocok dengan kata kunci — hanya saran, pilihan di layar tidak diubah otomatis. */
+export function saranSubJenisKelompok(
+  kelompok: readonly KelompokBelanjaRingkas[],
+  cari: string,
+): KelompokBelanjaRingkas[] {
+  const grup = pecahKataKunci(cari);
+  if (grup.length === 0) return [];
+  return kelompok.filter(k => {
+    const kata = kataTeks(k.nama);
+    return grup.some(g => g.every(t => adaKataMulai(kata, t)));
+  }).slice(0, 3);
 }
 
 export type StatusKelompok =
