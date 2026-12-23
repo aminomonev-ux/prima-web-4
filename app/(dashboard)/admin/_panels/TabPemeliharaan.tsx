@@ -40,6 +40,7 @@ export function TabPemeliharaan({ keSakelar, pesanAwal, alasanBekuAwal }: { keSa
   const [tahanPilih, setTahanPilih] = useState<string>(String(TAHAN_LOGIN_BAWAAN_JAM));
   const [tahanKetik, setTahanKetik] = useState('');
   const [sibuk,  setSibuk]  = useState(false);
+  const [galat,  setGalat]  = useState('');
 
   const terima = useCallback((jadwal: RingkasJadwal | null, sesiLain?: number, sekarang?: string, beku?: RingkasBeku | null) => {
     setK(lama => ({
@@ -52,7 +53,13 @@ export function TabPemeliharaan({ keSakelar, pesanAwal, alasanBekuAwal }: { keSa
 
   const muat = useCallback(async () => {
     const [r, s] = await Promise.all([fetchJson('/api/admin/pemeliharaan'), fetchJson('/api/admin/app-status')]);
-    if (r.ok) terima((r.jadwal as RingkasJadwal | null) ?? null, Number(r.sesi_lain_aktif ?? 0), String(r.sekarang ?? ''), (r.beku as RingkasBeku | null) ?? null);
+    if (r.ok) {
+      setGalat('');
+      terima((r.jadwal as RingkasJadwal | null) ?? null, Number(r.sesi_lain_aktif ?? 0), String(r.sekarang ?? ''), (r.beku as RingkasBeku | null) ?? null);
+    } else {
+      // Gangguan koneksi dulu diam: angka sesi lain "…" dan Kirim mati tanpa sebab.
+      setGalat(r.message || 'Keadaan pemeliharaan gagal dimuat.');
+    }
     if (s.ok) setSakelarGlobal(bacaKeadaan((s.data as Record<string, string> | undefined)?.[KUNCI_GLOBAL]));
   }, [terima]);
 
@@ -223,10 +230,16 @@ export function TabPemeliharaan({ keSakelar, pesanAwal, alasanBekuAwal }: { keSa
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
             <PrimaButton variant="danger" size="sm" iconLeft={<Wrench size={12} />} onClick={() => void kirim()}
               disabled={sibuk || !pesan.trim() || k === null || !tahanSah}
-              data-tooltip={tahanSah ? undefined : PESAN_TAHAN_TIDAK_SAH}>
+              data-tooltip={!tahanSah ? PESAN_TAHAN_TIDAK_SAH : k === null
+                ? `Data pemeliharaan belum termuat.${galat ? ` ${galat}` : ''}` : undefined}>
               Kirim
             </PrimaButton>
-            <span style={{ fontSize: 12, color: 'var(--ap-dim)' }}>Sesi lain yang aktif sekarang: {k?.sesi_lain_aktif ?? '…'}</span>
+            <span style={{ fontSize: 12, color: 'var(--ap-dim)' }}>
+              Sesi lain yang aktif sekarang: {k ? k.sesi_lain_aktif : galat ? 'belum termuat' : 'memuat…'}
+            </span>
+            {galat && (
+              <span style={{ fontSize: 12, color: 'var(--ap-bad-fg)' }}>Data pemeliharaan gagal dimuat: {galat}</span>
+            )}
           </div>
         </div>
       )}

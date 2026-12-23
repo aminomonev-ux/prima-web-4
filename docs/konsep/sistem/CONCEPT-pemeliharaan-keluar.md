@@ -34,6 +34,9 @@ Sebelum build di server kantor, orang yang masih bekerja harus dikeluarkan. Yang
    lalu "Login ditahan" + sisa waktu (`j:mm:ss` bila ≥ 1 jam) + Buka login sekarang.
    Jam login terbuka ditulis lewat SATU `kapanDari` di dialog, kartu panel, halaman login, dan audit:
    hari ini "pukul 10:30", hari lain "Kamis, 5 Nov pukul 10:30", tahun lain ikut tahunnya.
+   Kalau `GET /api/admin/pemeliharaan` gagal (mis. kabel LAN server lepas), baris sesi lain berbunyi
+   "belum termuat" + pesan galatnya, bukan "…" — dengan "…" tombol Kirim tampak mati tanpa sebab
+   (2026-12-23).
 2. Tiap tab PRIMA (`PenjagaPemeliharaan` di tata letak dashboard) bertanya `GET /api/auth/pemeliharaan`
    tiap 30 detik dan saat tab kembali terlihat. Ada jadwal → modal pesan + hitung mundur:
    - **Lanjut simpan dulu** → modal mengecil jadi spanduk merah (sisa waktu) supaya Simpan bisa ditekan;

@@ -187,6 +187,12 @@ ok('B31 panel MENAMPILKAN sakelar seluruh aplikasi (dibaca dari app-status), tid
   && TP.includes('LABEL_KEADAAN[sakelarGlobal]')
   && TP.includes('onClick={keSakelar}>Atur di Sakelar</PrimaButton>')
   && !/app-status['"][^)]*method/.test(TP) && (TP.match(/app-status/g) ?? []).length === 1)
+ok('B32 panel: GET gagal → pesan galat + "belum termuat", bukan "…", dan tombol Kirim menyebut sebabnya',
+  TP.includes("const [galat,  setGalat]  = useState('');")
+  && TP.includes("setGalat(r.message || 'Keadaan pemeliharaan gagal dimuat.');")
+  && TP.includes("k ? k.sesi_lain_aktif : galat ? 'belum termuat' : 'memuat…'")
+  && TP.includes('Data pemeliharaan gagal dimuat: {galat}')
+  && !TP.includes("?? '…'"))
 ok('B28 jenis audit baru digolongkan retensi PANJANG', tanpaKomentar(sumber('lib/security/retensi-audit.ts')).includes('PEMELIHARAAN_KELUAR: P'))
 
 // ─────────────────────────────────────────────────────────────────────────────
