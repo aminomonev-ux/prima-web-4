@@ -5,7 +5,7 @@
 
 import { readFileSync } from 'node:fs';
 import {
-  agregatRko, bandingPaguRenaksi, kalimatLebih, kunciSub, melampaui, versiTerbaruPerTab,
+  agregatRko, bandingPaguRenaksi, kalimatLebih, kalimatSumberBeda, kunciSub, melampaui, versiTerbaruPerTab,
   pelanggaranBaru, alasanPaguSah, ringkasPelanggaran, ALASAN_PAGU_MIN,
   versiMurniPerTab, tabBerversiPerubahan, bandingDua, seragam, pelanggaranSimpanan, catatanPelanggaran,
   labelPembanding, terpakaiRkoSub, gabungNama, kalimatBelumPerubahan,
@@ -69,6 +69,15 @@ console.log('A. Pembanding pagu Renaksi ↔ RKO');
   const h6 = bandingPaguRenaksi([sub([['APBD', 10]])], [{ tab: 'BLUD', program: 'PROG', kegiatan: 'KEG', subkegiatan: 'SUB', sumber: 'BLUD', pagu: 1 }]);
   ok('A12 sumber yang tidak direncanakan di Renaksi ikut lebih (pagu Renaksi sumber itu 0)',
     h6.sub[0].lebih.length === 1 && h6.sub[0].lebih[0].sumber === 'BLUD' && h6.sub[0].lebihTotal === 0);
+  ok('A12b sumber dana beda disebut terang-terangan: RKO BLUD, pagu Renaksi APBD (total bisa sama)',
+    kalimatSumberBeda(h6.sub[0]) === 'Sumber dana tidak sama: RKO memakai BLUD, sedangkan pagu Rencana Aksi bersumber APBD. Samakan sumber dananya dulu (di Rekening atau rincian pagu Rencana Aksi).',
+    String(kalimatSumberBeda(h6.sub[0])));
+  ok('A12c kelebihan di sumber yang sama tidak disebut beda sumber', kalimatSumberBeda(h.sub[0]) === null && kalimatSumberBeda(h3.sub[0]) === null);
+  const h6b = bandingPaguRenaksi([sub([['APBD', 10], ['BLUD', 5]])], [{ tab: 'BLUD', program: 'PROG', kegiatan: 'KEG', subkegiatan: 'SUB', sumber: 'DAK', pagu: 1 }]);
+  ok('A12d sumber tanpa pagu Renaksi disandingkan dengan semua sumber yang ada di Renaksi',
+    kalimatSumberBeda(h6b.sub[0])?.startsWith('Sumber dana tidak sama: RKO memakai DAK, sedangkan pagu Rencana Aksi bersumber APBD dan BLUD.'), String(kalimatSumberBeda(h6b.sub[0])));
+  ok('A12e ringkasan untuk dialog 409 ikut menyebut beda sumber, yang sumbernya sama tidak berubah',
+    ringkasPelanggaran([{ ...h6.sub[0], label: 'pagu Rencana Aksi' }])[0].kalimat.endsWith('Sumber dana tidak sama: RKO memakai BLUD, sedangkan pagu Rencana Aksi bersumber APBD. Samakan sumber dananya dulu (di Rekening atau rincian pagu Rencana Aksi).'));
   const h7 = bandingPaguRenaksi([sub([['APBD', 10]])], [{ tab: 'GAJI', program: 'PROG', kegiatan: 'KEG', subkegiatan: 'SUB', sumber: '', pagu: 12 }]);
   ok('A13 RKO dari rekening tanpa sumber dana hanya kena pembanding total', h7.sub[0].lebih.length === 0 && h7.sub[0].lebihTotal === 2);
 
@@ -254,6 +263,7 @@ console.log('D. Sambungan kode');
 {
   const kode = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
   const pita = kode('components/kinerja/PaguRenaksiPita.tsx');
+  ok('D1a pita RKO menulis sebab beda sumber dana di bawah baris merah', pita.includes('const beda = kalimatSumberBeda(b);') && pita.includes('{beda && ('));
   ok('D1 pita RKO: tab yang dibuka dari isi layar, tab lain dari server, lewat aturan yang sama (dua pembanding)',
     pita.includes("rkoMurni: layarTerbaru && versiTipe === 'MURNI' ? ganti(bahan.rkoMurni, tab, layar) : bahan.rkoMurni,")
     && pita.includes('rkoTerbaru: layarTerbaru ? ganti(bahan.rkoTerbaru, tab, layar) : bahan.rkoTerbaru,')

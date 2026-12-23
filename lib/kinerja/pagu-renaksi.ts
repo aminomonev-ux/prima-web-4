@@ -266,7 +266,9 @@ function lebihSatu(sub: SubNama, pagu: Pagu | null, rko: Pagu): string | null {
   const b = bandingPaguRenaksi([{ ...sub, pagu }], rko.perSumber.map(s => ({
     tab: '-', program: sub.program, kegiatan: sub.kegiatan, subkegiatan: sub.sub_kegiatan, sumber: s.sumber, pagu: s.nilai,
   }))).sub[0];
-  return b && melampaui(b) ? kalimatLebih(b) : null;
+  if (!b || !melampaui(b)) return null;
+  const beda = kalimatSumberBeda(b);
+  return beda ? `${kalimatLebih(b)}. ${beda}` : kalimatLebih(b);
 }
 
 const PAGU_NOL: Pagu = { total: 0, perSumber: [] };
@@ -336,8 +338,10 @@ export function pelanggaranBaru(sebelum: HasilBandingPagu, sesudah: HasilBanding
 export interface PelanggaranRingkas { program: string; kegiatan: string; sub_kegiatan: string; kalimat: string }
 
 /** "melebihi pagu murni Rencana Aksi: APBD lebih Rp 2.000.000" — label pembanding + kelebihannya. */
-export const kalimatPelanggaran = (b: BandingPaguSub & { label?: string }): string =>
-  `melebihi ${b.label ?? 'pagu Rencana Aksi'}: ${kalimatLebih(b)}`;
+export const kalimatPelanggaran = (b: BandingPaguSub & { label?: string }): string => {
+  const beda = kalimatSumberBeda(b);
+  return `melebihi ${b.label ?? 'pagu Rencana Aksi'}: ${kalimatLebih(b)}${beda ? ` — ${beda}` : ''}`;
+};
 
 /** Bentuk yang dikirim ke layar (tanpa rincian rekening). */
 export const ringkasPelanggaran = (p: readonly (BandingPaguSub & { label?: string })[]): PelanggaranRingkas[] =>
@@ -349,6 +353,30 @@ export function kalimatLebih(b: BandingPaguSub): string {
   const bagian = b.lebih.map(l => `${labelSumber(l.sumber)} lebih ${rp(l.nilai)}`);
   if (b.lebihTotal > 0) bagian.push(`total lebih ${rp(b.lebihTotal)}`);
   return bagian.join(' · ');
+}
+
+export interface SumberBedaPagu { dipakaiRko: string[]; punyaRenaksi: string[] }
+
+/**
+ * Sumber dana RKO yang kelebihan padahal sumber itu tidak punya pagu di Renaksi — pagu Renaksinya
+ * tercatat di sumber lain (mis. RKO DBHCHT, Renaksi APBD). Tanpa ini total bisa sama tetapi pesannya
+ * hanya "DBHCHT lebih Rp X" dan sebabnya tidak terbaca.
+ */
+export function sumberBedaPagu(b: BandingPaguSub): SumberBedaPagu | null {
+  if (!b.renaksi || b.lebih.length === 0) return null;
+  const dipakaiRko = b.lebih.map(l => l.sumber).filter(s => nilaiSumber(b.renaksi, s) === 0);
+  if (dipakaiRko.length === 0) return null;
+  const punyaRenaksi = b.renaksi.perSumber.filter(s => s.nilai > 0).map(s => labelSumber(s.sumber));
+  return { dipakaiRko: dipakaiRko.map(labelSumber), punyaRenaksi };
+}
+
+/** "Sumber dana tidak sama: RKO memakai DBHCHT, sedangkan pagu Rencana Aksi bersumber APBD. …" */
+export function kalimatSumberBeda(b: BandingPaguSub): string | null {
+  const s = sumberBedaPagu(b);
+  if (!s) return null;
+  const renaksi = s.punyaRenaksi.length ? gabungNama(s.punyaRenaksi) : 'sumber lain';
+  return `Sumber dana tidak sama: RKO memakai ${gabungNama(s.dipakaiRko)}, sedangkan pagu Rencana Aksi `
+    + `bersumber ${renaksi}. Samakan sumber dananya dulu (di Rekening atau rincian pagu Rencana Aksi).`;
 }
 
 /** "RAB: 2 dokumen (1 final), Rp 190.000.000" per sub kegiatan — Murni dan Perubahan disebut terpisah. Baca saja. */

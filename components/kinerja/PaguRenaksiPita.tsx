@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fetchJson } from '@/lib/shared/api';
 import { uiTheme } from '@/lib/theme';
 import {
-  agregatRko, bandingDua, kalimatBelumPerubahan, kalimatLebih, kalimatRabSub, kunciSub, melampaui, seragam,
+  agregatRko, bandingDua, kalimatBelumPerubahan, kalimatLebih, kalimatRabSub, kalimatSumberBeda, kunciSub, melampaui, seragam,
   type AgregatRko, type BahanBandingPagu, type RekeningSumberDana,
 } from '@/lib/kinerja/pagu-renaksi';
 import { tulisPerSumber } from '@/lib/renaksi/pagu';
@@ -97,6 +97,7 @@ export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, la
       <div style={{ display: 'grid', gap: 10 }}>
         {hasil.sub.map(b => {
           const lebih = melampaui(b);
+          const beda = kalimatSumberBeda(b);
           const rkoTanpaSumber = b.rko.perSumber.find(s => s.sumber === '')?.nilai ?? 0;
           const info = hasil.infoPerubahan.get(b.kunci);
           // Spasi tak-putus: di layar sempit "Rp" tertinggal di ujung baris, angkanya turun sendiri.
@@ -143,6 +144,9 @@ export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, la
                 <div style={{ color: '#E24B4A', fontWeight: 700, marginTop: 2 }}>
                   RKO melebihi {jenisPagu} Rencana Aksi ({kalimatLebih(b)}).
                 </div>
+              )}
+              {beda && (
+                <div style={{ color: '#BA7517', marginTop: 2 }}>{beda}</div>
               )}
               {info && (
                 <div style={{ color: '#BA7517', marginTop: 2 }}>

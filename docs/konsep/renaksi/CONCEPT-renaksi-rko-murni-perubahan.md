@@ -171,7 +171,7 @@ yang tampil ke pengguna (editor pagu, toast, `PESAN_MURNI_BEKU`, galat batal, au
 Ikut dibereskan: peringatan React "Updating borderTop borderColor" di kepala bulan tabel RKO
 (`SskTab.tsx`, shorthand + `borderColor`) setiap tema berganti.
 
-Regresi: `npx tsx --env-file=.env.local scripts/test-renaksi-pagu-rko.mts` (95; bagian G aturan, bagian H
+Regresi: `npx tsx --env-file=.env.local scripts/test-renaksi-pagu-rko.mts` (100; bagian G aturan, bagian H
 MySQL kotak pasir 2075), 14 uji mutasi tertangkap. Diperiksa di peramban pada 2045 (dibersihkan): pita GAJI
 perubahan & BLUD murni, penjelasan "belum memasuki anggaran perubahan" di pita & dialog alasan, dialog Buat
 Perubahan, editor pagu (pemberitahuan kuning → merah saat di bawah RKO yang sudah perubahan), simpan 19 jt

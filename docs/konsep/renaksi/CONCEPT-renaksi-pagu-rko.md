@@ -179,6 +179,11 @@ Sub kegiatan A di Renaksi: APBD Rp 10 jt + BLUD Rp 5 jt = Rp 15 jt. RKO A: reken
 rekening BLUD Rp 2 jt = Rp 14 jt.
 - **Total saja:** Rp 14 jt ≤ Rp 15 jt → lolos. APBD yang kelebihan Rp 2 jt tidak ketahuan.
 - **Per sumber + total:** APBD Rp 12 jt > Rp 10 jt → ditahan, "APBD lebih Rp 2 jt"; BLUD lolos.
+- **Sumber beda (total bisa sama):** RKO DBHCHT Rp 3 M, pagu Renaksi APBD Rp 3 M → total lolos
+  (sisa Rp 0) tetapi per sumber DBHCHT lebih Rp 3 M. `kalimatSumberBeda` (`lib/kinerja/pagu-renaksi.ts`)
+  menyebut sebabnya terang-terangan — "Sumber dana tidak sama: RKO memakai DBHCHT, sedangkan pagu
+  Rencana Aksi bersumber APBD" — di pita RKO, "Terpakai di RKO", dan dialog 409; sebelumnya pesannya
+  hanya "DBHCHT lebih Rp 3.000.000.000" sehingga tampak salah hitung.
 
 ## 7. Yang sengaja tidak
 
