@@ -6,6 +6,7 @@
 import { sql } from '@/lib/data/db';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
 import { getRealisasiRows, getRealisasiHydrated, getKinerjaVersion } from '@/lib/data/kinerja';
+import { getKelompokRekeningRows } from '@/lib/data/kinerja-kelompok-rekening';
 import { KinerjaQuerySchema } from '@/lib/data/kinerja-schemas';
 import { daftarBulanTertutup } from '@/lib/kinerja/tutup-bulan-data';
 import { versiFinal } from '@/lib/kinerja/foto-realisasi-data';
@@ -93,6 +94,10 @@ export const ambilKinerjaServer: AmbilJson = async (url) => {
   }
   if (u.pathname === '/api/kinerja/ssk/versi-list') {
     return { ok: true, items: await bacaVersiListSsk(tahun, sumber) };
+  }
+  // Nama Kelompok Rekening untuk judul & total kelompok di Rekap (Drive, LKJIP, layar).
+  if (u.pathname === '/api/kinerja/kelompok-rekening') {
+    return { ok: true, rows: await getKelompokRekeningRows(tahun, sumber) };
   }
   return { ok: false, status: 404, message: `Alamat E-Anggaran tidak dikenal pembaca server: ${u.pathname}` };
 };

@@ -1125,7 +1125,7 @@ export default function TabelEditor({
       const sekarang = timpaanBaru
         ? { ...sekarangMentah, tautan: ambilIsianTangan(tAktif, sekarangMentah.rows.slice(jumlahBarisKepala(sekarangMentah))) }
         : sekarangMentah;
-      const nilai = nilaiPerbarui(sekarang, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null);
+      const nilai = nilaiPerbarui(sekarang, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null, sumber.judulOtomatis?.(tAktif.setelan, lkjip.tahunDokumen));
       const hr = jumlahBarisKepala({ headerRows, rows });
       if (nilai.sama && !timpaanBaru) {
         toast.success(`Sudah sama dengan ${sumber.modul} saat ini — tidak ada yang perlu diperbarui.`);
@@ -1148,7 +1148,7 @@ export default function TabelEditor({
         variant: 'warning',
       });
       if (!ok) return;
-      pasangDanSimpan({ ...sekarang, rows: rowsBaru, tautan: { ...nilai.tautanBaru, ditarikPada: waktuSekarangWIB().slice(0, 16) } });
+      pasangDanSimpan({ ...sekarang, judul: nilai.judulBaru, rows: rowsBaru, tautan: { ...nilai.tautanBaru, ditarikPada: waktuSekarangWIB().slice(0, 16) } });
       if (timpaanBaru) toast.success('Sel dikembalikan ke angka sumber.');
     } catch (e) {
       toast.error(e instanceof Error && e.name === 'GagalTarik' ? e.message : 'Gagal menarik data. Coba lagi.');

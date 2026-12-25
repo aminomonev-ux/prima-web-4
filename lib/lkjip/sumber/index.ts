@@ -3,7 +3,7 @@
 
 import type { HasilTarik, Tautan } from '../tautan';
 import type { AmbilJson } from './umum';
-import { setelanKinerjaRekap, tarikKinerjaRekap, KOLOM_BAWAAN_KINERJA, kolomKinerjaRekap } from './kinerja-rekap';
+import { setelanKinerjaRekap, tarikKinerjaRekap, judulKinerjaRekap, KOLOM_BAWAAN_KINERJA, kolomKinerjaRekap } from './kinerja-rekap';
 import { setelanKinerjaLaporan, tarikKinerjaLaporan, kolomBawaanLaporan, kolomLaporan } from './kinerja-laporan';
 import { setelanKinerjaDetail, tarikKinerjaDetail, KOLOM_KINERJA_DETAIL, KOLOM_BAWAAN_DETAIL } from './kinerja-detail';
 import { setelanRenaksiCetak, tarikRenaksiCetak, KOLOM_BAWAAN_RENAKSI, kolomRenaksi } from './renaksi-cetak';
@@ -28,6 +28,8 @@ export interface SumberTabel {
   kolom:       (setelan?: Record<string, unknown>) => KolomSumber[];
   /** Pemetaan bawaan tabel baru (kunci kolom sumber). */
   kolomBawaan: (setelan?: Record<string, unknown>) => string[];
+  /** Judul tabel otomatis dari setelan tersimpan — pembanding judul yang belum disunting manual saat Perbarui. */
+  judulOtomatis?: (setelan: Record<string, unknown>, tahunDokumen: number) => string;
 }
 
 export const DAFTAR_SUMBER: Record<IdSumber, SumberTabel> = {
@@ -48,6 +50,10 @@ export const DAFTAR_SUMBER: Record<IdSumber, SumberTabel> = {
     tarik: (s, ambil, tahun) => tarikKinerjaRekap(setelanKinerjaRekap(s, tahun), ambil),
     kolom: s => kolomKinerjaRekap(setelanKinerjaRekap(s, 0)),
     kolomBawaan: () => KOLOM_BAWAAN_KINERJA,
+    judulOtomatis: (raw, tahun) => {
+      const s = setelanKinerjaRekap(raw, tahun);
+      return judulKinerjaRekap(s, s.kelompokRekening ?? null);
+    },
   },
   'kinerja-laporan': {
     id: 'kinerja-laporan',

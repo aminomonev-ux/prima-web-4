@@ -31,6 +31,7 @@ import SalinKeLkjip from '@/components/lkjip/SalinKeLkjip';
 import { salinanKinerjaRekap, TINGKAT_INDIKATOR, LABEL_TINGKAT_INDIKATOR, type TingkatIndikator } from '@/lib/lkjip/sumber/kinerja-rekap';
 import { salinanKinerjaDetail } from '@/lib/lkjip/sumber/kinerja-detail';
 import { opsiKelompokBelanja, saringItemKelompok, namaKelompokPilih } from '@/lib/kinerja/kelompok-belanja';
+import { opsiKelompokRekening, saringItemKelompokRekening } from '@/lib/kinerja/angka-rekening';
 
 interface Props {
   realisasiRows: RealRow[];
@@ -106,6 +107,8 @@ export default function CetakTab({
   const [rekapBulan, setRekapBulan] = useState<number>(0);
   const [rekapDepth, setRekapDepth] = useState<'program'|'kegiatan'|'subkegiatan'|'ssk'|'full'>('ssk');
   const [kelompokPilih, setKelompokPilih] = useState<number>(0);
+  // Filter Kelompok Rekening Rekap (gabungan semua sumber, berdampingan dengan Kelompok Belanja).
+  const [kelRekPilih, setKelRekPilih] = useState<string>('');
   const [indikatorTingkat, setIndikatorTingkat] = useState<TingkatIndikator[]>([]);
   // Kolom tanda tangan ikut atau tidak — satu centang untuk Rekap & Detail, layar & berkas (keputusan pemilik 2026-12-02).
   const [pakaiTtd, setPakaiTtd] = useState(true);
@@ -116,6 +119,8 @@ export default function CetakTab({
   const pilihanRef = useRef<HTMLDivElement>(null);
   const [kelompokRekMap, setKelompokRekMap] = useState<Partial<Record<SumberSSK, KelompokRekeningRow[]>>>({});
   const muatKelompokRek = useCallback(async () => {
+    // Kosongkan dulu: selama daftar tahun ini belum termuat, filter kelompok rekening tidak boleh memakai nama tahun lalu.
+    setKelompokRekMap({});
     // Nama kelompok per sumber dibaca untuk Detail aktif DAN Detail bundel (sumber lain).
     const hasil = await Promise.all(SUMBER_LIST.map(async sm => {
       try {
@@ -170,11 +175,32 @@ export default function CetakTab({
   const masterKelompok = useMemo(() => masterOpts.kelompokBelanja ?? [], [masterOpts.kelompokBelanja]);
   const opsiKelompok = useMemo(() => opsiKelompokBelanja(masterKelompok), [masterKelompok]);
   const labelKelompok = namaKelompokPilih(kelompokPilih, masterKelompok);
-  const itemsKelompok = useMemo(() => saringItemKelompok(realisasiAllItems, kelompokPilih), [realisasiAllItems, kelompokPilih]);
+  // Pilihan Kelompok Rekening Rekap = gabungan master semua sumber.
+  const semuaKelompokRek = useMemo(
+    () => SUMBER_LIST.flatMap(sm => kelompokRekMap[sm] ?? []),
+    [kelompokRekMap],
+  );
+  const opsiKelRek = useMemo(() => opsiKelompokRekening(semuaKelompokRek), [semuaKelompokRek]);
+  // Pilihan yang tidak ada di daftar (mis. daftar kelompok belum termuat/gagal) = tanpa filter.
+  const kelRekEfektif = useMemo(
+    () => (opsiKelRek.some(o => o.value === kelRekPilih) ? kelRekPilih : ''),
+    [opsiKelRek, kelRekPilih],
+  );
+  const labelKelRek = kelRekEfektif || null;
+  const itemsKelompokBelanja = useMemo(
+    () => saringItemKelompok(realisasiAllItems, kelompokPilih),
+    [realisasiAllItems, kelompokPilih],
+  );
+  // `realisasiAllItems` sudah membawa nama & urutan Kelompok Rekening dari muatBahanRekap.
+  const itemsKelompok = useMemo(
+    () => saringItemKelompokRekening(itemsKelompokBelanja, kelRekEfektif),
+    [itemsKelompokBelanja, kelRekEfektif],
+  );
   const cidKelompok = useMemo(() => new Set(itemsKelompok.map(it => it.canonical_id)), [itemsKelompok]);
+  const adaFilterKelompok = kelompokPilih !== 0 || kelRekEfektif !== '';
   const rowsKelompok = useMemo(
-    () => kelompokPilih === 0 ? realisasiAllRows : realisasiAllRows.filter(r => cidKelompok.has(r.ssk_canonical_id || '')),
-    [realisasiAllRows, kelompokPilih, cidKelompok],
+    () => adaFilterKelompok ? realisasiAllRows.filter(r => cidKelompok.has(r.ssk_canonical_id || '')) : realisasiAllRows,
+    [realisasiAllRows, adaFilterKelompok, cidKelompok],
   );
   const cidKelompokDetail = useMemo(
     () => new Set(saringItemKelompok(realisasiSumberItems, kelompokPilih).map(it => it.canonical_id)),
@@ -246,6 +272,7 @@ export default function CetakTab({
     sumberDinolkan, versiRekap, pilihanVersi, tahun, ttd: pakaiTtd,
     namaBulan: CRR_BULAN_LABELS[bulanRekapPilih-1],
     kelompok: labelKelompok,
+    kelompokRekening: labelKelRek,
   });
   // Dropdown MENGUBAH hasil dua tombol yang sudah ada — tidak menambah tombol.
   // Tanpa sumber dicentang, hasilnya persis seperti sebelumnya: rekap saja.
@@ -346,7 +373,8 @@ export default function CetakTab({
                 </div>
                 <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>
                   S/D Bulan {selectedBulan > 0 ? CRR_BULAN_LABELS[selectedBulan-1] : '—'}
-                  {labelKelompok ? ` · Kelompok: ${labelKelompok}` : ''}
+                  {labelKelompok ? ` · Kelompok Belanja: ${labelKelompok}` : ''}
+                  {labelKelRek ? ` · Kelompok Rekening: ${labelKelRek}` : ''}
                 </div>
                 {/* Versinya disebut di bilah alat JUGA, bukan cuma di kop yang
                     tercetak: yang memilih perlu melihat akibat pilihannya
@@ -397,12 +425,26 @@ export default function CetakTab({
                     { value: 'full',        label: 'Termasuk Rekening Belanja' },
                   ]}
                 />
-                <SoftSelect
-                  value={kelompokPilih}
-                  onChange={(v) => setKelompokPilih(Number(v))}
-                  minWidth={230}
-                  options={opsiKelompok}
-                />
+                <span style={{ display:'inline-flex', alignItems:'center', gap:'6px' }}>
+                  <span style={{ fontSize:'10px', fontWeight:700, color:cTextSubAlt, textTransform:'uppercase' }}>Kelompok Belanja</span>
+                  <SoftSelect
+                    value={kelompokPilih}
+                    onChange={(v) => setKelompokPilih(Number(v))}
+                    minWidth={200}
+                    options={opsiKelompok}
+                  />
+                </span>
+                {opsiKelRek.length > 1 && (
+                  <span style={{ display:'inline-flex', alignItems:'center', gap:'6px' }}>
+                    <span style={{ fontSize:'10px', fontWeight:700, color:cTextSubAlt, textTransform:'uppercase' }}>Kelompok Rekening</span>
+                    <SoftSelect
+                      value={kelRekEfektif}
+                      onChange={(v) => setKelRekPilih(String(v))}
+                      minWidth={200}
+                      options={opsiKelRek}
+                    />
+                  </span>
+                )}
                 <div ref={pilihanRef} style={{ position:'relative' }}>
                   <button type="button" onClick={() => setBukaPilihan(v => !v)}
                     aria-haspopup="true" aria-expanded={bukaPilihan}
@@ -466,10 +508,11 @@ export default function CetakTab({
                 <DownloadButton variant="excel" label="Excel" onClick={doExportRekapExcel} disabled={!rekap} />
                 <DownloadButton variant="pdf"   label="PDF"   onClick={doExportRekapPdf}   disabled={!rekap} />
                 {/* Salinan Drive = s.d. bulan berjalan, kedalaman S/D Uraian SSK (konsep §14) — versinya ikut pilihan layar. */}
-                <BukaDiDrive kunci={kelompokPilih !== 0 ? null : `kinerja:${tahun}:${pilihanVersi === 'murni' ? 'rekap-murni' : 'rekap'}`} />
+                <BukaDiDrive kunci={adaFilterKelompok ? null : `kinerja:${tahun}:${pilihanVersi === 'murni' ? 'rekap-murni' : 'rekap'}`} />
                 <SalinKeLkjip
                   salinan={rekap ? salinanKinerjaRekap({ tahun: Number(tahun), sdBulan: bulanRekapPilih, versi: pilihanVersi, kedalaman: rekapDepth,
-                    ...(kelompokPilih !== 0 ? { kelompokBelanja: kelompokPilih, kelompokNama: labelKelompok ?? undefined } : {}) }) : null}
+                    ...(kelompokPilih !== 0 ? { kelompokBelanja: kelompokPilih, kelompokNama: labelKelompok ?? undefined } : {}),
+                    ...(kelRekEfektif ? { kelompokRekening: kelRekEfektif } : {}) }) : null}
                   tabel={() => document.querySelector<HTMLTableElement>('table[data-salin-lkjip="kinerja-rekap"]')}
                   alasanMati="Muat rekapnya dulu." />
               </div>
@@ -680,8 +723,10 @@ export default function CetakTab({
         // orang mencari masalah di tempat yang salah.
         if (hasil.baris.length === 0) return (
           <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>
-            {loadingData ? 'Memuat data rekap...' : labelKelompok && itemsKelompok.length === 0
+            {loadingData ? 'Memuat data rekap...' : labelKelompok && itemsKelompokBelanja.length === 0
               ? <>Tidak ada item SSK untuk kelompok belanja <strong>{labelKelompok}</strong> di tahun {tahun}.</>
+              : labelKelRek && itemsKelompok.length === 0
+                ? <>Tidak ada item SSK untuk kelompok rekening <strong>{labelKelRek}</strong> di tahun {tahun}.</>
               : sumberDinolkan.length > 0
               ? <>Seluruh baris SSK {sumberDinolkan.join(', ')} sudah dinol-kan, jadi tidak ada pagu &amp; target untuk direkap.
                   Kalau maksudnya membatalkan Perubahannya, hapus versinya di <strong>Pengaturan → Reset</strong>.</>
@@ -703,6 +748,7 @@ export default function CetakTab({
           : indent === 2 ? (isLight?'rgba(139,92,246,.10)':'rgba(4,44,83,.7)')
           : indent === 3 ? (isLight?'rgba(139,92,246,.06)':'rgba(4,44,83,.4)')
           : indent === 4 ? (isLight?'rgba(139,92,246,.03)':'rgba(4,44,83,.2)')
+          : indent === 5 ? (isLight?'rgba(139,92,246,.02)':'rgba(4,44,83,.12)')
           : cSurface;
 
         return (
@@ -721,6 +767,11 @@ export default function CetakTab({
               {labelKelompok && (
                 <div style={{ fontSize:'11px', fontWeight:600, color:cTextSub, marginTop:'2px' }}>
                   Kelompok Belanja: {labelKelompok}
+                </div>
+              )}
+              {labelKelRek && (
+                <div style={{ fontSize:'11px', fontWeight:600, color:cTextSub, marginTop:'2px' }}>
+                  Kelompok Rekening: {labelKelRek}
                 </div>
               )}
             </div>

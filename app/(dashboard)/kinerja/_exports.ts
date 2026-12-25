@@ -264,6 +264,8 @@ export interface RekapExportParams {
   ttd?: boolean;
   /** Nama kelompok belanja yang disaring (penanda di kop; null/kosong = semua). */
   kelompok?: string | null;
+  /** Nama Kelompok Rekening yang disaring di Rekap (penanda di kop). */
+  kelompokRekening?: string | null;
 }
 
 /** Catatan yatim ikut dibawa: tanpa ini, dokumen yang dibaca di luar aplikasi
@@ -305,8 +307,8 @@ export function catatanDinolkan(sumberDinolkan: string[]): string | null {
 
 /** Dokumen Rekap — SATU susunan untuk Excel DAN PDF (dipisah supaya bisa diuji tanpa DOM). */
 export function dokRekap({ baris, yatim, tahun, namaBulan, tanpaRealisasi, sumberDinolkan,
-  versiRekap, pilihanVersi, ttd = true, kelompok }: RekapExportParams): DokTabel {
-  return {
+  versiRekap, pilihanVersi, ttd = true, kelompok, kelompokRekening }: RekapExportParams): DokTabel {
+  const dok: DokTabel = {
     kop: kopRekap(namaBulan, tahun, pilihanVersi, kelompok),
     kolom: REKAP_HEADER.map((j, i) => kolom(j, REKAP_JENIS[i], REKAP_LEBAR[i])),
     baris: baris.map(b => ({
@@ -326,6 +328,11 @@ export function dokRekap({ baris, yatim, tahun, namaBulan, tanpaRealisasi, sumbe
     ...(ttd ? { ttd: ttdKinerja(namaBulan, tahun) } : {}),
     mendatar: true,
   };
+  if (kelompokRekening) {
+    const ket = dok.kop.keterangan;
+    dok.kop = { ...dok.kop, keterangan: `${ket ? `${ket} · ` : ''}Kelompok Rekening: ${kelompokRekening}` };
+  }
+  return dok;
 }
 
 /** Workbook Rekap — tombol Unduh Rekap DAN salinan Drive. */

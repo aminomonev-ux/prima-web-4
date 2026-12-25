@@ -7,6 +7,7 @@
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import { hitungRekap, saringItemRekap, type KedalamanRekap, type BarisRekap } from '@/lib/kinerja/rekap';
 import { saringItemKelompok } from '@/lib/kinerja/kelompok-belanja';
+import { saringItemKelompokRekening } from '@/lib/kinerja/angka-rekening';
 import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { ringkasVersiRekap, kalimatVersiLebihBaru, type PilihanVersiRekap } from '@/lib/kinerja/versi';
 import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
@@ -39,6 +40,8 @@ export interface SetelanKinerjaRekap {
   kelompokBelanja?: number;
   /** Nama kelompok terpilih untuk ringkas/judul (bukan kunci filter). */
   kelompokNama?: string;
+  /** Filter Kelompok Rekening Rekap: nama kelompok; kosong = semua. */
+  kelompokRekening?: string;
 }
 
 export const TINGKAT_INDIKATOR = ['tujuan', 'sasaran', 'program', 'kegiatan', 'sub-kegiatan'] as const;
@@ -104,6 +107,7 @@ export function setelanKinerjaRekap(raw: unknown, tahunDokumen: number): Setelan
     kelompokBelanja: typeof o.kelompokBelanja === 'number' && Number.isInteger(o.kelompokBelanja)
       && (o.kelompokBelanja === -1 || o.kelompokBelanja > 0) ? o.kelompokBelanja : undefined,
     kelompokNama: typeof o.kelompokNama === 'string' && o.kelompokNama.trim() ? o.kelompokNama.trim().slice(0, 255) : undefined,
+    kelompokRekening: typeof o.kelompokRekening === 'string' && o.kelompokRekening.trim() ? o.kelompokRekening.trim().slice(0, 255) : undefined,
   };
 }
 
@@ -121,11 +125,23 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
   const pilihKelompok = s.kelompokBelanja ?? 0;
   const namaKelompok = pilihKelompok === 0 ? null
     : s.kelompokNama ?? (pilihKelompok === -1 ? 'Belum dikelompokkan' : `Kelompok #${pilihKelompok}`);
-  const adaSaring = pilihKelompok !== 0 || [s.fProgram, s.fKegiatan, s.fSubKegiatan].some(v => (v ?? []).some(Boolean));
-  const items = saringItemKelompok(
+  const dimintaKelRek = s.kelompokRekening ?? '';
+  // Sejajar layar Cetak: nama kelompok baru sah jadi filter bila ada di daftar master tahun ini,
+  // walau belum ada item SSK yang masuk kelompok (hasilnya kosong, bukan tanpa filter).
+  const pilihKelRek = bahan.kelompokRekeningNama.includes(dimintaKelRek) ? dimintaKelRek : '';
+  const namaKelRek = pilihKelRek || null;
+  const ringkasKelompok = namaKelompok ? ` · kelompok belanja ${namaKelompok}` : '';
+  const ringkasKelRek = namaKelRek ? ` · kelompok rekening ${namaKelRek}` : '';
+  const catatanFilterKelompok = [
+    namaKelompok ? `Filter kelompok belanja: ${namaKelompok} — hanya item SSK kelompok itu yang dihitung.` : null,
+    namaKelRek ? `Filter kelompok rekening: ${namaKelRek} — hanya item SSK kelompok itu yang dihitung.` : null,
+    dimintaKelRek && !pilihKelRek ? 'Filter kelompok rekening tidak diterapkan: daftar kelompok rekening belum ada atau belum termuat.' : null,
+  ].filter((c): c is string => c !== null);
+  const adaSaring = pilihKelompok !== 0 || pilihKelRek !== '' || [s.fProgram, s.fKegiatan, s.fSubKegiatan].some(v => (v ?? []).some(Boolean));
+  const items = saringItemKelompokRekening(saringItemKelompok(
     saringItemRekap(bahan.items, { program: s.fProgram, kegiatan: s.fKegiatan, subkegiatan: s.fSubKegiatan }),
     pilihKelompok,
-  );
+  ), pilihKelRek);
   const cidPilih = new Set(items.map(i => i.canonical_id));
   const rowsSaring = adaSaring ? bahan.rows.filter(r => cidPilih.has(r.ssk_canonical_id || '')) : bahan.rows;
   const rows = s.fSumber?.length
@@ -159,7 +175,7 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
       catatanDinolkan(bahan.dinolkan),
       catatanTanpaRealisasi(hasil.tanpaRealisasi, namaBulan, tahun),
       catatanYatim(hasil.yatim),
-      namaKelompok ? `Filter kelompok belanja: ${namaKelompok} — hanya item SSK kelompok itu yang dihitung.` : null,
+      ...catatanFilterKelompok,
       pilihTingkat.length ? `Filter tingkat: hanya ${pilihTingkat.map(t => LABEL_TINGKAT_INDIKATOR[t]).join(', ')} yang tampil; angka induk dan total tetap dari seluruh tingkat.` : null,
       gagalSumber.size > 0 ? `Sumber ${[...gagalSumber].join(', ')} gagal dimuat, jadi tidak ikut dihitung.` : null,
       hasil.tanpaPenanda.jumlahItem > 0
@@ -179,7 +195,8 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
       kolom: KOLOM_KINERJA_INDIKATOR,
       baris: barisIndikator,
       catatan: catatanInd,
-      ringkas: `E-Anggaran · Rekap s/d ${namaBulan} ${tahun} · per Indikator Renaksi${s.gulung === true ? ' (gulung ke induk)' : ''}${pilihTingkat.length ? ` · tingkat ${pilihTingkat.map(t => LABEL_TINGKAT_INDIKATOR[t]).join(', ')}` : ''} · ${ringkasVersiRekap(bahan.versiRekap, s.versi)}${namaKelompok ? ` · kelompok ${namaKelompok}` : ''}${fokusInd ? ` · fokus \"${fokusInd}\"` : ''}`,
+      judul: judulKinerjaRekap(s, namaKelRek),
+      ringkas: `E-Anggaran · Rekap s/d ${namaBulan} ${tahun} · per Indikator Renaksi${s.gulung === true ? ' (gulung ke induk)' : ''}${pilihTingkat.length ? ` · tingkat ${pilihTingkat.map(t => LABEL_TINGKAT_INDIKATOR[t]).join(', ')}` : ''} · ${ringkasVersiRekap(bahan.versiRekap, s.versi)}${ringkasKelompok}${ringkasKelRek}${fokusInd ? ` · fokus \"${fokusInd}\"` : ''}`,
       info: [kalimatVersiLebihBaru(bahan.versiLebihBaru, 'versi Murni')].filter((c): c is string => c !== null),
       pilihan: {
         program: namaUnik(i => i.program), kegiatan: namaUnik(i => i.kegiatan), subKegiatan: namaUnik(i => i.subkegiatan),
@@ -205,7 +222,7 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
     catatanDinolkan(bahan.dinolkan),
     catatanTanpaRealisasi(rekap.tanpaRealisasi, namaBulan, tahun),
     catatanYatim(rekap.yatim),
-    namaKelompok ? `Filter kelompok belanja: ${namaKelompok} — hanya item SSK kelompok itu yang dihitung.` : null,
+    ...catatanFilterKelompok,
     catatanSumber,
     catatanStatus,
     rekap.dobel.jumlahItem > 0
@@ -217,12 +234,23 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
     kolom: KOLOM_KINERJA_REKAP,
     baris: barisTampil.map(keBaris),
     catatan,
-    ringkas: `E-Anggaran · Rekap s/d ${namaBulan} ${tahun} · ${LABEL_KEDALAMAN[s.kedalaman]} · ${ringkasVersiRekap(bahan.versiRekap, s.versi)}${namaKelompok ? ` · kelompok ${namaKelompok}` : ''}${fokus ? ` · fokus "${fokus}"` : ''}${s.fSumber?.length ? ` · sumber ${s.fSumber.join(', ')}` : ''}${s.statusCapaian ? ` · ${s.statusCapaian === 'bawah-target' ? 'capaian di bawah target' : 'target kosong'}` : ''}`,
+    judul: judulKinerjaRekap(s, namaKelRek),
+    ringkas: `E-Anggaran · Rekap s/d ${namaBulan} ${tahun} · ${LABEL_KEDALAMAN[s.kedalaman]} · ${ringkasVersiRekap(bahan.versiRekap, s.versi)}${ringkasKelompok}${ringkasKelRek}${fokus ? ` · fokus "${fokus}"` : ''}${s.fSumber?.length ? ` · sumber ${s.fSumber.join(', ')}` : ''}${s.statusCapaian ? ` · ${s.statusCapaian === 'bawah-target' ? 'capaian di bawah target' : 'target kosong'}` : ''}`,
     info: [kalimatVersiLebihBaru(bahan.versiLebihBaru, 'versi Murni')].filter((c): c is string => c !== null),
     pilihan: {
       program: namaUnik(i => i.program), kegiatan: namaUnik(i => i.kegiatan), subKegiatan: namaUnik(i => i.subkegiatan),
     },
   };
+}
+
+/** Judul tabel E-Anggaran Rekap; Kelompok Rekening hanya disebut bila filternya benar-benar berlaku. */
+export function judulKinerjaRekap(s: SetelanKinerjaRekap, namaKelRek: string | null): string {
+  const teks = s.kelompok === 'indikator'
+    ? `Realisasi Anggaran per Indikator Renaksi s/d ${CRR_BULAN_LABELS[s.sdBulan - 1]} Tahun ${s.tahun}`
+    : `Rekap Realisasi Anggaran s/d ${CRR_BULAN_LABELS[s.sdBulan - 1]} Tahun ${s.tahun}`
+      + `${s.kelompokBelanja ? ` · Kelompok Belanja: ${s.kelompokNama ?? (s.kelompokBelanja === -1 ? 'Belum dikelompokkan' : `Kelompok #${s.kelompokBelanja}`)}` : ''}`
+      + `${namaKelRek ? ` · Kelompok Rekening: ${namaKelRek}` : ''}`;
+  return teks.slice(0, 255);
 }
 
 /** Resep "Salin ke LKJIP" dari layar Cetak → Rekap: semua kolom, setelan persis layarnya. */
@@ -231,8 +259,6 @@ export function salinanKinerjaRekap(s: SetelanKinerjaRekap): SalinanModul {
   return {
     v: 1, sumber: 'kinerja-rekap', setelan: { ...s, ...(indikator ? { gulung: true } : {}) },
     kolom: (indikator ? KOLOM_KINERJA_INDIKATOR : KOLOM_KINERJA_REKAP).map(k => k.kunci),
-    judul: indikator
-      ? `Realisasi Anggaran per Indikator Renaksi s/d ${CRR_BULAN_LABELS[s.sdBulan - 1]} Tahun ${s.tahun}`
-      : `Rekap Realisasi Anggaran s/d ${CRR_BULAN_LABELS[s.sdBulan - 1]} Tahun ${s.tahun}${s.kelompokBelanja ? ` · ${s.kelompokNama ?? (s.kelompokBelanja === -1 ? 'Belum dikelompokkan' : `Kelompok #${s.kelompokBelanja}`)}` : ''}`,
+    judul: judulKinerjaRekap(s, s.kelompokRekening ?? null),
   };
 }

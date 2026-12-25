@@ -29,6 +29,8 @@ export interface BahanRekap {
   gagal:      GagalMuat[];
   /** Pilihan Murni: sumber yang sudah punya versi lebih baru (kabar untuk tabel LKJIP tertaut). */
   versiLebihBaru: VersiLebihBaru[];
+  /** Nama Kelompok Rekening dari daftar master tahun ini (semua sumber) — pilihan filter yang sah, sejajar layar Cetak. */
+  kelompokRekeningNama: string[];
 }
 
 export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, ambil: AmbilJson): Promise<BahanRekap> {
@@ -38,8 +40,20 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
   };
   const results = await Promise.all(
     SUMBER_LIST.map(async s => {
+      // Daftar master diambil untuk SEMUA sumber, seperti layar Cetak: nama kelompok yang bisa
+      // dipilih jadi filter tidak bergantung pada sudah ada item yang masuk kelompok.
+      const dk = await ambil(`/api/kinerja/kelompok-rekening?tahun=${tahun}&sumber=${s}`);
+      const petaKelRek = new Map<number, { nama: string; urut: number }>();
+      for (const k of dk.ok ? ((dk as { rows?: { id?: unknown; nama?: unknown; urut?: unknown }[] }).rows ?? []) : []) {
+        const id = Number(k?.id);
+        if (Number.isFinite(id) && id > 0 && typeof k?.nama === 'string' && k.nama) {
+          petaKelRek.set(id, { nama: k.nama, urut: Number(k.urut ?? 0) });
+        }
+      }
+      const kelompokRekeningNama = [...new Set([...petaKelRek.values()].map(v => v.nama))];
       const kosong = { sumber: s, rows: [] as RealRow[], itemSsk: [] as ItemSskAktif[],
-                       dinolkan: false, versi: null as VersiSumberRekap | null, lebihBaru: null as VersiLebihBaru | null };
+                       dinolkan: false, versi: null as VersiSumberRekap | null, lebihBaru: null as VersiLebihBaru | null,
+                       kelompokRekeningNama };
       let lebihBaru: VersiLebihBaru | null = null;
       let param = '';
       // Diuji POSITIF (`=== 'murni'`), bukan `!== 'berlaku'`: dengan negasi, pilihan ketiga
@@ -72,7 +86,12 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
       if (!d.ok) { catatGagal(s, d); return kosong; }
       const j = d as { rows?: RealRow[]; itemSsk?: ItemSskAktif[];
                        versi?: { tipe?: 'MURNI'|'PERUBAHAN'; seq?: number; dinolkan?: boolean } };
-      const itemSsk = j.itemSsk ?? [];
+      // Nama + urutan Kelompok Rekening ikut ditempel ke item supaya Rekap
+      // (layar, Excel/PDF, Drive, LKJIP) memakai judul & total kelompok yang sama.
+      const itemSsk = (j.itemSsk ?? []).map(it => {
+        const k = it.kelompok_rekening_id != null ? petaKelRek.get(Number(it.kelompok_rekening_id)) : undefined;
+        return k ? { ...it, kelompok_rekening_nama: k.nama, kelompok_rekening_urut: k.urut } : it;
+      });
       const petaKelompok = new Map(itemSsk.map(it => [it.canonical_id, it.kelompok_rekening_id ?? null]));
       return {
         sumber: s,
@@ -89,6 +108,7 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
         dinolkan: j.versi?.dinolkan === true,
         versi: { sumber: s, tipe: j.versi?.tipe ?? 'MURNI', seq: Number(j.versi?.seq ?? 0) } as VersiSumberRekap,
         lebihBaru,
+        kelompokRekeningNama,
       };
     }),
   );
@@ -109,5 +129,6 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
       .map(x => x.versi as VersiSumberRekap),
     gagal,
     versiLebihBaru: results.flatMap(x => (x.lebihBaru ? [x.lebihBaru] : [])),
+    kelompokRekeningNama: [...new Set(results.flatMap(x => x.kelompokRekeningNama))],
   };
 }

@@ -127,6 +127,29 @@ export function kelompokkanRekening<T extends BarisAngkaRekening>(
   return out;
 }
 
+// Rekap menjumlah semua sumber, jadi pilihan Kelompok Rekening digabung per nama.
+export function opsiKelompokRekening(
+  kelompok: readonly KelompokRekeningRingkas[],
+): { value: string; label: string }[] {
+  const namaUnik = [...new Set(
+    [...kelompok]
+      .sort((a, b) => (a.urut - b.urut) || a.nama.localeCompare(b.nama))
+      .map(k => k.nama)
+      .filter(Boolean),
+  )];
+  return [
+    { value: '', label: 'Semua Kelompok Rekening' },
+    ...namaUnik.map(nama => ({ value: nama, label: nama })),
+  ];
+}
+
+export function saringItemKelompokRekening<T extends { kelompok_rekening_nama?: string | null }>(
+  items: readonly T[],
+  pilih: string,
+): T[] {
+  return pilih ? items.filter(it => it.kelompok_rekening_nama === pilih) : [...items];
+}
+
 /** Satuan yang pernah dipakai — saran datalist, diurutkan alfabetis. */
 export function saranSatuan(rows: readonly { satuan?: string | null }[]): string[] {
   const set = new Set<string>();

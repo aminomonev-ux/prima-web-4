@@ -63,6 +63,8 @@ export interface HasilTarik {
   kolom:   KolomSumber[];
   baris:   BarisSumber[];
   catatan: string[];
+  /** Judul tabel otomatis untuk setelan EFEKTIF (filter yang tidak berlaku tidak disebut). Kosong = sumber tidak mengatur judul. */
+  judul?:  string;
   ringkas: string;
   /** Pilihan setelan yang baru diketahui sesudah menarik (mis. Pihak Pertama PK). */
   pilihan?: Record<string, string[]>;
@@ -1118,6 +1120,8 @@ export function kalimatIsianYatim(yatim: IsianYatim[], lama: { rows: TabelCell[]
 export interface PenilaianPerbarui {
   badan:     HasilBadan;
   ringkas:   RingkasPerbarui;
+  /** Judul tabel sesudah Perbarui: judul otomatis sumber yang belum disunting manual ikut menyesuaikan. */
+  judulBaru: string;
   /** Keterangan & catatan sumber sama dengan tarikan terakhir. */
   metaSama:  boolean;
   yatim:     IsianYatim[];
@@ -1133,7 +1137,14 @@ export interface PenilaianPerbarui {
  * Satu penilaian untuk tombol Perbarui di tabel DAN Periksa Kesegaran se-dokumen — dua salinan
  * aturan "apa yang dianggap berubah" pasti berbeda pendapat suatu hari (L78).
  */
-export function nilaiPerbarui(payload: PayloadTabel & { tautan: Tautan }, hasil: HasilTarik, kedua?: TarikanKedua | null): PenilaianPerbarui {
+export function nilaiPerbarui(
+  payload: PayloadTabel & { tautan: Tautan }, hasil: HasilTarik, kedua?: TarikanKedua | null,
+  /** Judul otomatis dari setelan tersimpan — dipakai memisahkan judul otomatis dari suntingan manual. */
+  judulOtomatisLama?: string,
+): PenilaianPerbarui {
+  const judulBaru = judulOtomatisLama !== undefined && hasil.judul !== undefined
+    && payload.judul.trim() === judulOtomatisLama.trim()
+    ? hasil.judul : payload.judul;
   const hr = jumlahBarisKepala(payload);
   const badanLama = payload.rows.slice(hr);
   const t = ambilIsianTangan(payload.tautan, badanLama);
@@ -1157,8 +1168,8 @@ export function nilaiPerbarui(payload: PayloadTabel & { tautan: Tautan }, hasil:
   const timpaanHilang = t.timpaan ? Object.keys(t.timpaan).filter(k => !petaKunci.has(k)).length : 0;
   const disunting = Object.entries(t.timpaan ?? {}).reduce((n, [k, sel]) => n + (petaKunci.has(k) ? Object.keys(sel).length : 0), 0);
   return {
-    badan, ringkas, metaSama, yatim, disunting,
-    sama: ringkas.sama && metaSama && !badan.kolomHilang.length && !yatim.length && !pindah.size && timpaanHilang === 0,
+    badan, ringkas, judulBaru, metaSama, yatim, disunting,
+    sama: ringkas.sama && metaSama && judulBaru === payload.judul && !badan.kolomHilang.length && !yatim.length && !pindah.size && timpaanHilang === 0,
     tautanBaru: {
       ...buangIsianYatim(t, kunciSumber), ...(barisTangan ? { barisTangan } : {}),
       ...(timpaan && Object.keys(timpaan).length ? { timpaan } : {}),

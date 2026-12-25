@@ -465,8 +465,12 @@ async function muatLama(tahun: string, pilihan: PilihanVersiRekap, fetchJson: Am
       const d = await fetchJson(`/api/kinerja/realisasi?tahun=${tahun}&sumber=${s}${param}`)
       if (!d.ok) return kosong
       const j = d as { rows?: RealRow[]; itemSsk?: ItemSskAktif[]; versi?: { tipe?: 'MURNI'|'PERUBAHAN'; seq?: number; dinolkan?: boolean } }
+      const itemSsk = j.itemSsk ?? []
+      // Kelompok rekening tiap baris ditempel dari item SSK (commit 9a8b0fc) — pembanding ikut.
+      const petaKelompok = new Map(itemSsk.map(it => [it.canonical_id, it.kelompok_rekening_id ?? null]))
       return {
-        sumber: s, rows: (j.rows ?? []).map(r => ({ ...r, sumber: s })), itemSsk: j.itemSsk ?? [],
+        sumber: s, rows: (j.rows ?? []).map(r => ({ ...r, sumber: s,
+          kelompok_rekening_id: r.ssk_canonical_id ? (petaKelompok.get(r.ssk_canonical_id) ?? null) : null })), itemSsk,
         dinolkan: j.versi?.dinolkan === true,
         versi: { sumber: s, tipe: j.versi?.tipe ?? 'MURNI', seq: Number(j.versi?.seq ?? 0) },
       }
@@ -529,7 +533,7 @@ ok('K7 Perbarui: bandingkan dulu, tidak menulis kalau sama, tanya sebelum menuli
   perb.indexOf('if (nilai.sama && !timpaanBaru) {') > 0 && perb.indexOf('if (nilai.sama && !timpaanBaru) {') < perb.indexOf('await confirmDialog(')
   && perb.indexOf('await confirmDialog(') < perb.indexOf('pasangDanSimpan(') && /if \(!ok\) return;\s*pasangDanSimpan\(/.test(perb))
 ok('K8 Perbarui memakai penilaian BERSAMA (nilaiPerbarui) & resep sesudahnya',
-  perb.includes('const nilai = nilaiPerbarui(sekarang, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null);')
+  perb.includes('const nilai = nilaiPerbarui(sekarang, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null, sumber.judulOtomatis?.(tAktif.setelan, lkjip.tahunDokumen));')
   && perb.includes('tautan: { ...nilai.tautanBaru, ditarikPada:')
   && perb.includes('kalimatIsianYatim(nilai.yatim,') && !perb.includes('bangunBadan('))
 // Editor tabel pindah ke components/tabel (konsep iki-custom §3): modalnya dioper editor LKJIP lewat prop `lkjip`.
@@ -603,6 +607,21 @@ ok('L13b modal: pemilih kolom bisa dicari, pratinjau menempel di atas, ada perin
   && modal.includes('lk-taut-nav') && modal.includes("title: 'Buang perubahan?'")
   && modal.includes('Kembalikan ke tautan tersimpan') && modal.includes('title: \'Kembalikan ke tautan tersimpan?')
   && modal.includes('createPortal(') && modal.includes("e.key === 'ArrowDown'") && modal.includes("e.key === 'ArrowUp'"))
+const tautJudul: Tautan = { ...tautT, setelan: { tahun: 2099, sdBulan: 12, versi: 'berlaku', kedalaman: 'ssk', kelompokRekening: 'Belanja Pegawai' } }
+const judulOtomatisLama = DAFTAR_SUMBER['kinerja-rekap'].judulOtomatis!(tautJudul.setelan, 2099)
+const payloadJudul: PayloadTabel & { tautan: Tautan } = { ...payloadT, judul: judulOtomatisLama, tautan: tautJudul }
+const hasilJudul: HasilTarik = { ...hasilT, judul: 'Rekap Realisasi Anggaran s/d Desember Tahun 2099' }
+const nJudul = nilaiPerbarui(payloadJudul, hasilJudul, null, judulOtomatisLama)
+ok('L14 judul tabel otomatis ikut melepas Kelompok Rekening saat filter tidak lagi efektif',
+  judulOtomatisLama === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099 · Kelompok Rekening: Belanja Pegawai'
+  && nJudul.judulBaru === hasilJudul.judul && !nJudul.sama, `${judulOtomatisLama} → ${nJudul.judulBaru}`)
+const nJudulManual = nilaiPerbarui({ ...payloadJudul, judul: 'Judul pilihan saya' }, hasilJudul, null, judulOtomatisLama)
+ok('L15 judul yang disunting manual tidak ditimpa Perbarui', nJudulManual.judulBaru === 'Judul pilihan saya' && nJudulManual.sama)
+ok('L16 tanpa judul otomatis sumber, judul tabel tidak disentuh',
+  nilaiPerbarui(payloadJudul, hasilJudul).judulBaru === payloadJudul.judul)
+ok('L17 Perbarui blok & Perbarui Semua menulis judulBaru dari sumber',
+  perb.includes('sumber.judulOtomatis?.(tAktif.setelan, lkjip.tahunDokumen)') && perb.includes('judul: nilai.judulBaru')
+  && ed.includes('DAFTAR_SUMBER[tautan.sumber].judulOtomatis?.(tautan.setelan, detail.tahun)') && ed.includes('judul: p.nilai.judulBaru'))
 
 // ─── M. Sumber Laporan per sumber dana ────────────────────────────────────────
 console.log('\nM. E-Anggaran · Laporan per sumber dana')

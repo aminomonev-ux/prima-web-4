@@ -9,11 +9,14 @@
 import { readFileSync, existsSync } from 'node:fs';
 import {
   angkaAman, jumlahDariVolume, hitungJumlah,   normalAngkaRekening, totalJumlah, bersihkanKelompokRekening,
-  kelompokkanRekening, saranSatuan,
+  kelompokkanRekening, saranSatuan, opsiKelompokRekening, saringItemKelompokRekening,
 } from '../lib/kinerja/angka-rekening';
+import { hitungRekap, type ItemSskAktif } from '../lib/kinerja/rekap';
 import { MIGRASI_WAJIB } from '../lib/admin/migrasi-wajib';
 import { PetaRkoSchema } from '../lib/data/kinerja-schemas';
 import { bandingkanRekening } from '../lib/kinerja/gabung-rekening';
+import { muatBahanRekap, type AmbilJson } from '../lib/kinerja/muat-rekap';
+import { setelanKinerjaRekap, tarikKinerjaRekap, salinanKinerjaRekap } from '../lib/lkjip/sumber/kinerja-rekap';
 
 let lulus = 0;
 const gagal: string[] = [];
@@ -225,6 +228,110 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
   const belum = bersihkanKelompokRekening(rows, null);
   cek('G2 daftar kelompok belum termuat: tidak ada id yang dibuang',
     belum.dilepas === 0 && belum.rows.every((r, i) => r.kelompok_rekening_id === rows[i].kelompok_rekening_id));
+}
+
+// ── H. Rekap: Kelompok Rekening jadi judul + total kelompok ─────────────────
+{
+  const kel = [
+    { id: 1, nama: 'Belanja Pegawai', urut: 1 },
+    { id: 2, nama: 'Belanja Barang', urut: 2 },
+    { id: 3, nama: 'Belanja Pegawai', urut: 1 },
+  ];
+  const opsi = opsiKelompokRekening(kel);
+  cek('H1 opsi kelompok rekening: semua, lalu nama unik urut',
+    opsi.map(o => o.value).join('|') === ['', 'Belanja Pegawai', 'Belanja Barang'].join('|')
+    && opsi[1].label === 'Belanja Pegawai' && opsi.length === 3);
+  cek('H1b daftar kelompok kosong/belum termuat: hanya pilihan Semua',
+    opsiKelompokRekening([]).length === 1 && opsiKelompokRekening([])[0].value === ''
+    && opsiKelompokRekening([])[0].label === 'Semua Kelompok Rekening');
+
+  const items: ItemSskAktif[] = [
+    { canonical_id: 'a', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK A', uraian: 'Rek A', pagu: 100, months: null,
+      kelompok_rekening_nama: 'Belanja Barang', kelompok_rekening_urut: 2 },
+    { canonical_id: 'b', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK B', uraian: 'Rek B', pagu: 50, months: null,
+      kelompok_rekening_nama: 'Belanja Pegawai', kelompok_rekening_urut: 1 },
+    { canonical_id: 'c', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK C', uraian: 'Rek C', pagu: 25, months: null,
+      kelompok_rekening_nama: null, kelompok_rekening_urut: null },
+  ];
+  cek('H2 saring item per nama kelompok rekening; kosong = semua',
+    saringItemKelompokRekening(items, 'Belanja Pegawai').map(i => i.canonical_id).join() === 'b'
+    && saringItemKelompokRekening(items, 'Tidak Ada').length === 0
+    && saringItemKelompokRekening(items, '').length === 3);
+
+  const h = hitungRekap([], items, 12, 'full', 'TOTAL');
+  const judulKel = h.baris.filter(b => b.indent === 1).map(b => `${b.label}:${b.pagu}`).join('|');
+  cek('H4 Rekap: kelompok rekening jadi judul + total, urut urut/nama, tanpa kelompok terakhir',
+    judulKel === 'Belanja Pegawai:50|Belanja Barang:100|Tanpa kelompok:25', judulKel);
+  cek('H5 Termasuk Rekening Belanja tetap memuat baris rekening di bawah judul kelompok',
+    h.baris.some(b => b.indent === 6 && b.label === 'Rek B')
+    && h.baris.some(b => b.indent === 2 && b.label === 'Program A' && b.pagu === 50));
+  const tanpaNama = items.map(it => ({ ...it, kelompok_rekening_nama: null, kelompok_rekening_urut: null }));
+  const hLama = hitungRekap([], tanpaNama, 12, 'ssk', 'TOTAL');
+  cek('H6 tanpa nama kelompok, bentuk lama dipertahankan (program di takuk 1)',
+    hLama.baris[1].indent === 1 && hLama.baris[1].label === 'Program A'
+    && !hLama.baris.some(b => b.label === 'Belanja Pegawai'));
+
+  const ctH = baca('app/(dashboard)/kinerja/_tabs/CetakTab.tsx');
+  cek('H7 Rekap: filter Kelompok Belanja dan Kelompok Rekening berdampingan & jelas',
+    ctH.includes('opsiKelompokRekening(') && ctH.includes('saringItemKelompokRekening(')
+    && ctH.includes('Kelompok Belanja</span>') && ctH.includes('Kelompok Rekening</span>')
+    && ctH.includes('kelompokRekening: labelKelRek') && ctH.includes('kelompokRekening: kelRekEfektif'));
+  cek('H7b daftar kelompok dikosongkan sebelum dimuat; pilihan di luar daftar = tanpa filter',
+    ctH.indexOf('setKelompokRekMap({})') > 0
+    && ctH.indexOf('setKelompokRekMap({})') < ctH.indexOf('/api/kinerja/kelompok-rekening')
+    && ctH.includes('opsiKelRek.some(o => o.value === kelRekPilih)')
+    && ctH.includes('opsiKelRek.length > 1'));
+  const muatH = baca('lib/kinerja/muat-rekap.ts');
+  const bacaH = baca('lib/data/kinerja-baca.ts');
+  cek('H8 Drive/LKJIP ikut membawa nama Kelompok Rekening (muat-rekap + pembaca server)',
+    muatH.includes('kelompok_rekening_nama') && muatH.includes('/api/kinerja/kelompok-rekening')
+    && bacaH.includes("'/api/kinerja/kelompok-rekening'") && bacaH.includes('getKelompokRekeningRows'));
+
+  const itemTanpaKel: ItemSskAktif = {
+    canonical_id: 'x', program: 'Program X', kegiatan: 'Kegiatan X', subkegiatan: 'Sub X',
+    uraian_ssk: 'SSK X', uraian: 'Rek X', pagu: 100, months: null,
+  };
+  const ambilDengan = (adaMaster: boolean): AmbilJson => async (url) => {
+    if (url.includes('/kelompok-rekening')) {
+      return { ok: true, rows: adaMaster ? [{ id: 1, nama: 'Belanja Pegawai', urut: 1 }] : [] };
+    }
+    if (url.includes('/realisasi')) {
+      const sumber = new URL(url, 'http://x').searchParams.get('sumber');
+      return { ok: true, rows: [], itemSsk: sumber === 'GAJI' ? [itemTanpaKel] : [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+    }
+    return { ok: true, rows: [], itemSsk: [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+  };
+  const sKelRek = setelanKinerjaRekap({ tahun: 2099, sdBulan: 12, versi: 'berlaku', kedalaman: 'ssk',
+    kelompokRekening: 'Belanja Pegawai' }, 2099);
+  const bahanAda = await muatBahanRekap('2099', 'berlaku', ambilDengan(true));
+  cek('H9 daftar kelompok ada walau item SSK belum masuk kelompok: nama kelompok jadi pilihan filter',
+    JSON.stringify(bahanAda.kelompokRekeningNama) === JSON.stringify(['Belanja Pegawai'])
+    && bahanAda.items.length === 1 && !bahanAda.items[0].kelompok_rekening_nama);
+  const tarikAda = await tarikKinerjaRekap(sKelRek, ambilDengan(true));
+  cek('H10 tarik LKJIP tetap menerapkan filter Kelompok Rekening saat daftar ada tapi item belum berkelompok',
+    tarikAda.baris.length === 0
+    && tarikAda.catatan.some(c => c.includes('Filter kelompok rekening: Belanja Pegawai'))
+    && !tarikAda.catatan.some(c => c.includes('tidak diterapkan'))
+    && tarikAda.ringkas.includes('kelompok rekening Belanja Pegawai'));
+  const tarikTanpa = await tarikKinerjaRekap(sKelRek, ambilDengan(false));
+  cek('H10b tanpa daftar kelompok, filter tidak diterapkan dan hasil tetap semua item',
+    tarikTanpa.baris.length > 0
+    && tarikTanpa.catatan.some(c => c.includes('Filter kelompok rekening tidak diterapkan'))
+    && !tarikTanpa.ringkas.includes('kelompok rekening'));
+  const sKelRekAsing = setelanKinerjaRekap({ tahun: 2099, sdBulan: 12, versi: 'berlaku', kedalaman: 'ssk',
+    kelompokRekening: 'Kelompok Lama' }, 2099);
+  const tarikAsing = await tarikKinerjaRekap(sKelRekAsing, ambilDengan(true));
+  cek('H10c nama kelompok yang tidak ada di daftar master (layar: tanpa filter) tidak diterapkan juga di LKJIP',
+    tarikAsing.baris.length > 0
+    && tarikAsing.catatan.some(c => c.includes('Filter kelompok rekening tidak diterapkan'))
+    && !tarikAsing.ringkas.includes('kelompok rekening'));
+  cek('H10d tarik LKJIP membawa judul otomatis yang hanya menyebut Kelompok Rekening bila filternya efektif',
+    tarikAda.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099 · Kelompok Rekening: Belanja Pegawai'
+    && tarikTanpa.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099'
+    && tarikAsing.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099');
+  cek('H11 judul salinan LKJIP mencantumkan Kelompok Rekening hanya bila filternya ikut disalin',
+    salinanKinerjaRekap(sKelRek).judul.includes(' · Kelompok Rekening: Belanja Pegawai')
+    && !salinanKinerjaRekap(setelanKinerjaRekap({ tahun: 2099 }, 2099)).judul.includes('Kelompok Rekening'));
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

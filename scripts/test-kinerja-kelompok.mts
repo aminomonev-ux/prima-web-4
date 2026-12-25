@@ -202,7 +202,8 @@ const blokCetak = css.slice(css.indexOf('body:has(#cetak-area)'), css.indexOf('.
 ok('D23 cetak E-Anggaran: shell disembunyikan display, #cetak-area tidak position fixed',
   /display: none !important/.test(blokCetak) && !/position:\s*fixed/.test(blokCetak));
 ok('D24 pesan kosong Rekap & Detail tidak tampil saat data masih dimuat',
-  /loadingData \? 'Memuat data rekap\.\.\.' : labelKelompok && itemsKelompok\.length === 0/.test(ctSrc)
+  /loadingData \? 'Memuat data rekap\.\.\.' : labelKelompok && itemsKelompokBelanja\.length === 0/.test(ctSrc)
+  && /labelKelRek && itemsKelompok\.length === 0/.test(ctSrc)
   && /loadingData \? 'Memuat data realisasi\.\.\.' : labelKelompok && realisasiRows\.length > 0/.test(ctSrc));
 
 console.log('\n── E. Pengelompokan massal & dialog bentrok ──────────────────');

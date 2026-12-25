@@ -359,7 +359,7 @@ export default function EditorClient({ initialDetail, username, role, themePrefe
           const hasil = await tarikSekali(tautan.sumber, tautan.setelan);
           const k2 = tautan.sumberKedua;
           const hasil2 = k2 ? await tarikSekali(k2.sumber, k2.setelan) : null;
-          const nilai = nilaiPerbarui(payload, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null);
+          const nilai = nilaiPerbarui(payload, hasil, hasil2 && k2 ? { hasil: hasil2, cocok: k2.cocok } : null, DAFTAR_SUMBER[tautan.sumber].judulOtomatis?.(tautan.setelan, detail.tahun));
           if (nilai.sama) { sama++; continue; }
           const rowsBaru = pasangBadan(payload, nilai.badan);
           if (!rowsBaru) { gagal.push(`${judulTabel} (baris melewati batas)`); continue; }
@@ -403,7 +403,7 @@ export default function EditorClient({ initialDetail, username, role, themePrefe
         const idTabelBerubah = new Set<number>();
         for (const p of rencanaTabel) {
           try {
-            const baru = { ...p.payload, rows: p.rowsBaru, tautan: { ...p.nilai.tautanBaru, ditarikPada: waktuSekarangWIB().slice(0, 16) } };
+            const baru = { ...p.payload, judul: p.nilai.judulBaru, rows: p.rowsBaru, tautan: { ...p.nilai.tautanBaru, ditarikPada: waktuSekarangWIB().slice(0, 16) } };
             const res = await fetch('/api/lkjip/block', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, payload: baru }) });
             const json = await res.json().catch(() => ({ ok: false })) as { ok?: boolean; msg?: string };
             if (json.ok) { tabelDiubah++; idTabelBerubah.add(p.id); } else gagal.push(`${p.judul}${json.msg ? `: ${json.msg}` : ''}`);
