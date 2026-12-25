@@ -129,7 +129,7 @@ export default function KelompokBelanjaPanel({ canEdit, isLight = false, onChang
         </div>
       )}
 
-      <div style={{ background: cSurface, border: `1px solid ${cBorder}`, borderRadius: '12px', overflow: 'hidden', boxShadow: cBoxShadow }}>
+      <div className="kinerja-tabel-scroll" style={{ background: cSurface, border: `1px solid ${cBorder}`, borderRadius: '12px', boxShadow: cBoxShadow }}>
         {loading ? (
           <TableSkeleton rows={6} cols={canEdit ? 4 : 3} />
         ) : (

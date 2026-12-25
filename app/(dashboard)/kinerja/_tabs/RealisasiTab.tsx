@@ -808,7 +808,7 @@ export default function RealisasiTab({
       {loadingData ? (
         <TableSkeleton rows={5} cols={canEdit ? 16 : 15} />
       ) : (
-        <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflowX:'auto', boxShadow:cBoxShadow }}>
+        <div className="kinerja-tabel-scroll" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
           <table style={{ minWidth:'max-content', borderCollapse:'collapse', fontSize:'11px', width:'100%' }}>
             <thead>
               <tr>

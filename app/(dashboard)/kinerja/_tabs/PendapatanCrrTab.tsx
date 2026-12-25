@@ -370,7 +370,7 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
         {loading ? (
           <div style={{ padding:'30px', textAlign:'center', color:cTextSub }}><Loader2 size="1em" className="animate-spin" style={{ marginRight:'8px', display:'inline', verticalAlign:'-0.125em' }} />Memuat...</div>
         ) : (
-          <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflow:'hidden', boxShadow:cBoxShadow }}>
+          <div className="kinerja-tabel-scroll" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
             <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
               <thead>
                 <tr>
@@ -461,7 +461,7 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
         {loading ? (
           <div style={{ padding:'30px', textAlign:'center', color:cTextSub }}><Loader2 size="1em" className="animate-spin" style={{ marginRight:'8px', display:'inline', verticalAlign:'-0.125em' }} />Memuat CRR...</div>
         ) : (
-          <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflowX:'auto', boxShadow:cBoxShadow }}>
+          <div className="kinerja-tabel-scroll" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
             <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'11px', tableLayout:'fixed' }}>
               <thead>
                 <tr>

@@ -691,6 +691,12 @@ export default function KinerjaClient({ userId, role, username, themePreference,
         [data-theme="light"] table thead th{color:#5B21B6!important;background:transparent!important;font-weight:700!important;border-color:rgba(139,92,246,0.22)!important;}
         /* Sel header sticky (kolom Aksi) harus menutup penuh isi yang bergeser di bawahnya. */
         [data-theme="light"] table thead th.kinerja-th-aksi{background:linear-gradient(135deg,rgba(139,92,246,.14),rgba(236,72,153,.10)) #FFFFFF!important;}
+        /* Tabel besar: gulung di dalam kartu (dua arah), header tetap terlihat */
+        .kinerja-tabel-scroll{max-height:65vh;overflow:auto;}
+        .kinerja-tabel-scroll thead{position:sticky;top:0;z-index:4;background:#042C53;}
+        [data-theme="light"] .kinerja-tabel-scroll thead{background:linear-gradient(135deg,rgba(139,92,246,.14),rgba(236,72,153,.10)) #FFFFFF!important;}
+        .kinerja-tabel-scroll thead th.kinerja-th-aksi{background:#042C53!important;}
+        @media print{.kinerja-tabel-scroll{max-height:none!important;overflow:visible!important;}}
         [data-theme="light"] table tbody td{color:#374151!important;border-color:rgba(139,92,246,0.08)!important;}
         [data-theme="light"] table tbody tr:hover td{background:rgba(139,92,246,0.04)!important;}
         /* Input/select fallback light */

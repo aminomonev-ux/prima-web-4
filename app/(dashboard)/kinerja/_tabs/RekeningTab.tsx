@@ -756,9 +756,10 @@ export default function RekeningTab({
               barisSekarang={rekeningRows.length} isLight={isLight}
               onPulihkan={pulihkanRekening} onClose={() => setShowRiwayat(false)} />
           )}
+        </div>
 
-          {/* Tabel anak kelompok aktif */}
-          <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflowX:'auto', boxShadow:cBoxShadow }}>
+        {/* Tabel anak kelompok aktif — selebar panel, memakai kolom kiri yang kosong */}
+        <div className="kinerja-tabel-scroll" style={{ gridColumn:'1 / -1', background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
             <div style={{ display:'flex', flexWrap:'wrap', justifyContent:'space-between', alignItems:'center', gap:'8px', padding:'10px 14px', borderBottom:`1px solid ${cBorder}` }}>
               <div style={{ fontSize:'12.5px', fontWeight:700, color:cTextPrimary }}>
                 {bagianAktif?.nama ?? 'Tanpa kelompok'}
@@ -841,7 +842,6 @@ export default function RekeningTab({
               </table>
             )}
           </div>
-        </div>
       </div>
 
       {ubahInd && (

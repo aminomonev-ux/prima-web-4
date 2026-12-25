@@ -612,7 +612,7 @@ export default function CetakTab({
                   : `Belum ada item SSK bertanda Indikator Renaksi untuk tahun ${tahun}. Tandai di tab Rekening.`}
               </div>
             ) : (
-              <div style={{ overflowX:'auto' }}>
+              <div className="kinerja-tabel-scroll">
                 <table data-salin-lkjip="kinerja-rekap-indikator" style={{ width:'100%', borderCollapse:'collapse', fontSize:'11px' }}>
                   <thead>
                     <tr>{['No','Tingkat','Indikator Renaksi','Pagu (Rp)','Realisasi Keu (Rp)','% Realisasi Keu','Sisa (Rp)'].map((h,i) => (
@@ -775,7 +775,7 @@ export default function CetakTab({
               </div>
             )}
 
-            <div style={{ overflowX:'auto' }}>
+            <div className="kinerja-tabel-scroll">
               <table data-salin-lkjip="kinerja-rekap" style={{ width:'100%', borderCollapse:'collapse', fontSize:'11px' }}>
                 <thead>
                   <tr>
@@ -848,7 +848,7 @@ export default function CetakTab({
                 </div>
 
                 {/* ── Tabel ── */}
-                <div style={{ overflowX:'auto' }}>
+                <div className="kinerja-tabel-scroll">
                   <table data-salin-lkjip="kinerja-detail" style={{ width:'100%', borderCollapse:'collapse', fontSize:'11px' }}>
                     <thead>
                       <tr>

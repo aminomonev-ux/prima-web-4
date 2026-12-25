@@ -209,7 +209,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
             <div style={{ padding:'12px 16px', borderBottom:`1px solid ${cBorder}`, fontWeight:700, fontSize:'13px', color:cTextPrimary }}>
               Realisasi per Indikator Renaksi — S/D {CRR_BULAN_LABELS[indikatorBulan - 1] ?? '—'} {tahun}
             </div>
-            <div style={{ overflowX:'auto' }}>
+            <div className="kinerja-tabel-scroll">
               <table data-salin-lkjip="kinerja-laporan-indikator" style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
                 <thead>
                   <tr style={{ background:cTableHeadBg }}>
@@ -417,7 +417,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
               <SalinKeLkjip salinan={salinanKinerjaLaporan({ tahun: Number(tahun), tampilan: 'bulanan', sumber: laporanSumber })}
                 tabel={() => document.querySelector<HTMLTableElement>('table[data-salin-lkjip="kinerja-laporan"]')} />
             </div>
-            <div style={{ overflowX:'auto' }}>
+            <div className="kinerja-tabel-scroll">
               <table data-salin-lkjip="kinerja-laporan" style={{ width:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
                 <thead>
                   <tr style={{ background:cTableHeadBg }}>

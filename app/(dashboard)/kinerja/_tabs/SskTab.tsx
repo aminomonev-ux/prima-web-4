@@ -677,7 +677,7 @@ export default function SskTab({
       {loadingData ? (
         <TableSkeleton rows={6} cols={8} />
       ) : (
-        <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflowX:'auto', boxShadow:cBoxShadow }}>
+        <div className="kinerja-tabel-scroll" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
           <datalist id="ssk-satuan-saran">
             {saranSatuanSsk.map(s => <option key={s} value={s} />)}
           </datalist>

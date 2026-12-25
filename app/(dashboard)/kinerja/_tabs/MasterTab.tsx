@@ -781,7 +781,7 @@ export default function MasterTab({
       )}
 
       {/* Tabel */}
-      <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflow:'hidden', boxShadow:cBoxShadow }}>
+      <div className="kinerja-tabel-scroll" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', boxShadow:cBoxShadow }}>
         {loading ? (
           <TableSkeleton rows={6} cols={masterTipe === 'uraian_ssk' ? 7 : masterTipe === 'subkegiatan' ? 5 : masterTipe === 'kegiatan' ? 4 : 3} />
         ) : (
