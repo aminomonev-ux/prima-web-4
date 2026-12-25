@@ -622,6 +622,21 @@ ok('L16 tanpa judul otomatis sumber, judul tabel tidak disentuh',
 ok('L17 Perbarui blok & Perbarui Semua menulis judulBaru dari sumber',
   perb.includes('sumber.judulOtomatis?.(tAktif.setelan, lkjip.tahunDokumen)') && perb.includes('judul: nilai.judulBaru')
   && ed.includes('DAFTAR_SUMBER[tautan.sumber].judulOtomatis?.(tautan.setelan, detail.tahun)') && ed.includes('judul: p.nilai.judulBaru'))
+const ambilTanpaKelompok: AmbilJson = async url => url.includes('/api/kinerja/kelompok-rekening')
+  ? { ok: true, rows: [] }
+  : normal(url)
+const sKelLama = setelanKinerjaRekap({ tahun: 2099, sdBulan: 12, versi: 'berlaku', kedalaman: 'ssk', kelompokRekening: 'Belanja Pegawai' }, 2099)
+const judulLamaAsli = DAFTAR_SUMBER['kinerja-rekap'].judulOtomatis!({ ...sKelLama }, 2099)
+const tarikKelLama = await tarikKinerjaRekap(sKelLama, ambilTanpaKelompok)
+const payloadGabung: PayloadTabel & { tautan: Tautan } = { ...payloadT, judul: judulLamaAsli, tautan: { ...tautJudul, setelan: { ...sKelLama } } }
+const nGabung = nilaiPerbarui(payloadGabung, tarikKelLama, null, judulLamaAsli)
+const nGabungManual = nilaiPerbarui({ ...payloadGabung, judul: 'Judul sendiri' }, tarikKelLama, null, judulLamaAsli)
+ok('L18 judul tertaut ikut hasil.judul hanya saat judul lama masih judul otomatis sumber',
+  judulLamaAsli.includes('Kelompok Rekening: Belanja Pegawai')
+  && tarikKelLama.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099'
+  && nGabung.judulBaru === tarikKelLama.judul
+  && nGabungManual.judulBaru === 'Judul sendiri',
+  `${judulLamaAsli} → ${nGabung.judulBaru} / manual: ${nGabungManual.judulBaru} (hasil: ${tarikKelLama.judul})`)
 
 // ─── M. Sumber Laporan per sumber dana ────────────────────────────────────────
 console.log('\nM. E-Anggaran · Laporan per sumber dana')
