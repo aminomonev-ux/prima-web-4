@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/security/auth';
-import { getSskRows, saveSskBatch, getKinerjaVersion, penyimpanTerakhir, KinerjaVersionConflictError, KinerjaReplaceSafetyError, KinerjaVersiTerkunciError, KinerjaKelompokBelanjaTidakAdaError } from '@/lib/data/kinerja';
+import { getSskRows, saveSskBatch, getKinerjaVersion, penyimpanTerakhir, KinerjaVersionConflictError, KinerjaReplaceSafetyError, KinerjaVersiTerkunciError, KinerjaKelompokBelanjaTidakAdaError, KinerjaKelompokRekeningTidakAdaError } from '@/lib/data/kinerja';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, SskBodySchema, jejakPulihkan } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
@@ -69,7 +69,7 @@ export async function PUT(req: NextRequest) {
     if (err instanceof KinerjaVersiTerkunciError) {
       return NextResponse.json({ ok: false, code: 'VERSI_TERKUNCI', message: err.message }, { status: 409 });
     }
-    if (err instanceof KinerjaKelompokBelanjaTidakAdaError) {
+    if (err instanceof KinerjaKelompokBelanjaTidakAdaError || err instanceof KinerjaKelompokRekeningTidakAdaError) {
       return NextResponse.json({ ok: false, message: err.message }, { status: 400 });
     }
     if (err instanceof KinerjaReplaceSafetyError) {

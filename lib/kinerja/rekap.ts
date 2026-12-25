@@ -39,6 +39,7 @@ export interface ItemSskAktif {
   kegiatan:     string;
   subkegiatan:  string;
   kelompok_belanja_id?: number | null;
+  kelompok_rekening_id?: number | null;
   uraian_ssk:   string;
   uraian:       string;
   pagu:         number;

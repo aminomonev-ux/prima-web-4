@@ -123,6 +123,12 @@ export const PetaRkoSchema = z.object({
   kode:   KolomRkoSchema.nullable(),
   pagu:   KolomRkoSchema.nullable(),
   bulan:  z.array(KolomRkoSchema.nullable()).length(12),
+  // Opsional: hasil unduhan PRIMA baru membawa kelompok + rincian RKA. Baris lama
+  // (tanpa kunci ini) tetap sah — `.strict()` hanya menolak kunci asing.
+  kelompok: KolomRkoSchema.nullable().optional(),
+  volume:   KolomRkoSchema.nullable().optional(),
+  satuan:   KolomRkoSchema.nullable().optional(),
+  harga:    KolomRkoSchema.nullable().optional(),
 }).strict();
 
 /**
@@ -219,6 +225,30 @@ export const KelompokBelanjaUpdateBodySchema = z.object({
   nama:  z.string().trim().min(1, 'Nama wajib diisi').max(255),
 });
 
+/** Kelompok Rekening Belanja per tahun + sumber (migration-kinerja-kelompok-rekening). */
+export const KelompokRekeningCreateBodySchema = z.object({
+  tahun: TahunSchema,
+  sumber: SumberSchema,
+  nama:  z.string().trim().min(1, 'Nama kelompok wajib diisi').max(255),
+  uraian_ssk: z.string().trim().max(255).nullable().optional(),
+  urut: z.number().int().min(0).max(9999).optional(),
+});
+export const KelompokRekeningUpdateBodySchema = z.object({
+  nama:  z.string().trim().min(1, 'Nama kelompok wajib diisi').max(255),
+  uraian_ssk: z.string().trim().max(255).nullable().optional(),
+  urut: z.number().int().min(0).max(9999).optional(),
+});
+
+/** Kolom angka rincian RKA — dipakai Rekening dan RKO (pagu RKO dikunci ke jumlah). */
+const AngkaRekeningFields = {
+  kelompok_rekening_id: z.number().int().positive().nullable().optional(),
+  volume:       z.number().min(0).max(1_000_000_000_000).nullable().optional(),
+  satuan:       z.string().trim().max(50).nullable().optional(),
+  harga_satuan: z.number().min(0).max(1_000_000_000_000).nullable().optional(),
+  jumlah:       z.number().min(0).max(1_000_000_000_000_000).optional(),
+  jumlah_manual: z.boolean().optional(),
+};
+
 /** POST /api/kinerja/master/rapikan & /lengkapi — `dry` = pratinjau untuk dialog. */
 export const MasterTahunAksiBodySchema = z.object({
   tahun: TahunSchema,
@@ -257,6 +287,7 @@ const SskRowSchema = z.object({
   kegiatan:     z.string(),
   subkegiatan:  z.string(),
   kelompok_belanja_id: z.number().int().positive().nullable().optional(),
+  ...AngkaRekeningFields,
   pagu:         z.number(),
   months:       MonthsSchema,
   months_pct:   MonthsSchema,
@@ -299,6 +330,7 @@ const RekeningRowSchema = z.object({
   program:          z.string().nullable(),
   kegiatan:         z.string().nullable(),
   subkegiatan:      z.string().nullable(),
+  ...AngkaRekeningFields,
 });
 
 export const RekeningBodySchema = z.object({

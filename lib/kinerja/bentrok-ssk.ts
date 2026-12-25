@@ -25,6 +25,12 @@ export interface BarisSskBentrok {
   uraian_ssk?:   string | null
   uraian?:       string | null
   kelompok_belanja_id?: number | null
+  kelompok_rekening_id?: number | null
+  volume?:       number | string | null
+  satuan?:       string | null
+  harga_satuan?: number | string | null
+  jumlah?:       number | string | null
+  jumlah_manual?: boolean | null
   pagu?:         number | string | null
   months?:       Record<string, unknown> | null
   is_nullified?: boolean | null
@@ -33,27 +39,45 @@ export interface BarisSskBentrok {
 export const KUNCI_BULAN_SSK = ['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'] as const
 export type BulanSsk = typeof KUNCI_BULAN_SSK[number]
 export type KolomSsk = 'pagu' | BulanSsk | 'is_nullified' | 'kelompok_belanja_id'
-export const KOLOM_SSK: readonly KolomSsk[] = ['pagu', ...KUNCI_BULAN_SSK, 'is_nullified', 'kelompok_belanja_id']
+  | 'kelompok_rekening_id' | 'volume' | 'satuan' | 'harga_satuan' | 'jumlah' | 'jumlah_manual'
+export const KOLOM_SSK: readonly KolomSsk[] = [
+  'pagu', ...KUNCI_BULAN_SSK, 'is_nullified', 'kelompok_belanja_id',
+  'kelompok_rekening_id', 'volume', 'satuan', 'harga_satuan', 'jumlah', 'jumlah_manual',
+]
 
-/** Nilai pembanding satu kolom: rupiah dalam sen, bendera 0/1, id kelompok apa adanya. */
-function nilai(r: BarisSskBentrok, kol: KolomSsk): number {
+/** Nilai pembanding satu kolom: rupiah dalam sen, bendera 0/1, id kelompok apa adanya, satuan teks. */
+function nilai(r: BarisSskBentrok, kol: KolomSsk): number | string {
+  if (kol === 'satuan') return String(r.satuan ?? '')
   if (kol === 'pagu') return sen(r.pagu)
   if (kol === 'is_nullified') return r.is_nullified ? 1 : 0
+  if (kol === 'jumlah_manual') return r.jumlah_manual ? 1 : 0
   if (kol === 'kelompok_belanja_id') return Number(r.kelompok_belanja_id ?? 0)
+  if (kol === 'kelompok_rekening_id') return Number(r.kelompok_rekening_id ?? 0)
+  if (kol === 'volume') return Math.round(Number(r.volume ?? 0) * 100) || 0
+  if (kol === 'harga_satuan') return sen(r.harga_satuan)
+  if (kol === 'jumlah') return sen(r.jumlah)
   return sen(r.months?.[kol])
 }
 
 /** Nilai mentah untuk ditulis balik / disebut di dialog (rupiah, atau 0/1 untuk bendera). */
-function mentah(r: BarisSskBentrok, kol: KolomSsk): number {
-  if (kol === 'is_nullified' || kol === 'kelompok_belanja_id') return nilai(r, kol)
-  return nilai(r, kol) / 100
+function mentah(r: BarisSskBentrok, kol: KolomSsk): number | string {
+  const n = nilai(r, kol)
+  if (typeof n === 'string') return n
+  if (kol === 'is_nullified' || kol === 'kelompok_belanja_id' || kol === 'kelompok_rekening_id' || kol === 'jumlah_manual') return n
+  return n / 100
 }
 
-function pasang(target: BarisSskBentrok, kol: KolomSsk, v: number): void {
-  if (kol === 'pagu') target.pagu = v
-  else if (kol === 'is_nullified') target.is_nullified = v === 1
-  else if (kol === 'kelompok_belanja_id') target.kelompok_belanja_id = v === 0 ? null : v
-  else target.months = { ...(target.months ?? {}), [kol]: v }
+function pasang(target: BarisSskBentrok, kol: KolomSsk, v: number | string): void {
+  if (kol === 'satuan') target.satuan = String(v)
+  else if (kol === 'pagu') target.pagu = Number(v)
+  else if (kol === 'is_nullified') target.is_nullified = Number(v) === 1
+  else if (kol === 'jumlah_manual') target.jumlah_manual = Number(v) === 1
+  else if (kol === 'kelompok_belanja_id') target.kelompok_belanja_id = Number(v) === 0 ? null : Number(v)
+  else if (kol === 'kelompok_rekening_id') target.kelompok_rekening_id = Number(v) === 0 ? null : Number(v)
+  else if (kol === 'volume') target.volume = Number(v)
+  else if (kol === 'harga_satuan') target.harga_satuan = Number(v)
+  else if (kol === 'jumlah') target.jumlah = Number(v)
+  else target.months = { ...(target.months ?? {}), [kol]: Number(v) }
 }
 
 const kunciNama = (r: BarisSskBentrok) => `${String(r.uraian_ssk ?? '')}\u0000${String(r.uraian ?? '')}`
@@ -91,8 +115,8 @@ export interface SelBentrokSsk {
   kunci:     string
   label:     string
   kolom:     KolomSsk
-  milikSaya: number
-  tersimpan: number
+  milikSaya: number | string
+  tersimpan: number | string
 }
 
 export interface TidakTerpasangSsk {
@@ -218,6 +242,8 @@ export function terapkanPilihanBentrokSsk<T extends BarisSskBentrok>(
 
 const NAMA_KOLOM: Record<KolomSsk, string> = {
   pagu: 'pagu', is_nullified: 'nol-kan', kelompok_belanja_id: 'kelompok belanja',
+  kelompok_rekening_id: 'kelompok rekening', volume: 'volume', satuan: 'satuan',
+  harga_satuan: 'harga satuan', jumlah: 'jumlah', jumlah_manual: 'lumpsum',
   jan: 'target Jan', feb: 'target Feb', mar: 'target Mar', apr: 'target Apr', mei: 'target Mei', jun: 'target Jun',
   jul: 'target Jul', agu: 'target Agu', sep: 'target Sep', okt: 'target Okt', nov: 'target Nov', des: 'target Des',
 }
@@ -227,14 +253,20 @@ export function kalimatSelBentrokSsk(
   b: SelBentrokSsk,
   rupiah: (n: number) => string,
   namaKelompok?: (id: number) => string,
+  namaKelompokRekening?: (id: number) => string,
 ): string {
-  const tulis = (v: number) => {
-    if (b.kolom === 'is_nullified') return v ? 'ya' : 'tidak'
+  const tulis = (v: number | string) => {
+    if (b.kolom === 'satuan') return String(v || '—')
+    if (b.kolom === 'is_nullified' || b.kolom === 'jumlah_manual') return Number(v) ? 'ya' : 'tidak'
     if (b.kolom === 'kelompok_belanja_id') {
       if (!v) return 'Belum dikelompokkan'
-      return namaKelompok ? namaKelompok(v) : `#${v}`
+      return namaKelompok ? namaKelompok(Number(v)) : `#${v}`
     }
-    return rupiah(v)
+    if (b.kolom === 'kelompok_rekening_id') {
+      if (!v) return 'Tanpa kelompok'
+      return namaKelompokRekening ? namaKelompokRekening(Number(v)) : `#${v}`
+    }
+    return rupiah(Number(v))
   }
   return `• ${b.label} — ${NAMA_KOLOM[b.kolom]}: Anda ${tulis(b.milikSaya)} · tersimpan ${tulis(b.tersimpan)}`
 }

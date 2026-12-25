@@ -3,14 +3,15 @@
 // O2: extract dari kinerja-client.tsx renderSskPanel + 5 handler.
 // Refactor Versi (Checkpoint C Task #19): integrate VersiPicker + handle save versi-aware.
 
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo, Fragment } from 'react';
 import { toast } from 'sonner';
 import { konfirmasiPenurunan, type JawabanPagar } from '@/lib/kinerja/konfirmasi-simpan';
 import { fetchJson } from '@/lib/shared/api';
 import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import { InputNominal } from '@/components/ui/input-nominal';
-import type { SumberSSK, SskRow, RekeningRow, MonthKey } from '../_types';
+import type { SumberSSK, SskRow, RekeningRow, MonthKey, KelompokRekeningRow } from '../_types';
+import { kelompokkanRekening, normalAngkaRekening, totalJumlah, saranSatuan, bersihkanKelompokRekening } from '@/lib/kinerja/angka-rekening';
 import { SUMBER_LIST, SSK_THEME, MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
 import { exportSskExcel, exportSskPdf } from '../_exports';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
@@ -85,6 +86,28 @@ export default function SskTab({
   const [hanyaBelum,    setHanyaBelum]    = useState(false);
   const [showBulk,      setShowBulk]      = useState(false);
   const [jenisDraft,    setJenisDraft]    = useState<Record<string, JenisKelompokBelanja>>({});
+  const [kelompokRek,   setKelompokRek]   = useState<KelompokRekeningRow[]>([]);
+  const [kelompokRekSiap, setKelompokRekSiap] = useState(false);
+
+  const muatKelompokRekKeRef = useRef(0);
+  const muatKelompokRek = useCallback(async () => {
+    const ke = ++muatKelompokRekKeRef.current;
+    setKelompokRekSiap(false);
+    try {
+      const d = await fetchJson<unknown>(`/api/kinerja/kelompok-rekening?tahun=${tahun}&sumber=${activeSumber}`);
+      if (ke !== muatKelompokRekKeRef.current) return;
+      if (d.ok) {
+        setKelompokRek(((d as unknown as { rows?: KelompokRekeningRow[] }).rows) ?? []);
+        setKelompokRekSiap(true);
+      }
+    } catch { /* judul kelompok opsional — tabel RKO tetap jalan tanpanya */ }
+  }, [tahun, activeSumber]);
+  useEffect(() => {
+    let batal = false;
+    const keRef = muatKelompokRekKeRef;
+    queueMicrotask(() => { if (!batal) void muatKelompokRek(); });
+    return () => { batal = true; keRef.current++; };
+  }, [muatKelompokRek]);
 
   const fetchVersiList = useCallback(async () => {
     setVersiLoading(true);
@@ -121,6 +144,7 @@ export default function SskTab({
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.08)' : '1px solid rgba(12,68,124,.2)';
   const cPctBg       = isLight ? 'rgba(139,92,246,.04)' : 'rgba(12,68,124,.2)';
   const theme = SSK_THEME[activeSumber];
+  const cGold = isLight ? '#854F0B' : '#FAC775';
   const kelompokById = useMemo(() => new Map(kelompokBelanja.map(k => [k.id, k])), [kelompokBelanja]);
   const kunciDraft = (row: SskRow, idx: number) => row.canonical_id || `${row.uraian_ssk}||${row.uraian}||${idx}`;
   const jenisBaris = (row: SskRow, idx: number): JenisKelompokBelanja | '' => {
@@ -178,16 +202,26 @@ export default function SskTab({
     const toInject = rekeningRows
       .filter(r => r.uraian.trim())
       .filter(r => !existingKeys.has(`${r.uraian_ssk||''}||${r.uraian}`))
-      .map(r => ({
-        uraian_ssk:   r.uraian_ssk  || '',
-        uraian:       r.uraian,
-        program:      r.program     || '',
-        kegiatan:     r.kegiatan    || '',
-        subkegiatan:  r.subkegiatan || '',
-        kelompok_belanja_id: null,
-        pagu:         0,
-        months:       emptyMonths(), months_pct: emptyMonths(), total: 0, total_pct: 0,
-      }));
+      .map(r => {
+        // Inject menyalin angka & kelompok rekening; pagu RKO = Jumlah (terkunci).
+        const angka = normalAngkaRekening({
+          kelompok_rekening_id: r.kelompok_rekening_id ?? null,
+          volume: r.volume ?? null, satuan: r.satuan ?? null,
+          harga_satuan: r.harga_satuan ?? null, jumlah: r.jumlah, jumlah_manual: r.jumlah_manual,
+        });
+        const months = emptyMonths();
+        return {
+          uraian_ssk:   r.uraian_ssk  || '',
+          uraian:       r.uraian,
+          program:      r.program     || '',
+          kegiatan:     r.kegiatan    || '',
+          subkegiatan:  r.subkegiatan || '',
+          kelompok_belanja_id: null,
+          ...angka,
+          pagu:         angka.jumlah,
+          months, ...hitungTurunanRko(angka.jumlah, months),
+        };
+      });
     if (toInject.length === 0) {
       toast.error('Semua rekening sudah ada di tabel SSK ini');
       return;
@@ -285,9 +319,19 @@ export default function SskTab({
 
   // Rumus turunan dipusatkan di `hitungTurunanRko` — sebelumnya ditulis dua kali
   // di berkas ini, dan impor RKO akan jadi salinan ketiga.
-  function updateSskPagu(idx: number, val: number) {
-    setSskRows(p => p.map((r,i) =>
-      i === idx ? { ...r, pagu: val, ...hitungTurunanRko(val, r.months) } : r));
+  // Pagu RKO terkunci ke Jumlah: rincian dinormalkan, pagu = jumlah, turunan dihitung ulang.
+  function ubahRincian(idx: number, patch: Partial<Pick<SskRow, 'volume' | 'satuan' | 'harga_satuan' | 'jumlah' | 'jumlah_manual'>>) {
+    setSskRows(p => p.map((r, i) => {
+      if (i !== idx) return r;
+      const calon = { ...r, ...patch };
+      const angka = normalAngkaRekening({
+        kelompok_rekening_id: r.kelompok_rekening_id ?? null,
+        volume: calon.volume ?? null, satuan: calon.satuan ?? null,
+        harga_satuan: calon.harga_satuan ?? null, jumlah: calon.jumlah, jumlah_manual: calon.jumlah_manual === true,
+      });
+      const pagu = angka.jumlah;
+      return { ...calon, ...angka, pagu, ...hitungTurunanRko(pagu, r.months) };
+    }));
   }
 
   function updateSskMonth(idx: number, m: MonthKey, val: number) {
@@ -310,10 +354,17 @@ export default function SskTab({
       toast.error('Angka kunci versi tidak terbaca, jadi pemulihan dibatalkan. Coba lagi sebentar lagi.');
       return;
     }
-    setSskRows(isi as SskRow[]);
+    // Kelompok yang sudah dihapus setelah snapshot dibuat tidak boleh ikut kembali:
+    // id basi membuat Simpan ditolak 400 walau di layar tampak "Tanpa kelompok".
+    const bersih = bersihkanKelompokRekening(
+      isi as SskRow[],
+      kelompokRekSiap ? new Set(kelompokRek.map(k => k.id)) : null,
+    );
+    setSskRows(bersih.rows);
     setSskVersion(version);
     asalPulihkanRef.current = { id: item.id, disimpan_pada: item.disimpan_pada };
-    toast.success(`${isi.length} baris dimuat ke layar — belum tersimpan, periksa lalu tekan Simpan.`);
+    toast.success(`${isi.length} baris dimuat ke layar — belum tersimpan, periksa lalu tekan Simpan.`
+      + (bersih.dilepas > 0 ? ` ${bersih.dilepas} baris memakai kelompok yang sudah dihapus sehingga dilepas.` : ''));
   }
 
   /**
@@ -347,7 +398,8 @@ export default function SskTab({
     let rows = g.rows;
     if (g.bentrok.length > 0) {
       const namaKelompok = (id: number) => kelompokById.get(id)?.nama ?? ('#' + id);
-      const daftar = g.bentrok.slice(0, 8).map(b => kalimatSelBentrokSsk(b, fmtNum, namaKelompok)).join('\n');
+      const namaKelompokRekening = (id: number) => kelompokRek.find(k => k.id === id)?.nama ?? ('#' + id);
+      const daftar = g.bentrok.slice(0, 8).map(b => kalimatSelBentrokSsk(b, fmtNum, namaKelompok, namaKelompokRekening)).join('\n');
       const pakaiSaya = await confirmDialog({
         title:   'Angka yang sama diubah dua orang',
         message: `${bagian.join('\n\n')}\n\n${g.bentrok.length} sel diubah Anda DAN orang lain dengan angka berbeda:\n${daftar}`
@@ -364,7 +416,17 @@ export default function SskTab({
     } else {
       toast.warning(bagian.join(' '), { duration: 12000 });
     }
-    setSskRows(rows.map(r => ({ ...r, ...hitungTurunanRko(r.pagu, r.months) })));
+    // Rincian yang dipasang dari bentrok bisa mengubah volume/harga/lumpsum — normalkan
+    // ulang supaya pagu tetap terkunci ke Jumlah sebelum turunan bulan dihitung.
+    setSskRows(rows.map(r => {
+      const angka = normalAngkaRekening({
+        kelompok_rekening_id: r.kelompok_rekening_id ?? null,
+        volume: r.volume ?? null, satuan: r.satuan ?? null,
+        harga_satuan: r.harga_satuan ?? null, jumlah: r.jumlah, jumlah_manual: r.jumlah_manual === true,
+      });
+      const pagu = angka.jumlah;
+      return { ...r, ...angka, pagu, ...hitungTurunanRko(pagu, r.months) };
+    }));
     setSskDasar(h.rows);
     setSskVersion(h.version);
     fetchVersiList();
@@ -464,8 +526,8 @@ export default function SskTab({
   const kunciDriveRko = versiTerbaru && versiTerbaru.versi_tipe === sskVersi.tipe && versiTerbaru.versi_seq === sskVersi.seq
     ? `kinerja:${tahun}:rko:${activeSumber}`
     : sskVersi.tipe === 'MURNI' ? `kinerja:${tahun}:rko-murni:${activeSumber}` : null;
-  const doExportSskExcel = () => exportSskExcel({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja });
-  const doExportSskPdf   = () => exportSskPdf  ({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja });
+  const doExportSskExcel = () => exportSskExcel({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek });
+  const doExportSskPdf   = () => exportSskPdf  ({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek });
 
   // ─── Render ──────────────────────────────────────────────────────────────
   const thStyle: React.CSSProperties = { padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', verticalAlign:'bottom' };
@@ -477,7 +539,15 @@ export default function SskTab({
   const selKelompok:React.CSSProperties = { border:`1px solid ${cInputBorder}`, borderRadius:'6px', padding:'3px 6px', fontSize:'11px', color:cTextPrimary, background:cSurface, outline:'none', width:'100%', minWidth:'120px' };
   const belum = sskRows.filter(r => r.kelompok_belanja_id == null);
   const belumPagu = belum.reduce((s, r) => s + (r.pagu || 0), 0);
-  const barisTampil = sskRows.map((row, idx) => ({ row, idx })).filter(({ row }) => !hanyaBelum || row.kelompok_belanja_id == null);
+  const saranSatuanSsk = saranSatuan(sskRows);
+  // Kelompok Rekening jadi baris judul + total di tabel (Opsi UI 1); "Tanpa kelompok" di bawah.
+  const barisGrup = kelompokkanRekening(sskRows.map((row, idx) => ({ ...row, idx })), kelompokRek)
+    .map(g => {
+      const anak = g.anak.filter(a => !hanyaBelum || a.kelompok_belanja_id == null);
+      return { ...g, anak, total: totalJumlah(anak) };
+    })
+    .filter(g => g.anak.length > 0);
+  const kolomTotal = canEdit ? 37 : 36;
 
   return (
     <div style={{ padding:'20px' }}>
@@ -573,6 +643,7 @@ export default function SskTab({
           versiLabel={versiLabel}
           rowsSekarang={sskRows}
           rekeningRows={rekeningRows}
+          kelompokRekening={kelompokRek}
           isLight={isLight}
           onApply={(rows) => {
             asalPulihkanRef.current = null;
@@ -607,6 +678,9 @@ export default function SskTab({
         <TableSkeleton rows={6} cols={8} />
       ) : (
         <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', overflowX:'auto', boxShadow:cBoxShadow }}>
+          <datalist id="ssk-satuan-saran">
+            {saranSatuanSsk.map(s => <option key={s} value={s} />)}
+          </datalist>
           <table style={{ minWidth:'max-content', borderCollapse:'collapse', fontSize:'11px' }}>
             <thead>
               <tr style={{ background:cTableHeadBg }}>
@@ -616,13 +690,16 @@ export default function SskTab({
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'130px' }}>Jenis Belanja</th>
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'170px' }}>Sub-jenis Belanja</th>
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'200px' }}>Rekening Belanja</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'160px', textAlign:'right' }}>Pagu (Rp)</th>
+                <th rowSpan={2} style={{ ...thStyle, minWidth:'60px', textAlign:'right' }}>Volume</th>
+                <th rowSpan={2} style={{ ...thStyle, minWidth:'82px' }}>Satuan</th>
+                <th rowSpan={2} style={{ ...thStyle, minWidth:'110px', textAlign:'right' }}>Harga Satuan</th>
+                <th rowSpan={2} style={{ ...thStyle, minWidth:'140px', textAlign:'right' }}>Jumlah = Pagu (Rp)</th>
                 {MONTH_SHORT.map(m => (
                   <th key={m} colSpan={2} style={{ ...thStyle, textAlign:'center', color:theme.color }}>{m}</th>
                 ))}
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'150px', textAlign:'right' }}>Total (Rp)</th>
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'70px' }}>Total %</th>
-                {canEdit && <th rowSpan={2} style={{ ...thStyle, minWidth:'92px', position:'sticky', right:0, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', zIndex:2 }}>Aksi</th>}
+                {canEdit && <th rowSpan={2} className="kinerja-th-aksi" style={{ ...thStyle, minWidth:'92px', position:'sticky', right:0, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', zIndex:2 }}>Aksi</th>}
               </tr>
               <tr style={{ background:cTableSubBg }}>
                 {/* Garis per sisi, bukan `borderColor` di atas shorthand thSub: campuran itu memicu
@@ -638,11 +715,29 @@ export default function SskTab({
             </thead>
             <tbody>
               {sskRows.length === 0 && (
-                <tr><td colSpan={canEdit?34:33} style={{ padding:'32px', textAlign:'center', color:cTextSub }}>
+                <tr><td colSpan={kolomTotal} style={{ padding:'32px', textAlign:'center', color:cTextSub }}>
                   Belum ada data SSK. {canEdit && 'Klik "Inject Rekening" untuk tarik item dari Master Rekening.'}
                 </td></tr>
               )}
-              {barisTampil.map(({ row, idx }) => {
+              {barisGrup.map(g => (
+                <Fragment key={g.id ?? 'tanpa'}>
+                {/* Baris judul kelompok (Opsi UI 1): judul + total Jumlah anak-anaknya. */}
+                <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
+                  <td colSpan={kolomTotal} style={{ padding:'7px 10px' }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
+                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                        {g.nama}
+                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
+                      </span>
+                      <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
+                        {g.anak.length} rekening · Rp {fmtNum(g.total)}
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+                {g.anak.map(rowWrapped => {
+                const row = rowWrapped;
+                const idx = rowWrapped.idx;
                 const dinolkan = sudahDinolkan(row);
                 const jenisAktif = jenisBaris(row, idx);
                 const opsiSub = jenisAktif ? kelompokBelanja.filter(k => k.jenis === jenisAktif) : [];
@@ -690,10 +785,50 @@ export default function SskTab({
                         color: isLight?'#854F0B':'#FAC775' }}>DINOL-KAN</span>
                     )}
                   </td>
+                                      <td style={tdRight}>
+                    {canEdit ? (
+                      <input type="number" min={0} step="any" value={row.volume ?? ''}
+                        onChange={e => ubahRincian(idx, { volume: e.target.value === '' ? null : Number(e.target.value) })}
+                        style={{ ...inputNum, width:'66px' }} />
+                    ) : (row.volume != null ? String(row.volume) : '—')}
+                  </td>
+                  <td style={tdBase}>
+                    {canEdit ? (
+                      <input value={row.satuan ?? ''} list="ssk-satuan-saran"
+                        onChange={e => ubahRincian(idx, { satuan: e.target.value || null })}
+                        style={{ ...inputNum, width:'82px', textAlign:'left' }} />
+                    ) : (row.satuan || '—')}
+                  </td>
                   <td style={tdRight}>
-                    {canEdit
-                      ? <InputNominal value={row.pagu} onChange={v => updateSskPagu(idx, v)} style={inputNum} className="text-right" />
-                      : fmtNum(row.pagu)}
+                    {canEdit ? (
+                      <InputNominal value={row.harga_satuan ?? 0}
+                        onChange={v => ubahRincian(idx, { harga_satuan: v })}
+                        style={{ ...inputNum, width:'104px' }} className="text-right" />
+                    ) : (row.harga_satuan != null ? fmtNum(row.harga_satuan) : '—')}
+                  </td>
+                  <td style={tdRight}>
+                    <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:'4px' }}>
+                      {canEdit && row.jumlah_manual ? (
+                        <InputNominal value={row.pagu} onChange={v => ubahRincian(idx, { jumlah: v })}
+                          style={{ ...inputNum, width:'104px', fontWeight:700 }} className="text-right" />
+                      ) : (
+                        <span style={{ fontWeight:700 }}>{fmtNum(row.pagu)}</span>
+                      )}
+                      {canEdit && (
+                        <Tip label={row.jumlah_manual
+                          ? 'Lumpsum: Jumlah diketik manual. Klik untuk kembali Volume x Harga Satuan.'
+                          : 'Jumlah = Volume x Harga Satuan. Klik untuk mengisi Jumlah manual (lumpsum).'}>
+                          <button onClick={() => ubahRincian(idx, row.jumlah_manual
+                            ? { jumlah_manual: false, jumlah: row.pagu }
+                            : { jumlah_manual: true, jumlah: row.pagu })}
+                            aria-pressed={!!row.jumlah_manual}
+                            style={{ padding:'2px 5px', borderRadius:'5px', fontSize:'9px', fontWeight:800, cursor:'pointer',
+                              border:`1px solid ${row.jumlah_manual ? cGold : cBorder}`,
+                              background: row.jumlah_manual ? 'rgba(239,159,39,.15)' : 'transparent',
+                              color: row.jumlah_manual ? cGold : cTextSub }}>L</button>
+                        </Tip>
+                      )}
+                    </div>
                   </td>
                   {MONTHS_KEYS.map(m => [
                     <td key={`${m}-f`} style={tdRight}>
@@ -736,7 +871,9 @@ export default function SskTab({
                   )}
                 </tr>
                 );
-              })}
+                })}
+                </Fragment>
+              ))}
             </tbody>
             {sskRows.length > 0 && (() => {
               const totalPagu = sskRows.reduce((s, r) => s + (r.pagu || 0), 0);
@@ -752,7 +889,7 @@ export default function SskTab({
               return (
                 <tfoot>
                   <tr>
-                    <td colSpan={6} style={{ ...tfBase, textAlign:'right', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':theme.color }}>
+                    <td colSpan={9} style={{ ...tfBase, textAlign:'right', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':theme.color }}>
                       <Calculator size="1em" style={{ marginRight:'6px', display:'inline', verticalAlign:'-0.125em' }} />
                       Grand Total
                     </td>

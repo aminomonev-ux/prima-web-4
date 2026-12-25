@@ -107,6 +107,32 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
     && hRek.rows.map(r => r.uraian).join('|') === 'Belanja ATK|Belanja Cetak' && hRek.rows[0].program === P,
     JSON.stringify(hRek.rows.map(r => r.uraian)) + ' ' + hRek.warnings.join(' / '))
   ok('C1b Rekening: tahun kop terbaca', hRek.tahunBerkas === '2099', String(hRek.tahunBerkas))
+  {
+    const rekAngka = [{
+      ...rek[0], kelompok_rekening_id: 7, volume: 2, satuan: 'Rim', harga_satuan: 600_000, jumlah: 1_200_000, jumlah_manual: false,
+    }]
+    const kelRek = [{ id: 7, nama: 'Kelompok ATK', urut: 1 }]
+    const dokAngka = X.dokRekening(rekAngka, 'BLUD', '2099', { kelompokRekening: kelRek })
+    const jenis = new Map(dokAngka.kolom.map(k => [k.judul, k.jenis]))
+    ok('C0b dokRekening: Harga Satuan & Jumlah rupiah, Volume desimal, Kelompok Rekening tampil',
+      jenis.get('Harga Satuan') === 'rupiah' && jenis.get('Jumlah') === 'rupiah' && jenis.get('Volume') === 'desimal'
+      && dokAngka.baris[0].sel.includes('Kelompok ATK'))
+    const hAngka = await parseRekeningImport(await satu(dokAngka, 'Rekening BLUD'))
+    ok('C1c Rekening: kolom kelompok + rincian angka terbaca bolak-balik',
+      hAngka.rows[0]?.kelompok === 'Kelompok ATK' && hAngka.rows[0]?.volume === 2
+      && hAngka.rows[0]?.harga_satuan === 600_000 && hAngka.rows[0]?.jumlah === 1_200_000,
+      JSON.stringify(hAngka.rows[0]))
+    const bln = (v: number) => ({ jan: v, feb: v, mar: v, apr: v, mei: v, jun: v, jul: v, agu: v, sep: v, okt: v, nov: v, des: v })
+    const dokRkoKel = X.dokSsk([
+      { uraian_ssk: 'SSK A', uraian: 'Belanja ATK', program: '', kegiatan: '', subkegiatan: '', kelompok_belanja_id: 1,
+        pagu: 1_200_000, months: bln(100_000), months_pct: bln(8.33), total: 1_200_000, total_pct: 100,
+        kelompok_rekening_id: 7, volume: 2, satuan: 'Rim', harga_satuan: 600_000 },
+    ], 'BLUD', '2099', undefined, undefined, kelRek)
+    const jenisRko = new Map(dokRkoKel.kolom.map(k => [k.judul, k.jenis]))
+    ok('C4b dokSsk: Harga Satuan rupiah, Volume desimal, Kelompok Rekening tampil',
+      jenisRko.get('Harga Satuan') === 'rupiah' && jenisRko.get('Volume') === 'desimal'
+      && dokRkoKel.baris[0].sel.includes('Kelompok ATK'))
+  }
 
   const opts = {
     program: ['PROGRAM A', 'PROGRAM B'], programRows: [], kegiatan: ['KEG A'],

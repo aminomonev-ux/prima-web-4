@@ -429,6 +429,26 @@ CREATE INDEX idx_km_kegiatan_ref ON kinerja_master (kegiatan_ref(100));
 CREATE INDEX idx_km_subkegiatan_ref ON kinerja_master (subkegiatan_ref(100));
 CREATE INDEX idx_km_renaksi_indikator ON kinerja_master (renaksi_indikator_id);
 
+-- ─── KINERJA KELOMPOK REKENING (per tahun + sumber) ────────────────────────
+-- migration-kinerja-kelompok-rekening: judul kelompok + total di Rekening/RKO/Cetak.
+CREATE TABLE IF NOT EXISTS kinerja_kelompok_rekening (
+  id          INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tahun       VARCHAR(10)  NOT NULL DEFAULT '2025',
+  sumber      ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  nama        VARCHAR(255) NOT NULL,
+  uraian_ssk  VARCHAR(255) DEFAULT NULL COMMENT 'Opsional: Uraian SSK tempat kelompok ditambat',
+  urut        INT          NOT NULL DEFAULT 0,
+  created_by  INT          DEFAULT NULL,
+  updated_by  INT          DEFAULT NULL,
+  created_at  DATETIME     NOT NULL DEFAULT NOW(),
+  updated_at  DATETIME     NOT NULL DEFAULT NOW() ON UPDATE NOW(),
+  UNIQUE KEY uq_kkr_tahun_sumber_nama (tahun, sumber, nama),
+  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_kkr_tahun_sumber ON kinerja_kelompok_rekening (tahun, sumber, urut);
+
 -- ─── KINERJA REKENING ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS kinerja_rekening (
   id              INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -440,16 +460,25 @@ CREATE TABLE IF NOT EXISTS kinerja_rekening (
   program         VARCHAR(255) DEFAULT NULL,
   kegiatan        VARCHAR(255) DEFAULT NULL,
   subkegiatan     VARCHAR(255) DEFAULT NULL,
+  -- migration-kinerja-rekening-angka: kelompok + rincian RKA
+  kelompok_rekening_id INT      NULL DEFAULT NULL COMMENT 'Soft-FK ke kinerja_kelompok_rekening.id',
+  volume          DECIMAL(18,2) DEFAULT NULL,
+  satuan          VARCHAR(50)  DEFAULT NULL,
+  harga_satuan    DECIMAL(18,2) DEFAULT NULL,
+  jumlah          DECIMAL(18,2) NOT NULL DEFAULT 0,
+  jumlah_manual   BOOLEAN      NOT NULL DEFAULT FALSE COMMENT 'TRUE = Jumlah diketik manual (lumpsum)',
   urut            INT          NOT NULL DEFAULT 0,
   created_by      INT          DEFAULT NULL,
   updated_by      INT          DEFAULT NULL,
   created_at      DATETIME     NOT NULL DEFAULT NOW(),
   updated_at      DATETIME     NOT NULL DEFAULT NOW() ON UPDATE NOW(),
+  FOREIGN KEY (kelompok_rekening_id) REFERENCES kinerja_kelompok_rekening(id) ON DELETE SET NULL,
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE INDEX idx_kr_tahun_sumber ON kinerja_rekening (tahun, sumber);
+CREATE INDEX idx_kr_kelompok_rekening ON kinerja_rekening (kelompok_rekening_id);
 
 -- ─── KINERJA KELOMPOK BELANJA (master global semua tahun) ────────────────────
 CREATE TABLE IF NOT EXISTS kinerja_kelompok_belanja (
@@ -481,6 +510,13 @@ CREATE TABLE IF NOT EXISTS kinerja_ssk (
   kegiatan    VARCHAR(255)  DEFAULT NULL,
   subkegiatan VARCHAR(255)  DEFAULT NULL,
   kelompok_belanja_id INT   NULL DEFAULT NULL COMMENT 'Soft-FK ke kinerja_kelompok_belanja.id — sub-jenis belanja baris SSK',
+  -- migration-kinerja-ssk-angka: kelompok + rincian RKA per versi
+  kelompok_rekening_id INT  NULL DEFAULT NULL COMMENT 'Soft-FK ke kinerja_kelompok_rekening.id',
+  volume      DECIMAL(18,2) DEFAULT NULL,
+  satuan      VARCHAR(50)   DEFAULT NULL,
+  harga_satuan DECIMAL(18,2) DEFAULT NULL,
+  jumlah      DECIMAL(18,2) NOT NULL DEFAULT 0,
+  jumlah_manual BOOLEAN     NOT NULL DEFAULT FALSE COMMENT 'TRUE = Jumlah diketik manual (lumpsum)',
   pagu        DECIMAL(18,2) NOT NULL DEFAULT 0,
   months      JSON          DEFAULT NULL,
   months_pct  JSON          DEFAULT NULL,
@@ -498,13 +534,15 @@ CREATE TABLE IF NOT EXISTS kinerja_ssk (
   UNIQUE KEY uq_ks_canonical_versi (tahun, sumber, canonical_id, versi_tipe, versi_seq),
   FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
   FOREIGN KEY (parent_versi_id) REFERENCES kinerja_ssk(id) ON DELETE SET NULL,
-  FOREIGN KEY (kelompok_belanja_id) REFERENCES kinerja_kelompok_belanja(id) ON DELETE RESTRICT
+  FOREIGN KEY (kelompok_belanja_id) REFERENCES kinerja_kelompok_belanja(id) ON DELETE RESTRICT,
+  FOREIGN KEY (kelompok_rekening_id) REFERENCES kinerja_kelompok_rekening(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE INDEX idx_ks_tahun_sumber ON kinerja_ssk (tahun, sumber);
 CREATE INDEX idx_ks_versi        ON kinerja_ssk (tahun, sumber, versi_tipe, versi_seq);
 CREATE INDEX idx_ks_canonical    ON kinerja_ssk (canonical_id);
 CREATE INDEX idx_ks_kelompok_belanja ON kinerja_ssk (kelompok_belanja_id);
+CREATE INDEX idx_ks_kelompok_rekening ON kinerja_ssk (kelompok_rekening_id);
 
 -- ─── KINERJA REALISASI NOMENKLATUR ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_nomen (

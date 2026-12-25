@@ -53,7 +53,10 @@ export function emptyMonths(): SskMonths {
 }
 
 export function emptyRekForm(): RekForm {
-  return { uraian: '', uraian_ssk: '', sumber_anggaran: '', program: '', kegiatan: '', subkegiatan: '' };
+  return {
+    uraian: '', uraian_ssk: '', sumber_anggaran: '', program: '', kegiatan: '', subkegiatan: '',
+    kelompok_rekening_id: '', volume: '', satuan: '', harga_satuan: '', jumlah: '', jumlah_manual: false,
+  };
 }
 
 export function initCrrRows(): CrrRow[] {

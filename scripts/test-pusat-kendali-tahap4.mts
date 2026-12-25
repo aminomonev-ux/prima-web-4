@@ -130,7 +130,10 @@ const MENU_TULIS: MenuKinerja[] = ['master', 'rekening', 'rko', 'realisasi', 'tu
   const HARAP: Record<string, MenuKinerja> = {
     'master POST': 'master', 'master/[id] PUT': 'master', 'master/[id] DELETE': 'master', 'master/asal POST': 'master',
     'master/import POST': 'master', 'master/init-renaksi POST': 'master', 'master/lengkapi POST': 'master', 'master/rapikan POST': 'master',
+    'master/isi-indikator POST': 'master', 'master/isi-indikator/import POST': 'master',
+    'kelompok-belanja POST': 'master', 'kelompok-belanja/[id] PUT': 'master', 'kelompok-belanja/[id] DELETE': 'master',
     'rekening PUT': 'rekening', 'rekening/import POST': 'rekening',
+    'kelompok-rekening POST': 'rekening', 'kelompok-rekening/[id] PUT': 'rekening', 'kelompok-rekening/[id] DELETE': 'rekening',
     'ssk PUT': 'rko', 'ssk/perubahan POST': 'rko', 'ssk/import POST': 'rko',
     'realisasi PUT': 'realisasi', 'realisasi/import POST': 'realisasi', 'realisasi/nomen PUT': 'realisasi',
     'realisasi/tutup-bulan POST': 'tutup-bulan', 'pendapatan PUT': 'pendapatan', 'pendapatan/import POST': 'pendapatan', 'reset POST': 'pengaturan',

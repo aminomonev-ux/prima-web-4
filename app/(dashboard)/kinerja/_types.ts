@@ -31,6 +31,15 @@ export interface MasterRow {
   renaksi_indikator_id?: number | null;
 }
 
+export interface KelompokRekeningRow {
+  id: number;
+  tahun: string;
+  sumber: SumberSSK;
+  nama: string;
+  uraian_ssk: string | null;
+  urut: number;
+}
+
 export interface RekeningRow {
   id: number;
   uraian: string;
@@ -39,6 +48,14 @@ export interface RekeningRow {
   program: string | null;
   kegiatan: string | null;
   subkegiatan: string | null;
+  /** Kelompok Rekening Belanja (tahun + sumber sama). NULL = tanpa kelompok. */
+  kelompok_rekening_id?: number | null;
+  volume?: number | null;
+  satuan?: string | null;
+  harga_satuan?: number | null;
+  jumlah?: number;
+  /** TRUE = Jumlah diketik manual (lumpsum), bukan volume x harga_satuan. */
+  jumlah_manual?: boolean;
 }
 
 export interface SskRow {
@@ -49,6 +66,12 @@ export interface SskRow {
   kegiatan: string;
   subkegiatan: string;
   kelompok_belanja_id?: number | null;
+  kelompok_rekening_id?: number | null;
+  volume?: number | null;
+  satuan?: string | null;
+  harga_satuan?: number | null;
+  jumlah?: number;
+  jumlah_manual?: boolean;
   pagu: number;
   months: SskMonths;
   months_pct: SskMonths;
@@ -77,6 +100,8 @@ export interface RealRow {
   kegiatan: string;
   subkegiatan: string;
   uraian_ssk: string;
+  /** Kelompok Rekening dari SSK acuan (opsional — diisi layar/dokumen dari itemSsk). */
+  kelompok_rekening_id?: number | null;
   // Refactor Versi (Checkpoint C): pointer ke SSK canonical (cross-versi)
   ssk_canonical_id?: string;
   ssk_versi_tipe?: 'MURNI' | 'PERUBAHAN';
@@ -158,6 +183,13 @@ export interface RekForm {
   program: string;
   kegiatan: string;
   subkegiatan: string;
+  /** String karena kotak isian; diubah ke angka saat masuk tabel. */
+  kelompok_rekening_id: string;
+  volume: string;
+  satuan: string;
+  harga_satuan: string;
+  jumlah: string;
+  jumlah_manual: boolean;
 }
 
 /** Cermin `LaporanYatim` di lib/kinerja/rekap.ts — realisasi tanpa jangkar SSK. */

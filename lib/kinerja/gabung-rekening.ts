@@ -22,6 +22,13 @@ export interface BarisRekening {
   uraian_ssk:      string | null;
   uraian:          string;
   sumber_anggaran: string | null;
+  /** Kolom opsional kelompok + rincian RKA (berkas PRIMA baru; berkas lama tidak membawanya). */
+  kelompok?:       string | null;
+  volume?:         number | null;
+  satuan?:         string | null;
+  harga_satuan?:   number | null;
+  jumlah?:         number;
+  jumlah_manual?:  boolean;
 }
 
 export type StatusImpor = 'baru' | 'sama' | 'berubah' | 'kembar';
@@ -86,8 +93,23 @@ export function bandingkanRekening(lama: BarisRekening[], berkas: BarisRekening[
     if (idx === undefined) {
       return { baris: b, status: 'baru' as const, idxLama: null, lamaSumber: null, ikut: true };
     }
-    const lamaSumber = lama[idx].sumber_anggaran ?? null;
-    const sama = kunciBagian(lamaSumber) === kunciBagian(b.sumber_anggaran);
+    const lamaBaris = lama[idx];
+    const lamaSumber = lamaBaris.sumber_anggaran ?? null;
+    // Kolom opsional hanya dibandingkan bila BERKAS membawanya — berkas lama tidak
+    // punya Kelompok/Rincian RKA, jadi tidak boleh membuat semua baris terbaca berubah.
+    const samaKelompok = b.kelompok === undefined
+      || kunciBagian(b.kelompok) === kunciBagian(lamaBaris.kelompok);
+    const adaRincian = b.volume !== undefined || b.satuan !== undefined || b.harga_satuan !== undefined
+      || b.jumlah !== undefined || b.jumlah_manual !== undefined;
+    const samaRincian = !adaRincian || (
+      (b.volume ?? null) === (lamaBaris.volume ?? null)
+      && kunciBagian(b.satuan) === kunciBagian(lamaBaris.satuan)
+      && (b.harga_satuan ?? null) === (lamaBaris.harga_satuan ?? null)
+      && (b.jumlah ?? 0) === (lamaBaris.jumlah ?? 0)
+      && !!b.jumlah_manual === !!lamaBaris.jumlah_manual
+    );
+    const sama = kunciBagian(lamaSumber) === kunciBagian(b.sumber_anggaran)
+      && samaKelompok && samaRincian;
     return sama
       ? { baris: b, status: 'sama' as const,    idxLama: idx, lamaSumber, ikut: false }
       : { baris: b, status: 'berubah' as const, idxLama: idx, lamaSumber, ikut: true  };
@@ -106,7 +128,13 @@ export function terapkanTambah(lama: BarisRekening[], hasil: BarisImpor[]): Bari
   for (const h of hasil) {
     if (!h.ikut) continue;
     if (h.status === 'baru') out.push(h.baris);
-    else if (h.status === 'berubah' && h.idxLama !== null) out[h.idxLama] = h.baris;
+    else if (h.status === 'berubah' && h.idxLama !== null) {
+      // Berkas tanpa kolom Kelompok tidak menghapus kelompok baris yang digantinya.
+      const lamaBaris = lama[h.idxLama];
+      out[h.idxLama] = h.baris.kelompok === undefined && lamaBaris.kelompok !== undefined
+        ? { ...h.baris, kelompok: lamaBaris.kelompok }
+        : h.baris;
+    }
   }
   return out;
 }
@@ -120,6 +148,60 @@ export function terapkanTambah(lama: BarisRekening[], hasil: BarisImpor[]): Bari
  */
 export function terapkanTimpa(hasil: BarisImpor[]): BarisRekening[] {
   return hasil.filter(h => h.status !== 'kembar').map(h => h.baris);
+}
+
+export interface KelompokRekeningImpor {
+  id: number;
+  nama: string;
+}
+
+/**
+ * Id kelompok untuk satu baris hasil impor Rekening.
+ *
+ * - Berkas menyebut nama kelompok → id kelompok bernama itu (tanpa peduli huruf
+ *   besar/kecil & spasi); nama yang belum terdaftar tidak ditebak (null).
+ * - Berkas tidak menyebut kelompok (berkas lama / baris lama yang dipertahankan
+ *   mode Tambah) → kelompok_rekening_id baris lama, asal masih ada di daftar.
+ * - `daftar === null` = daftar belum termuat/gagal dimuat → id lama jangan dibuang.
+ */
+export function idKelompokRekeningImpor(
+  namaKelompok: string | null | undefined,
+  idLama: unknown,
+  daftar: readonly KelompokRekeningImpor[] | null,
+): number | null {
+  if (namaKelompok != null && namaKelompok.trim() !== '') {
+    if (!daftar) return null;
+    const cari = namaKelompok.trim().toLowerCase();
+    return daftar.find(k => k.nama.trim().toLowerCase() === cari)?.id ?? null;
+  }
+  if (typeof idLama !== 'number' || !Number.isInteger(idLama) || idLama <= 0) return null;
+  if (daftar === null) return idLama;
+  return daftar.some(k => k.id === idLama) ? idLama : null;
+}
+
+/**
+ * Nama kelompok di baris hasil impor yang belum terdaftar di tahun + sumber ini.
+ * Hanya baris yang akan diterapkan yang dihitung: mode Tambah mengikuti centang
+ * `ikut`, mode Timpa membuang baris kembar. Nama dibandingkan tanpa peduli huruf
+ * besar/kecil & spasi, dan disebut sekali saja walau muncul di banyak baris.
+ */
+export function kelompokAsingImpor(
+  hasil: readonly BarisImpor[],
+  mode: 'timpa' | 'tambah',
+  daftar: readonly { nama: string }[],
+): string[] {
+  const ada = new Set(daftar.map(k => k.nama.trim().toLowerCase()));
+  const terpakai = mode === 'timpa'
+    ? hasil.filter(h => h.status !== 'kembar')
+    : hasil.filter(h => h.ikut);
+  const asing = new Map<string, string>();
+  for (const h of terpakai) {
+    const nama = (h.baris.kelompok ?? '').trim();
+    if (!nama) continue;
+    const kunci = nama.toLowerCase();
+    if (!ada.has(kunci) && !asing.has(kunci)) asing.set(kunci, nama);
+  }
+  return [...asing.values()];
 }
 
 // ─── Master yang belum ada ──────────────────────────────────────────────────

@@ -13,6 +13,7 @@ import { sanitizeImportText } from './kinerja-import';
 import { adalahBarisHiasan, adalahBarisJudul } from '@/lib/shared/impor-tabel';
 import type { BarisRekening } from '@/lib/kinerja/gabung-rekening';
 import type { SumberSSK } from '@/app/(dashboard)/kinerja/_types';
+import { normalAngkaRekening } from '@/lib/kinerja/angka-rekening';
 
 export interface ParseRekeningResult {
   rows:     BarisRekening[];
@@ -26,7 +27,8 @@ export interface ParseRekeningResult {
   mapping:  Partial<Record<Kolom, string>>;
 }
 
-type Kolom = 'program' | 'kegiatan' | 'subkegiatan' | 'uraian_ssk' | 'uraian' | 'sumber_anggaran';
+type Kolom = 'program' | 'kegiatan' | 'subkegiatan' | 'uraian_ssk' | 'uraian' | 'sumber_anggaran'
+  | 'kelompok' | 'volume' | 'satuan' | 'harga_satuan' | 'jumlah';
 type Grid = string[][];
 
 // L67/L-3: xlsx = kontainer zip — batasi sheet & grid supaya berkas jahat tidak
@@ -40,6 +42,7 @@ const MAX_ROWS = 5000;
 
 const MAXLEN: Record<Kolom, number> = {
   program: 255, kegiatan: 255, subkegiatan: 255, uraian_ssk: 255, uraian: 255, sumber_anggaran: 255,
+  kelompok: 255, volume: 40, satuan: 50, harga_satuan: 40, jumlah: 40,
 };
 
 const SUMBER_VALID: SumberSSK[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
@@ -79,6 +82,16 @@ function normHeader(s: string): string {
  */
 function kolomDariJudul(h: string): Kolom | null {
   if (!h || h.length > 40) return null;
+  // Kolom baru (opsional, hasil unduhan PRIMA baru). Diperiksa SEBELUM "rekening/belanja"
+  // supaya "Kelompok Rekening" tidak terbaca sebagai uraian rekening.
+  // Kolom opsional dicocokkan ketat sebagai JUDUL (bukan sekadar memuat kata):
+  // "Kelompok ATK" di sel data tidak boleh dikira judul kolom — bila ikut dihitung,
+  // barisJudul bisa membuang baris data sebagai echo kepala berulang.
+  if (/^kelompok(\s+(rekening|belanja))*$/.test(h)) return 'kelompok';
+  if (/^(volume|vol|qty)(\s|$)/.test(h))            return 'volume';
+  if (/^harga(\s|$)/.test(h))                       return 'harga_satuan';
+  if (/^satuan(\s|$)/.test(h))                      return 'satuan';
+  if (/^jumlah(\s|$)/.test(h))                      return 'jumlah';
   if (/\bsub\s*keg/.test(h))                    return 'subkegiatan';
   if (/\bssk\b/.test(h))                        return 'uraian_ssk';
   // "Jenis Belanja" / "Sub-jenis Belanja" BUKAN Rekening Belanja: keduanya kolom
@@ -95,6 +108,17 @@ function kolomDariJudul(h: string): Kolom | null {
 
 function colLabel(c: number): string {
   return 'Kolom ' + (c < 26 ? String.fromCharCode(65 + c) : `#${c + 1}`);
+}
+
+/** Angka dari sel teks Excel: ribuan titik ("370.000") atau desimal koma ("0,5"). */
+function parseAngkaSel(teks: string): number | null {
+  const bersih = teks.replace(/rp\.?/i, '').replace(/\s/g, '');
+  if (!bersih) return null;
+  let n: number;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(bersih)) n = Number(bersih.replace(/\./g, '').replace(',', '.'));
+  else if (/^-?\d+(,\d+)?$/.test(bersih)) n = Number(bersih.replace(',', '.'));
+  else n = Number(bersih.replace(/,/g, ''));
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /** Baris yang isinya judul kolom, bukan data: minimal 3 sel mengenai kolom berbeda. */
@@ -192,6 +216,19 @@ function gridKeBaris(grid: Grid, source: string, sumberSheet: SumberSSK | null):
     if (barisJudul(grid[r])) continue;
     if (rows.length >= MAX_ROWS) { terpotong = true; break; }
 
+    const volume = parseAngkaSel(ambil(grid[r], cols, 'volume'));
+    const harga = parseAngkaSel(ambil(grid[r], cols, 'harga_satuan'));
+    const jumlahFile = parseAngkaSel(ambil(grid[r], cols, 'jumlah'));
+    const satuan = ambil(grid[r], cols, 'satuan') || null;
+    const kelompok = ambil(grid[r], cols, 'kelompok') || null;
+    const adaAngka = volume !== null || harga !== null || jumlahFile !== null || satuan !== null;
+    const angka = adaAngka ? normalAngkaRekening({
+      volume, satuan, harga_satuan: harga,
+      jumlah: jumlahFile ?? undefined,
+      // Jumlah berkas yang tidak sama dengan volume x harga = lumpsum (angka berkas dipakai).
+      jumlah_manual: jumlahFile !== null && (volume === null || harga === null
+        || Math.round((volume ?? 0) * (harga ?? 0)) !== jumlahFile),
+    }) : null;
     rows.push({
       program:         prog || null,
       kegiatan:        ambil(grid[r], cols, 'kegiatan') || null,
@@ -199,6 +236,11 @@ function gridKeBaris(grid: Grid, source: string, sumberSheet: SumberSSK | null):
       uraian_ssk:      ssk || null,
       uraian,
       sumber_anggaran: ambil(grid[r], cols, 'sumber_anggaran') || null,
+      ...(kelompok ? { kelompok } : {}),
+      ...(angka ? {
+        volume: angka.volume, satuan: angka.satuan, harga_satuan: angka.harga_satuan,
+        jumlah: angka.jumlah, jumlah_manual: angka.jumlah_manual,
+      } : {}),
     });
   }
   if (terpotong) warnings.push(`Berkas berisi lebih dari ${MAX_ROWS} baris — hanya ${MAX_ROWS} pertama yang diambil.`);

@@ -21,8 +21,8 @@ import { parseRekeningImport, sumberDariNama } from '../lib/data/kinerja-import-
 import { parseMasterImport, tipeDariSheet } from '../lib/data/kinerja-import-master';
 import {
   bandingkanRekening, ringkasImpor, terapkanTambah, terapkanTimpa,
-  masterKurang, bandingkanMaster, ikutiEjaanMaster,
-  type BarisRekening, type MasterTersedia,
+  idKelompokRekeningImpor, kelompokAsingImpor, masterKurang, bandingkanMaster, ikutiEjaanMaster,
+  type BarisRekening, type BarisImpor, type MasterTersedia,
 } from '../lib/kinerja/gabung-rekening';
 
 let lulus = 0, gagal = 0;
@@ -155,6 +155,54 @@ const br = (uraian: string, sumber: string | null, ssk = 'SSK'): BarisRekening =
   // Impor dua kali berturut-turut tidak boleh menambah apa pun.
   const kedua = terapkanTambah(tambah, bandingkanRekening(tambah, berkas));
   cek('impor kedua kalinya: nol baris bertambah', tambah.length, kedua.length);
+}
+{
+  // F9: berkas tanpa kolom Kelompok tidak menghapus kelompok baris yang digantinya.
+  const lama = [{ ...br('Belanja B', 'APBD'), kelompok: 'Kelompok Lama' }];
+  const tambah = terapkanTambah(lama, bandingkanRekening(lama, [br('Belanja B', 'BLUD')]));
+  cek('Tambahkan: baris berubah mempertahankan kelompok bila berkas tidak membawanya',
+    'Kelompok Lama', tambah[0].kelompok);
+  const timpa = terapkanTimpa(bandingkanRekening(lama, [{ ...br('Belanja B', 'BLUD'), kelompok: 'Kelompok Baru' }]));
+  cek('Timpa dengan kolom Kelompok memakai nilai berkas', 'Kelompok Baru', timpa[0].kelompok);
+}
+{
+  // F9b: nama kelompok di berkas dipetakan ke id kelompok tahun+sumber yang terbuka.
+  const daftar = [{ id: 7, nama: 'Belanja Pegawai' }, { id: 9, nama: 'Belanja Barang' }];
+  cek('kelompok berkas cocok tanpa peduli huruf/spasi', 7,
+    idKelompokRekeningImpor('  belanja pegawai ', undefined, daftar));
+  cek('kelompok berkas yang belum terdaftar tidak menebak id', null,
+    idKelompokRekeningImpor('Kelompok Baru', 7, daftar));
+  cek('baris lama tanpa nama kelompok mempertahankan id lama yang sah', 9,
+    idKelompokRekeningImpor(undefined, 9, daftar));
+  cek('baris lama dengan id kelompok yang sudah dihapus jadi null', null,
+    idKelompokRekeningImpor(undefined, 99, daftar));
+  cek('daftar belum termuat: id lama tidak dibuang', 9,
+    idKelompokRekeningImpor(undefined, 9, null));
+}
+{
+  // F9c: peringatan kelompok asing mengikuti baris yang benar-benar akan diterapkan.
+  const daftar = [{ id: 7, nama: 'Belanja Pegawai' }];
+  const h = (kelompok: string | undefined, ikut: boolean, status: BarisImpor['status'] = 'baru'): BarisImpor => ({
+    baris: { ...br(`Rek ${kelompok ?? 'tanpa'}`, 'APBD'), ...(kelompok !== undefined ? { kelompok } : {}) },
+    status, idxLama: null, lamaSumber: null, ikut,
+  });
+  cek('kelompok asing: nama cocok huruf/spasi bukan asing', [],
+    kelompokAsingImpor([h(' belanja pegawai ', true)], 'timpa', daftar));
+  cek('kelompok asing: unik tanpa peduli huruf, urut kemunculan', ['Kelompok Baru', 'Kelompok Lain'],
+    kelompokAsingImpor([h('Kelompok Baru', true), h('kelompok baru', true), h('Kelompok Lain', true), h(undefined, true)], 'timpa', daftar));
+  cek('kelompok asing: Timpa abaikan kembar, ikut baris sama', ['Kelompok Sama'],
+    kelompokAsingImpor([
+      h('Kelompok Kembar', false, 'kembar'),
+      h('Kelompok Sama', false, 'sama'),
+      h('Belanja Pegawai', false, 'sama'),
+    ], 'timpa', daftar));
+  cek('kelompok asing: Tambah hanya baris tercentang', ['Kelompok Dicentang'],
+    kelompokAsingImpor([
+      h('Kelompok Kembar', false, 'kembar'),
+      h('Kelompok Dicentang', true, 'baru'),
+      h('Kelompok Dilepas', false, 'baru'),
+      h('Belanja Pegawai', true, 'berubah'),
+    ], 'tambah', daftar));
 }
 {
   // Beda spasi/huruf besar-kecil bukan baris baru.

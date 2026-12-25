@@ -331,7 +331,7 @@ ok('P11 baris JUMLAH berkas dari lib yang sama dengan layar',
 // Gaya resmi bersama: PDF & Excel detail = SATU dokDetailBulan, jadi catatannya ditulis sekali.
 ok('P11b catatan yatim dipakai PDF dan Excel',
    (exP.match(/catatanYatimBulan\(hitungJumlahBulan\(rows\), versi\)/g) || []).length === 1
-   && (exP.match(/dokDetailBulan\(barisBulan, sumber, b, tahun, versi, ttd, kelompok\)/g) || []).length === 2);
+   && (exP.match(/dokDetailBulan\(barisBulan, sumber, b, tahun, versi, ttd, kelompok(?:, kelompokRekening)?\)/g) || []).length === 2);
 // Diperiksa pada PEMANGGILANNYA, bukan keberadaan teksnya: melepas panggilan
 // `tandaTangan(...)` tetap meninggalkan fungsinya lengkap dengan kata-katanya,
 // dan nama rumah sakit juga muncul di kop REKAP — dua-duanya lulus tanpa menguji
@@ -369,7 +369,7 @@ ok('P15 sumber tanpa baris tidak melahirkan sheet kosong',
 // Resep pemuatan Rekap pindah ke lib/kinerja/muat-rekap.ts (2026-10-14) — dipakai layar
 // Cetak DAN tabel tertaut LKJIP. Pemeriksaan resepnya membaca berkas itu.
 ok('P16 baris ditandai sumbernya di muatBahanRekap',
-   /\.map\(r => \(\{ \.\.\.r, sumber: s \}\)\)/.test(
+   /\.map\(r => \(\{[\s\S]*?\.\.\.r, sumber: s,[\s\S]*?kelompok_rekening_id:/.test(
      readFileSync('lib/kinerja/muat-rekap.ts', 'utf8')));
 ok('P17 tanpa sumber dicentang, hasilnya rekap saja seperti sebelumnya',
    /exportBundelExcel\(\{ \.\.\.paramRekap\(\), detail: d \}\) : exportRekapExcel\(paramRekap\(\)\)/.test(ctP));
@@ -394,7 +394,7 @@ ok('Q3 kop Excel di-merge selebar jumlah kolom',
    /const kol = dok\.kolom\.length/.test(readFileSync('lib/shared/tabel-dokumen.ts', 'utf8')) && /kopDokExcel\(ws, kol, dok\.kop, sanitizeCell\)/.test(readFileSync('lib/shared/tabel-dokumen.ts', 'utf8')) &&
    /kolom: REKAP_HEADER\.map\(/.test(exQ));
 ok('Q3b kop Excel detail juga memakai jumlah kolom, bukan angka mati',
-   /kolom: DETAIL_BULAN_HEADER\.map\(/.test(exQ));
+   /kolom: (?:DETAIL_BULAN_HEADER|header)\.map\(/.test(exQ));
 
 ok('Q4 baris tebal di rekap ikut ditebalkan di Excel',
    /tebal: b\.tebal,/.test(exQ) && /tebal: !!b\.tebal \|\|/.test(readFileSync('lib/shared/tabel-dokumen.ts', 'utf8')));
@@ -405,7 +405,7 @@ ok('Q5 sheet detail Excel satu blok per bulan',
    /for \(const b of bulanDipakai\)/.test(exQ));
 ok('Q6 tiap blok punya kop, header, JUMLAH, dan tanda tangan',
    /kop: kopDetail\(sumber, bulan, tahun, versi, kelompok\)/.test(exQ) &&
-   /kolom: DETAIL_BULAN_HEADER\.map\(/.test(exQ) &&
+   /kolom: (?:DETAIL_BULAN_HEADER|header)\.map\(/.test(exQ) &&
    /\{ sel, total: true \}/.test(exQ) &&
    /ttd: ttdKinerja\(/.test(exQ));
 ok('Q7 ada pemisah halaman antar bulan, bukan di bulan pertama',
@@ -744,7 +744,7 @@ console.log('\n── R. Format angka Excel: notasi ilmiah tidak boleh muncul �
   // Rekap dipakai TIGA kali (Excel satuan, PDF, bundel) — dicacah, bukan ditanya "ada?".
   eq('R8 Excel satuan, PDF, dan bundel memakai dokRekap', (ex.match(/dokRekap\(params\)/g) || []).length, 3);
   ok('R9 sheet Data memakai DETAIL_JENIS', /kolom\(j, DETAIL_JENIS\[i\]/.test(ex));
-  ok('R10 blok per-bulan memakai DETAIL_BULAN_JENIS', /kolom\(j, DETAIL_BULAN_JENIS\[i\], DETAIL_BULAN_LEBAR\[i\]\)/.test(ex));
+  ok('R10 blok per-bulan memakai DETAIL_BULAN_JENIS', /kolom\(j, (?:DETAIL_BULAN_JENIS|jenis)\[i\], (?:DETAIL_BULAN_LEBAR|lebar)\[i\]\)/.test(ex));
   ok('R11 tak ada lagi penulis lembar lama (addSheetFromAoa/numFmts) — semua lewat tulisTabelExcel',
      !/addSheetFromAoa\(|numFmts:/.test(ex) && /rupiah: RUPIAH/.test(readFileSync('lib/shared/tabel-dokumen.ts', 'utf8')) && /persen: '0\.00'/.test(readFileSync('lib/shared/tabel-dokumen.ts', 'utf8')));
 }
@@ -1992,7 +1992,7 @@ console.log('\n-- AE. Memilih versi SSK saat mencetak Rekap --');
      && XT.catatanTanpaVersi([{ sumber: 'GAJI', tipe: 'MURNI', seq: 0 }], 'murni') === null);
   const ctTtd = bersihkanKomentar(readFileSync('app/(dashboard)/kinerja/_tabs/CetakTab.tsx', 'utf8'));
   ok('AE28d layar: satu centang mengatur Excel, PDF, bundel, Detail, dan blok tanda tangan layar',
-     /ttd: pakaiTtd,/.test(ctTtd) && (ctTtd.match(/versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok \}\)/g) || []).length === 2
+     /ttd: pakaiTtd,/.test(ctTtd) && (ctTtd.match(/versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok(?:, kelompokRekening: \w+)? \}\)/g) || []).length === 2
      && /\{pakaiTtd && <div/.test(ctTtd) && (ctTtd.match(/onChange=\{e => setPakaiTtd\(e\.target\.checked\)\}/g) || []).length === 3); // detail, rekap, per indikator
 
   const exAE = bersihkanKomentar(readFileSync('app/(dashboard)/kinerja/_exports.ts', 'utf8'));

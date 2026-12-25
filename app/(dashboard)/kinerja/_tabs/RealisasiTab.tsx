@@ -4,13 +4,14 @@
 // State realisasi (sumber, bulan, rows) TIDAK lokal — di-share dengan CetakTab
 // (rekap mode konsumsi realisasiAllRows). Tetap di shell, di-pass via props.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import { fetchJson } from '@/lib/shared/api';
 import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import { InputNominal } from '@/components/ui/input-nominal';
-import type { SumberSSK, RealRow, SskRow, RealInputField } from '../_types';
+import type { SumberSSK, RealRow, SskRow, RealInputField, KelompokRekeningRow } from '../_types';
+import { kelompokkanRekening, totalJumlah } from '@/lib/kinerja/angka-rekening';
 import { SUMBER_LIST, SSK_THEME, MONTH_SHORT, MONTH_LABELS, recalcAllRealisasi } from '../_utils';
 import { exportRealisasiExcel, exportRealisasiPdf } from '../_exports';
 import { versiCetak } from '@/lib/kinerja/versi';
@@ -110,6 +111,14 @@ export default function RealisasiTab({
   // §23 Lampirkan: hasil parse dari chat Rima (RAM store) → preload modal tanpa unggah ulang.
   const lampir = useLampir();
   const [preload, setPreload] = useState<{ data: LampirRealisasiData; name: string } | null>(null);
+  const [kelompokRek, setKelompokRek] = useState<KelompokRekeningRow[]>([]);
+  const muatKelompokRek = useCallback(async () => {
+    try {
+      const d = await fetchJson<unknown>(`/api/kinerja/kelompok-rekening?tahun=${tahun}&sumber=${realisasiSumber}`);
+      if (d.ok) setKelompokRek(((d as unknown as { rows?: KelompokRekeningRow[] }).rows) ?? []);
+    } catch { /* judul kelompok opsional — tabel realisasi tetap jalan */ }
+  }, [tahun, realisasiSumber]);
+  useEffect(() => { queueMicrotask(() => void muatKelompokRek()); }, [muatKelompokRek]);
 
   /**
    * Snapshot yang jadi asal isi layar — ikut body Simpan, berhenti di detail
@@ -197,6 +206,8 @@ export default function RealisasiTab({
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
   const cAutoBg      = isLight ? 'rgba(139,92,246,.05)' : 'rgba(12,68,124,.2)';
   const theme = SSK_THEME[realisasiSumber];
+  const cTableSubBg = isLight ? 'rgba(139,92,246,.06)' : 'rgba(12,68,124,.5)';
+  const cGold = isLight ? '#854F0B' : '#FAC775';
 
   // ─── Handlers ────────────────────────────────────────────────────────────
   function updateRealInput(idx: number, field: RealInputField, val: string | number) {
@@ -515,13 +526,32 @@ export default function RealisasiTab({
   // mengekspor setahun sementara tabel di bawahnya cuma memperlihatkan sebulan,
   // dan tidak ada apa pun di berkasnya yang menyebutkan bedanya.
   const versiUnduh = versiCetak(versiItems, sskVersi.tipe, sskVersi.seq);
-  const doExportRealisasiExcel = () => exportRealisasiExcel({ rows: realisasiRows, sumber: realisasiSumber, tahun, bulan: [realisasiBulan], versi: versiUnduh });
-  const doExportRealisasiPdf   = () => exportRealisasiPdf  ({ rows: realisasiRows, sumber: realisasiSumber, tahun, bulan: [realisasiBulan], versi: versiUnduh });
+  const kelompokCidRow = new Map(sskRows.filter(s => s.canonical_id).map(s => [s.canonical_id as string, s.kelompok_rekening_id ?? null]));
+  const rowsExport = realisasiRows.map(r => ({
+    ...r, kelompok_rekening_id: r.ssk_canonical_id ? (kelompokCidRow.get(r.ssk_canonical_id) ?? null) : null,
+  }));
+  const doExportRealisasiExcel = () => exportRealisasiExcel({ rows: rowsExport, sumber: realisasiSumber, tahun, bulan: [realisasiBulan], kelompokRekening: kelompokRek, versi: versiUnduh });
+  const doExportRealisasiPdf   = () => exportRealisasiPdf  ({ rows: rowsExport, sumber: realisasiSumber, tahun, bulan: [realisasiBulan], kelompokRekening: kelompokRek, versi: versiUnduh });
 
   // ─── Render ──────────────────────────────────────────────────────────────
   const bulanRowsWithIdx = realisasiRows
     .map((r, i) => ({ row: r, idx: i }))
     .filter(({ row }) => row.bulan === realisasiBulan);
+  const nomorBulan = new Map(bulanRowsWithIdx.map((x, i) => [x.idx, i]));
+  // Kelompok Rekening ikut tampil sebagai baris judul + total (Opsi UI 1).
+  const kelompokCid = new Map(sskRows.filter(s => s.canonical_id).map(s => [s.canonical_id as string, s.kelompok_rekening_id ?? null]));
+  const grupBulan = kelompokkanRekening(
+    bulanRowsWithIdx.map(({ row, idx }) => ({
+      ...row, idx,
+      kelompok_rekening_id: row.ssk_canonical_id ? (kelompokCid.get(row.ssk_canonical_id) ?? null) : null,
+      volume: null, harga_satuan: null, jumlah: row.pagu_awal || 0, jumlah_manual: true,
+    })),
+    kelompokRek,
+  ).map(g => ({
+    ...g,
+    total: totalJumlah(g.anak),
+    real: g.anak.reduce((s, a) => s + (a.real_keuangan || 0), 0),
+  })).filter(g => g.anak.length > 0);
 
   // Rekening yatim dilaporkan, bukan didiamkan: uangnya nyata tapi tidak punya
   // pagu sebagai pembagi, jadi rekap Cetak mengeluarkannya dari hitungan.
@@ -790,7 +820,7 @@ export default function RealisasiTab({
                     {h}<span style={{ display:'block', fontSize:'8px', fontWeight:500, color:cTextSub, letterSpacing:0 }}>otomatis</span>
                   </th>
                 ))}
-                {canEdit && <th style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', textAlign:'center', fontWeight:700, fontSize:'10px', textTransform:'uppercase', color: isLight?'#5B21B6':'#E6F1FB', position:'sticky', right:0, zIndex:2 }}>Aksi</th>}
+                {canEdit && <th className="kinerja-th-aksi" style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', textAlign:'center', fontWeight:700, fontSize:'10px', textTransform:'uppercase', color: isLight?'#5B21B6':'#E6F1FB', position:'sticky', right:0, zIndex:2 }}>Aksi</th>}
               </tr>
             </thead>
             <tbody>
@@ -804,7 +834,25 @@ export default function RealisasiTab({
                   </td>
                 </tr>
               )}
-              {bulanRowsWithIdx.map(({ row, idx }, ri) => (
+              {grupBulan.map(g => (
+                <Fragment key={g.id ?? 'tanpa'}>
+                <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
+                  <td colSpan={canEdit ? 16 : 15} style={{ padding:'6px 10px' }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
+                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                        {g.nama}
+                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
+                      </span>
+                      <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
+                        {g.anak.length} rekening · Pagu Rp {fmtNum(g.total)} · Real Rp {fmtNum(g.real)}
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+                {g.anak.map(row => {
+                const idx = row.idx;
+                const ri = nomorBulan.get(idx) ?? 0;
+                return (
                 <tr key={idx} style={{ background: ri%2===0 ? cRowEven : cRowOdd }}>
                   <td style={{ padding:'5px 8px', borderBottom:cBorderHair, textAlign:'center', color:cTextSub, fontWeight:600 }}>{ri+1}</td>
                   <td style={{ padding:'5px 6px', borderBottom:cBorderHair }}>
@@ -870,6 +918,9 @@ export default function RealisasiTab({
                     </td>
                   )}
                 </tr>
+                );
+                })}
+                </Fragment>
               ))}
             </tbody>
           </table>

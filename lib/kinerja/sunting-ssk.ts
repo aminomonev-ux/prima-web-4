@@ -17,6 +17,12 @@ export interface BarisSskSunting {
   kegiatan?:     string | null
   subkegiatan?:  string | null
   kelompok_belanja_id?: number | null
+  kelompok_rekening_id?: number | null
+  volume?:       number | string | null
+  satuan?:       string | null
+  harga_satuan?: number | string | null
+  jumlah?:       number | string | null
+  jumlah_manual?: boolean | null
   pagu?:         number | string | null
   months?:       Record<string, unknown> | null
   is_nullified?: boolean | null
@@ -28,6 +34,8 @@ function sidik(r: BarisSskSunting): string {
     String(r.canonical_id ?? ''), String(r.uraian_ssk ?? ''), String(r.uraian ?? ''),
     String(r.program ?? ''), String(r.kegiatan ?? ''), String(r.subkegiatan ?? ''),
     r.kelompok_belanja_id ?? null,
+    r.kelompok_rekening_id ?? null, sen(r.volume), String(r.satuan ?? ''),
+    sen(r.harga_satuan), sen(r.jumlah), !!r.jumlah_manual,
     sen(r.pagu), ...KUNCI_BULAN_SSK.map(k => sen(r.months?.[k])), !!r.is_nullified,
   ])
 }

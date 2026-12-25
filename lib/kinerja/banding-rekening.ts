@@ -12,6 +12,12 @@ export interface BarisRekeningBanding {
   program?:         string | null
   kegiatan?:        string | null
   subkegiatan?:     string | null
+  kelompok_rekening_id?: number | null
+  volume?:          number | null
+  satuan?:          string | null
+  harga_satuan?:    number | null
+  jumlah?:          number | null
+  jumlah_manual?:   boolean | null
 }
 
 /** Kolom yang diketik/diimpor orang. `id` diabaikan — server memberinya ulang tiap Simpan. */
@@ -19,6 +25,8 @@ function sidik(r: BarisRekeningBanding): string {
   return JSON.stringify([
     String(r.uraian ?? ''), String(r.uraian_ssk ?? ''), String(r.sumber_anggaran ?? ''),
     String(r.program ?? ''), String(r.kegiatan ?? ''), String(r.subkegiatan ?? ''),
+    r.kelompok_rekening_id ?? null, r.volume ?? null, String(r.satuan ?? ''),
+    r.harga_satuan ?? null, r.jumlah ?? null, r.jumlah_manual === true,
   ])
 }
 

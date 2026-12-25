@@ -487,7 +487,7 @@ bab('M. Bentuk kode — modal & route');
   benar('mode bawaan Tambahkan (Timpa bisa mengosongkan & meng-yatim-kan)', /useState<Mode>\('tambah'\)/.test(md));
   benar('Terapkan mati kalau tidak ada baris siap', /disabled=\{busy \|\| !baca \|\| siap === 0\}/.test(md));
   benar('peringatan berkas Perubahan di versi MURNI', /\{berkasPerubahan && versiLabel === 'MURNI' && \(/.test(md));
-  benar('pilihan pasangan diteruskan ke pencocok', /bandingkanRko\(rowsSekarang, rekeningRows, rowsBerkas, pasangan\)/.test(md));
+  benar('pilihan pasangan diteruskan ke pencocok', /bandingkanRko\(rowsSekarang, rekeningRows, rowsBerkas, pasangan(?:, kelompokRekening)?\)/.test(md));
   benar('Timpa menyebut realisasi yang jadi yatim', /jadi yatim/.test(md));
   benar('route memvalidasi pemetaan dengan Zod sebelum dipakai', /PetaRkoSchema\.safeParse\(json\)/.test(rt) && /parseRkoImport\(buf, paksa\)/.test(rt));
 }

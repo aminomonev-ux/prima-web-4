@@ -132,6 +132,7 @@ const skorPagu = (h: string) => (/\bpagu\b/.test(h) ? 3 : /\bdpa\b/.test(h) ? 2 
 function petaKolom(baris: string[]): Peta | null {
   let uraian = -1, sUraian = 0, pagu = -1, sPagu = 0, kode = -1;
   const bulan: (number | null)[] = KUNCI_BULAN.map(() => null);
+  let kelompok: number | null = null, volume: number | null = null, satuan: number | null = null, harga: number | null = null;
 
   for (let c = 0; c < baris.length; c++) {
     const h = normHeader(baris[c] ?? '');
@@ -143,6 +144,10 @@ function petaKolom(baris: string[]): Peta | null {
 
     if (/\bkode\b|\bkd\b|\bkorek\b/.test(h)) { if (kode < 0) kode = c; continue; }
     if (/\bsumber\b|\bssk\b/.test(h)) continue;
+    if (/\bkelompok\b/.test(h)) { if (kelompok === null) kelompok = c; continue; }
+    if (/\bvolume\b|\bvol\b|\bqty\b/.test(h)) { if (volume === null) volume = c; continue; }
+    if (/\bsatuan\b/.test(h)) { if (satuan === null) satuan = c; continue; }
+    if (/\bharga\b/.test(h)) { if (harga === null) harga = c; continue; }
 
     const sp = skorPagu(h);
     if (sp > 0) { if (sp > sPagu) { pagu = c; sPagu = sp; } continue; }
@@ -153,7 +158,7 @@ function petaKolom(baris: string[]): Peta | null {
   // Tanpa nama baris tidak ada yang bisa dicocokkan; tanpa satu pun bulan berkas
   // itu bukan RKO. Pagu boleh tidak ada — beberapa berkas hanya membawa jadwal.
   if (uraian < 0 || bulan.every(x => x === null)) return null;
-  return { uraian, pagu: pagu < 0 ? null : pagu, kode: kode < 0 ? null : kode, bulan };
+  return { uraian, pagu: pagu < 0 ? null : pagu, kode: kode < 0 ? null : kode, bulan, kelompok, volume, satuan, harga };
 }
 
 const skorPeta = (p: Peta) => p.bulan.filter(x => x !== null).length * 2 + 3 + (p.pagu !== null ? 2 : 0) + (p.kode !== null ? 1 : 0);
@@ -256,7 +261,10 @@ function bacaSheet(grid: Grid, nama: string, paksa?: PetaRko): { hasil: ParseRko
   const kosong = { hasil: { rows: [], warnings, sumberSheet, source, mapping: { uraian: '-', pagu: '-', bulan: [] }, peta: kosongPeta, kolom: [], kelompok: [] }, skor: 0 };
 
   const header = paksa
-    ? { row: paksa.header, dua: paksa.dua, peta: { uraian: paksa.uraian, kode: paksa.kode, pagu: paksa.pagu, bulan: paksa.bulan }, skor: 1 }
+    ? { row: paksa.header, dua: paksa.dua, peta: {
+      uraian: paksa.uraian, kode: paksa.kode, pagu: paksa.pagu, bulan: paksa.bulan,
+      kelompok: paksa.kelompok ?? null, volume: paksa.volume ?? null, satuan: paksa.satuan ?? null, harga: paksa.harga ?? null,
+    }, skor: 1 }
     : cariHeader(teks);
   if (!header) return kosong;
 
@@ -289,13 +297,33 @@ function bacaSheet(grid: Grid, nama: string, paksa?: PetaRko): { hasil: ParseRko
     }, {} as SskMonths);
     const pagu = peta.pagu !== null ? angkaRko(mentah[r][peta.pagu]) : 0;
     const kode = peta.kode !== null ? sanitizeImportText(teks[r][peta.kode] ?? '').slice(0, 64) : '';
-    calon.push({ uraian, pagu, months, ...(kode ? { kode } : {}), rumus: peta.pagu !== null && adaRumus(mentah[r][peta.pagu]) });
+    const kelompok = peta.kelompok != null ? sanitizeImportText(teks[r][peta.kelompok] ?? '').slice(0, 255) : '';
+    // Sel opsional kosong = tidak disebut berkas (undefined), bukan 0/'' — supaya
+    // jatuh ke angka rincian Rekening yang sudah ada, bukan menimpa dengan nol.
+    const selBerisi = (c: number | null | undefined) => c != null && (teks[r][c] ?? '').trim() !== '';
+    const volume = selBerisi(peta.volume) ? angkaRko(mentah[r][peta.volume as number]) : undefined;
+    const satuan = selBerisi(peta.satuan) ? sanitizeImportText(teks[r][peta.satuan as number] ?? '').slice(0, 50) : undefined;
+    const harga_satuan = selBerisi(peta.harga) ? angkaRko(mentah[r][peta.harga as number]) : undefined;
+    calon.push({
+      uraian, pagu, months, ...(kode ? { kode } : {}),
+      ...(kelompok ? { kelompok_rekening: kelompok } : {}),
+      ...(volume !== undefined ? { volume } : {}),
+      ...(satuan !== undefined ? { satuan } : {}),
+      ...(harga_satuan !== undefined ? { harga_satuan } : {}),
+      rumus: peta.pagu !== null && adaRumus(mentah[r][peta.pagu]),
+    });
   }
   if (terpotong) warnings.push(`Berkas berisi lebih dari ${MAX_ROWS} baris — hanya ${MAX_ROWS} pertama yang diambil.`);
 
   const nilai = (b: BarisRko) => (peta.pagu !== null ? b.pagu : Object.values(b.months).reduce((s, v) => s + v, 0));
   const kel = tandaiKelompok(calon.map(b => ({ uraian: b.uraian, kode: b.kode ?? '', nilai: nilai(b), rumus: b.rumus })));
-  const rows = calon.flatMap((b, i) => (kel[i] ? [] : [{ uraian: b.uraian, pagu: b.pagu, months: b.months, ...(b.kode ? { kode: b.kode } : {}) }]));
+  const rows = calon.flatMap((b, i) => (kel[i] ? [] : [{
+    uraian: b.uraian, pagu: b.pagu, months: b.months, ...(b.kode ? { kode: b.kode } : {}),
+    ...(b.kelompok_rekening ? { kelompok_rekening: b.kelompok_rekening } : {}),
+    ...(b.volume !== undefined ? { volume: b.volume } : {}),
+    ...(b.satuan !== undefined ? { satuan: b.satuan } : {}),
+    ...(b.harga_satuan !== undefined ? { harga_satuan: b.harga_satuan } : {}),
+  }]));
   const kelompok = calon.flatMap((b, i) => (kel[i] ? [{ uraian: b.uraian, nilai: nilai(b) }] : []));
 
   return {

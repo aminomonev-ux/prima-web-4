@@ -24,6 +24,7 @@ import { sumberTanpaVersi, namaBerkasRekap, imbuhanBerkasVersi, imbuhanBerkasVer
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
 import { adaTargetPerubahan, targetBerlaku, capaianPendapatan } from '@/lib/kinerja/pendapatan-perubahan';
 import { petaKelompokSsk, kelompokUntukRekening, kelompokUntukSsk, type BarisKelompokSsk, type KelompokBelanjaRingkas } from '@/lib/kinerja/kelompok-belanja';
+import type { KelompokRekeningRingkas } from '@/lib/kinerja/angka-rekening';
 
 /** Teks kaki halaman tiap berkas ("PRIMA - E-ANGGARAN"). */
 export const MODUL_KINERJA = 'E-ANGGARAN';
@@ -80,15 +81,25 @@ export const teksBarisPdf = (dok: DokTabel): string[][] => dok.baris.map(b => do
 export function dokSsk(
   rows: SskRow[], sumber: SumberSSK, tahun: string, versi?: string,
   kelompokBelanja?: KelompokBelanjaRingkas[],
+  kelompokRekening?: KelompokRekeningRingkas[],
 ): DokTabel {
   const jumlah = (f: (r: SskRow) => number) => rows.reduce((t, r) => t + (Number(f(r)) || 0), 0);
   const paguTotal = jumlah(r => r.pagu);
   const persenDari = (rp: number) => (paguTotal ? Math.round((rp / paguTotal) * 10000) / 100 : 0);
   const master = kelompokBelanja ?? null;
+  // Kolom kelompok + rincian RKA hanya muncul bila daftar kelompok diberikan (unduhan layar RKO).
+  const pakaiKel = Array.isArray(kelompokRekening);
+  const petaKel = new Map((kelompokRekening ?? []).map(k => [k.id, k.nama]));
   const kolomDasar: KolomDok[] = [
     kolom('No', 'nomor'), kolom('Uraian SSK', 'teks', 22), kolom('Uraian', 'uraian', 34),
   ];
   if (master) kolomDasar.push(kolom('Jenis Belanja', 'teks', 20), kolom('Sub-jenis Belanja', 'teks', 24));
+  if (pakaiKel) {
+    kolomDasar.push(
+      kolom('Kelompok Rekening', 'teks', 26), kolom('Volume', 'desimal', 12), kolom('Satuan', 'teks', 14),
+      kolom('Harga Satuan', 'rupiah', 16),
+    );
+  }
   kolomDasar.push(kolom('Pagu (Rp)', 'rupiah', 16),
     ...MONTHS_KEYS.flatMap((_, i) => [kolom(`Target ${MONTH_SHORT[i]}`, 'rupiah', 14), kolom(`% ${MONTH_SHORT[i]}`, 'persen', 8)]),
     kolom('Total (Rp)', 'rupiah', 16), kolom('Total %', 'persen', 9));
@@ -99,13 +110,17 @@ export function dokSsk(
       ...rows.map((r, i): BarisDok => {
         const sel: (string | number)[] = [i + 1, r.uraian_ssk, r.uraian];
         if (master) { const k = kelompokUntukSsk(r, master); sel.push(k.jenis, k.sub); }
+        if (pakaiKel) {
+          const namaKel = r.kelompok_rekening_id != null ? (petaKel.get(r.kelompok_rekening_id) ?? '') : '';
+          sel.push(namaKel, r.volume ?? '', r.satuan ?? '', r.harga_satuan ?? '');
+        }
         sel.push(r.pagu,
           ...MONTHS_KEYS.flatMap(m => [r.months[m] || 0, r.months_pct[m] || 0]),
           r.total, r.total_pct);
         return { sel };
       }),
       ...(rows.length ? [{ total: true, sel: [
-        '', '', 'JUMLAH', ...(master ? ['', ''] : []), paguTotal,
+        '', '', 'JUMLAH', ...(master ? ['', ''] : []), ...(pakaiKel ? ['', '', '', ''] : []), paguTotal,
         ...MONTHS_KEYS.flatMap(m => { const v = jumlah(r => r.months[m]); return [v, persenDari(v)]; }),
         jumlah(r => r.total), persenDari(jumlah(r => r.total)),
       ] } satisfies BarisDok] : []),
@@ -115,12 +130,12 @@ export function dokSsk(
 }
 
 /** Workbook RKO — tombol Unduh RKO DAN salinan Drive (lib/data/laporan-drive-kinerja.ts). */
-export function buatWorkbookSsk(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[] }) {
-  const { rows, sumber, tahun, versi, kelompokBelanja } = params;
-  return workbookSatuLembar(dokSsk(rows, sumber, tahun, versi, kelompokBelanja), `SSK ${sumber}`);
+export function buatWorkbookSsk(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
+  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
+  return workbookSatuLembar(dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening), `SSK ${sumber}`);
 }
 
-export async function exportSskExcel(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[] }) {
+export async function exportSskExcel(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
   await downloadWorkbook(await buatWorkbookSsk(params), `SSK-${params.sumber}-${params.tahun}.xlsx`);
 }
 
@@ -129,9 +144,9 @@ export function barisSskPdf(rows: SskRow[], kelompokBelanja?: KelompokBelanjaRin
   return teksBarisPdf(dokSsk(rows, 'GAJI', '', undefined, kelompokBelanja)).slice(0, rows.length);
 }
 
-export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[] }) {
-  const { rows, sumber, tahun, versi, kelompokBelanja } = params;
-  await unduhPdf(dokSsk(rows, sumber, tahun, versi, kelompokBelanja), `SSK-${sumber}-${tahun}.pdf`, 'a3');
+export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
+  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
+  await unduhPdf(dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening), `SSK-${sumber}-${tahun}.pdf`, 'a3');
 }
 
 // ─── Kop dokumen ──────────────────────────────────────────────────────────────
@@ -450,15 +465,29 @@ export async function exportLaporanIndikatorPdf(params: LaporanIndikatorExportPa
 
 export function dokRekening(
   rows: RekeningRow[], sumber: SumberSSK, tahun: string,
-  opsi?: { sskRows?: BarisKelompokSsk[]; kelompokBelanja?: KelompokBelanjaRingkas[] },
+  opsi?: {
+    sskRows?: BarisKelompokSsk[]; kelompokBelanja?: KelompokBelanjaRingkas[];
+    kelompokRekening?: KelompokRekeningRingkas[];
+  },
 ): DokTabel {
   const peta = opsi ? petaKelompokSsk(opsi.sskRows ?? [], opsi.kelompokBelanja ?? []) : null;
+  // Kolom kelompok + angka hanya muncul bila pemanggil memang memberi daftar kelompoknya
+  // (`kelompokRekening` array kosong pun dihitung memberi) — bentuk lama tanpa opsi tetap utuh.
+  const pakaiAngka = Array.isArray(opsi?.kelompokRekening);
+  const petaKelompok = new Map((opsi?.kelompokRekening ?? []).map(k => [k.id, k.nama]));
   const kolomDasar: KolomDok[] = [
     kolom('No', 'nomor'), kolom('Program', 'teks', 40), kolom('Kegiatan', 'teks', 26), kolom('Sub Kegiatan', 'teks', 28),
     kolom('Uraian SSK', 'teks', 28),
   ];
   if (peta) kolomDasar.push(kolom('Jenis Belanja', 'teks', 22), kolom('Sub-jenis Belanja', 'teks', 26));
+  // Kolom baru dikenali Import Rekening (kinerja-import-rekening.ts). Urutan judul lama tidak diubah.
   kolomDasar.push(kolom('Rekening Belanja', 'teks', 30), kolom('Sumber Anggaran', 'teks', 18));
+  if (pakaiAngka) {
+    kolomDasar.push(
+      kolom('Kelompok Rekening', 'teks', 28), kolom('Volume', 'desimal', 12), kolom('Satuan', 'teks', 14),
+      kolom('Harga Satuan', 'rupiah', 16), kolom('Jumlah', 'rupiah', 18),
+    );
+  }
   return {
     kop: kop(`DAFTAR REKENING ${sumber}`, periodeTahun(tahun)),
     kolom: kolomDasar,
@@ -466,6 +495,10 @@ export function dokRekening(
       const sel: (string | number)[] = [i + 1, r.program ?? '', r.kegiatan ?? '', r.subkegiatan ?? '', r.uraian_ssk ?? ''];
       if (peta) { const k = kelompokUntukRekening(r, peta); sel.push(k.jenis, k.sub); }
       sel.push(r.uraian, r.sumber_anggaran ?? '');
+      if (pakaiAngka) {
+        const namaKelompok = r.kelompok_rekening_id != null ? (petaKelompok.get(r.kelompok_rekening_id) ?? '') : '';
+        sel.push(namaKelompok, r.volume ?? '', r.satuan ?? '', r.harga_satuan ?? '', r.jumlah ?? 0);
+      }
       return { sel };
     }),
     mendatar: true,
@@ -475,9 +508,10 @@ export function dokRekening(
 export async function exportRekeningExcel(params: {
   rows: RekeningRow[]; sumber: SumberSSK; tahun: string;
   sskRows?: BarisKelompokSsk[]; kelompokBelanja?: KelompokBelanjaRingkas[];
+  kelompokRekening?: KelompokRekeningRingkas[];
 }) {
-  const { rows, sumber, tahun, sskRows, kelompokBelanja } = params;
-  await unduhSatuLembar(dokRekening(rows, sumber, tahun, { sskRows, kelompokBelanja }), `Rekening ${sumber}`, `Rekening-${sumber}-${tahun}.xlsx`);
+  const { rows, sumber, tahun, sskRows, kelompokBelanja, kelompokRekening } = params;
+  await unduhSatuLembar(dokRekening(rows, sumber, tahun, { sskRows, kelompokBelanja, kelompokRekening }), `Rekening ${sumber}`, `Rekening-${sumber}-${tahun}.xlsx`);
 }
 
 // ─── Realisasi ────────────────────────────────────────────────────────────────
@@ -535,11 +569,18 @@ const DETAIL_BULAN_LEBAR = [5, 42, ...Array(13).fill(15)];
  * Baris satu bulan, urutan kolom persis tabel layar. `angka: true` memulangkan
  * angka mentah (Excel — supaya tetap bisa dijumlah), `false` teks berformat (PDF).
  */
-export function barisBulanDetail(rows: RealRow[], angka: boolean, versi: string): (string | number)[][] {
+export function barisBulanDetail(
+  rows: RealRow[], angka: boolean, versi: string, kelompokRekening?: KelompokRekeningRingkas[],
+): (string | number)[][] {
   const n = (v: number) => angka ? v : fmtNum(v);
   const p = (v: number) => angka ? v : tulisPersen(v);
+  const pakaiKel = Array.isArray(kelompokRekening);
+  const petaKel = new Map((kelompokRekening ?? []).map(k => [k.id, k.nama]));
+  const namaKel = (r: RealRow) => (r.kelompok_rekening_id != null ? (petaKel.get(r.kelompok_rekening_id) ?? '') : '');
   const isi: (string | number)[][] = rows.map((r, i) => [
-    i + 1, `${r.keterangan || '-'}${r.yatim ? ` (${tandaYatim(versi)})` : ''}`, n(r.pagu_awal),
+    i + 1, `${r.keterangan || '-'}${r.yatim ? ` (${tandaYatim(versi)})` : ''}`,
+    ...(pakaiKel ? [namaKel(r)] : []),
+    n(r.pagu_awal),
     p(r.target_fisik), n(r.real_fisik), p(r.pct_fisik),
     p(r.akum_target_fisik), n(r.akum_real_fisik), p(r.akum_pct_fisik),
     n(r.real_keuangan), p(r.pct_keuangan),
@@ -549,7 +590,7 @@ export function barisBulanDetail(rows: RealRow[], angka: boolean, versi: string)
   // Baris JUMLAH dari lib yang sama dengan layar — bukan dijumlah ulang di sini.
   const j = hitungJumlahBulan(rows);
   isi.push([
-    '', 'JUMLAH', n(j.pagu), p(j.targetPct), n(j.realFisik), p(j.pctFisik),
+    '', 'JUMLAH', ...(pakaiKel ? [''] : []), n(j.pagu), p(j.targetPct), n(j.realFisik), p(j.pctFisik),
     p(j.akumTgtPct), n(j.akumFisik), p(j.akumPctF),
     n(j.realKeu), p(j.pctKeu), n(j.akumKeu), p(j.akumPctKeu),
     p(j.devFisik), p(j.devKeu),
@@ -562,11 +603,19 @@ export function barisBulanDetail(rows: RealRow[], angka: boolean, versi: string)
  * meniru LAYAR supaya berkasnya bisa ditandatangani dan dikirim. Dipakai Excel DAN PDF,
  * unduhan per-sumber DAN bundel.
  */
-export function dokDetailBulan(rows: RealRow[], sumber: SumberSSK, bulan: number, tahun: string, versi: string, ttd = true, kelompok?: string | null): DokTabel {
-  const isi = barisBulanDetail(rows, true, versi);
+export function dokDetailBulan(rows: RealRow[], sumber: SumberSSK, bulan: number, tahun: string, versi: string, ttd = true, kelompok?: string | null, kelompokRekening?: KelompokRekeningRingkas[]): DokTabel {
+  const isi = barisBulanDetail(rows, true, versi, kelompokRekening);
+  const pakaiKel = Array.isArray(kelompokRekening);
+  const header = pakaiKel
+    ? [...DETAIL_BULAN_HEADER.slice(0, 2), 'Kelompok Rekening', ...DETAIL_BULAN_HEADER.slice(2)]
+    : DETAIL_BULAN_HEADER;
+  const jenis: JenisKolom[] = pakaiKel
+    ? [...DETAIL_BULAN_JENIS.slice(0, 2), 'teks', ...DETAIL_BULAN_JENIS.slice(2)]
+    : DETAIL_BULAN_JENIS;
+  const lebar = pakaiKel ? [...DETAIL_BULAN_LEBAR.slice(0, 2), 24, ...DETAIL_BULAN_LEBAR.slice(2)] : DETAIL_BULAN_LEBAR;
   return {
     kop: kopDetail(sumber, bulan, tahun, versi, kelompok),
-    kolom: DETAIL_BULAN_HEADER.map((j, i) => kolom(j, DETAIL_BULAN_JENIS[i], DETAIL_BULAN_LEBAR[i])),
+    kolom: header.map((j, i) => kolom(j, jenis[i], lebar[i])),
     baris: isi.map((sel, i) => (i === isi.length - 1 ? { sel, total: true } : { sel })),
     catatan: [catatanYatimBulan(hitungJumlahBulan(rows), versi)].filter((c): c is string => c !== null),
     ...(ttd ? { ttd: ttdKinerja(CRR_BULAN_LABELS[bulan - 1] ?? '', tahun) } : {}),
@@ -579,12 +628,13 @@ export function gambarDetailPdf(
   doc: Dok, autoTable: AutoTable,
   rows: RealRow[], sumber: SumberSSK, tahun: string, bulanDipakai: number[],
   halamanBaru: boolean, versi: string, ttd = true, kelompok?: string | null,
+  kelompokRekening?: KelompokRekeningRingkas[],
 ) {
   let perluHalaman = halamanBaru;
   for (const b of bulanDipakai) {
     const barisBulan = rows.filter(r => r.bulan === b);
     if (barisBulan.length === 0) continue;
-    gambarTabelPdf(doc, autoTable, dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok), { halamanBaru: perluHalaman, huruf: 7 });
+    gambarTabelPdf(doc, autoTable, dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok, kelompokRekening), { halamanBaru: perluHalaman, huruf: 7 });
     perluHalaman = true;
   }
 }
@@ -600,14 +650,14 @@ type Sheet = import('exceljs').Worksheet;
  */
 export function tulisSheetDetailPerBulan(
   ws: Sheet, rows: RealRow[], sumber: SumberSSK, tahun: string, bulanDipakai: number[], versi: string, ttd = true,
-  kelompok?: string | null,
+  kelompok?: string | null, kelompokRekening?: KelompokRekeningRingkas[],
 ) {
   let mulai = 1;
   for (const b of bulanDipakai) {
     const barisBulan = rows.filter(r => r.bulan === b);
     if (barisBulan.length === 0) continue;
     if (mulai > 1) ws.getRow(mulai - 1).addPageBreak();
-    mulai = tulisTabelExcel(ws, dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok), { mulai }).sesudah + 1;
+    mulai = tulisTabelExcel(ws, dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok, kelompokRekening), { mulai }).sesudah + 1;
   }
 }
 
@@ -632,7 +682,7 @@ export function namaBerkasRealisasi(sumber: SumberSSK, tahun: string, bulan: num
   return `Realisasi-${sumber}-${imbuhanBerkasVersiCetak(versi)}${imbuhan}${tahun}.${ekstensi}`;
 }
 
-export interface RealisasiExportParams { rows: RealRow[]; sumber: SumberSSK; tahun: string; bulan?: number[]; versi: VersiCetak; ttd?: boolean; kelompok?: string | null }
+export interface RealisasiExportParams { rows: RealRow[]; sumber: SumberSSK; tahun: string; bulan?: number[]; versi: VersiCetak; ttd?: boolean; kelompok?: string | null; kelompokRekening?: KelompokRekeningRingkas[] }
 
 /** Workbook Detail per sumber — tombol Unduh Detail DAN salinan Drive. `dipakai` = bulan yang benar-benar tercetak. */
 export async function buatWorkbookRealisasi(params: RealisasiExportParams) {
@@ -640,7 +690,7 @@ export async function buatWorkbookRealisasi(params: RealisasiExportParams) {
   const { dipakai, baris } = lingkupBulan(rows, params.bulan);
   const ExcelJSLib = await loadExcelJs();
   const wb = new ExcelJSLib.Workbook();
-  tulisSheetDetailPerBulan(wb.addWorksheet(sumber), baris, sumber, tahun, dipakai, versi.label, params.ttd ?? true, params.kelompok);
+  tulisSheetDetailPerBulan(wb.addWorksheet(sumber), baris, sumber, tahun, dipakai, versi.label, params.ttd ?? true, params.kelompok, params.kelompokRekening);
   tulisSheetData(wb, baris, sumber, tahun);
   return { wb, dipakai };
 }
@@ -675,7 +725,7 @@ export async function exportRealisasiPdf(params: RealisasiExportParams) {
   const { dipakai, baris } = lingkupBulan(rows, params.bulan);
   const { jsPDF, autoTable } = await loadPdf();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
-  gambarDetailPdf(doc, autoTable, baris, sumber, tahun, dipakai, false, versi.label, params.ttd ?? true, params.kelompok);
+  gambarDetailPdf(doc, autoTable, baris, sumber, tahun, dipakai, false, versi.label, params.ttd ?? true, params.kelompok, params.kelompokRekening);
   kakiDokPdf(doc, MODUL_KINERJA);
   doc.save(namaBerkasRealisasi(sumber, tahun, dipakai, 'pdf', versi));
 }
@@ -881,6 +931,8 @@ export interface BagianDetail {
   bulan:  number[];
   /** Label versi SSK sumber ini (dari `versiRekap`, bukan `sskVersi` layar Detail). */
   versi:  string;
+  /** Daftar kelompok rekening sumber ini — opsional, agar Detail bundel sama dengan unduhan satuan. */
+  kelompokRekening?: KelompokRekeningRingkas[];
 }
 
 export interface BundelParams extends RekapExportParams {
@@ -901,7 +953,7 @@ export async function exportBundelExcel(params: BundelParams) {
   for (const bagian of params.detail) {
     const baris = bagian.rows.filter(r => bagian.bulan.includes(r.bulan));
     if (baris.length === 0) continue;
-    tulisSheetDetailPerBulan(wb.addWorksheet(bagian.sumber), baris, bagian.sumber, params.tahun, bagian.bulan, bagian.versi, params.ttd ?? true, params.kelompok);
+    tulisSheetDetailPerBulan(wb.addWorksheet(bagian.sumber), baris, bagian.sumber, params.tahun, bagian.bulan, bagian.versi, params.ttd ?? true, params.kelompok, bagian.kelompokRekening);
     tulisSheetData(wb, baris, bagian.sumber, params.tahun);
   }
 
@@ -918,7 +970,7 @@ export async function exportBundelPdf(params: BundelParams) {
     const baris = bagian.rows.filter(r => bagian.bulan.includes(r.bulan));
     if (baris.length === 0) continue;
     // halamanBaru = true: tiap sumber selalu mulai di halaman sendiri.
-    gambarDetailPdf(doc, autoTable, baris, bagian.sumber, params.tahun, bagian.bulan, true, bagian.versi, params.ttd ?? true, params.kelompok);
+    gambarDetailPdf(doc, autoTable, baris, bagian.sumber, params.tahun, bagian.bulan, true, bagian.versi, params.ttd ?? true, params.kelompok, bagian.kelompokRekening);
   }
 
   kakiDokPdf(doc, MODUL_KINERJA);

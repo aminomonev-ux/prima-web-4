@@ -29,6 +29,10 @@ import { potretRealisasi } from '@/lib/kinerja/foto-realisasi-data';
 import type { ItemSskAktif } from '@/lib/kinerja/rekap';
 import type { LaporanYatim } from '@/lib/kinerja/rekap';
 import type { JenisKelompokBelanja, KelompokBelanjaRingkas } from '@/lib/kinerja/kelompok-belanja';
+import { normalAngkaRekening } from '@/lib/kinerja/angka-rekening';
+import { hitungTurunanRko } from '@/lib/kinerja/gabung-rko';
+import { pastikanKelompokRekeningSah } from './kinerja-kelompok-rekening';
+export { KinerjaKelompokRekeningTidakAdaError, KinerjaKelompokRekeningDuplikatError } from './kinerja-kelompok-rekening';
 export type { JenisKelompokBelanja, KelompokBelanjaRingkas };
 
 export type SumberSSK = 'GAJI' | 'BLUD' | 'HARLEP' | 'PROMKES' | 'SARPRAS' | 'OBAT' | 'PEMELIHARAAN' | 'PEMBANGUNAN';
@@ -66,6 +70,12 @@ export interface RekeningRow {
   program: string | null;
   kegiatan: string | null;
   subkegiatan: string | null;
+  kelompok_rekening_id: number | null;
+  volume: number | null;
+  satuan: string | null;
+  harga_satuan: number | null;
+  jumlah: number;
+  jumlah_manual: boolean;
   urut: number;
 }
 
@@ -79,6 +89,12 @@ export interface SskRow {
   kegiatan: string;
   subkegiatan: string;
   kelompok_belanja_id?: number | null;
+  kelompok_rekening_id?: number | null;
+  volume?: number | null;
+  satuan?: string | null;
+  harga_satuan?: number | null;
+  jumlah?: number;
+  jumlah_manual?: boolean;
   pagu: number;
   months: SskMonths;
   months_pct: SskMonths;
@@ -429,14 +445,29 @@ export async function deleteKelompokBelanjaRow(id: number): Promise<{ nama: stri
 
 // ─── Rekening ─────────────────────────────────────────────────────────────────
 
-export async function getRekeningRows(tahun: string, sumber: SumberSSK) {
-  return await sql`
+export async function getRekeningRows(tahun: string, sumber: SumberSSK): Promise<RekeningRow[]> {
+  const raw = await sql`
     SELECT id, tahun, sumber, uraian, uraian_ssk, sumber_anggaran,
-           program, kegiatan, subkegiatan, urut
+           program, kegiatan, subkegiatan, kelompok_rekening_id,
+           volume, satuan, harga_satuan, jumlah, jumlah_manual, urut
     FROM kinerja_rekening
     WHERE tahun = ${tahun} AND sumber = ${sumber}
     ORDER BY urut
-  ` as RekeningRow[];
+  ` as (Omit<RekeningRow, 'id' | 'kelompok_rekening_id' | 'volume' | 'satuan' | 'harga_satuan' | 'jumlah' | 'jumlah_manual' | 'urut'> & {
+    id: unknown; kelompok_rekening_id?: unknown; volume?: unknown; satuan?: unknown;
+    harga_satuan?: unknown; jumlah?: unknown; jumlah_manual?: unknown; urut?: unknown;
+  })[];
+  return raw.map(r => ({
+    ...r,
+    id: Number(r.id),
+    urut: Number(r.urut ?? 0),
+    kelompok_rekening_id: r.kelompok_rekening_id == null ? null : Number(r.kelompok_rekening_id),
+    volume: r.volume == null ? null : Number(r.volume),
+    satuan: r.satuan == null ? null : String(r.satuan),
+    harga_satuan: r.harga_satuan == null ? null : Number(r.harga_satuan),
+    jumlah: Number(r.jumlah ?? 0),
+    jumlah_manual: Number(r.jumlah_manual ?? 0) === 1,
+  } as RekeningRow));
 }
 
 /** Suntingan Rekening ikut mengubah RKO/Realisasi — ditanyakan dulu, tidak ada yang ditulis. */
@@ -455,7 +486,15 @@ export class KinerjaPerluJalarError extends Error {
 export async function saveRekeningBatch(
   tahun: string,
   sumber: SumberSSK,
-  rows: (Pick<RekeningRow, 'uraian' | 'uraian_ssk' | 'sumber_anggaran' | 'program' | 'kegiatan' | 'subkegiatan'> & { id?: number })[],
+  rows: (Pick<RekeningRow, 'uraian' | 'uraian_ssk' | 'sumber_anggaran' | 'program' | 'kegiatan' | 'subkegiatan'> & {
+    id?: number;
+    kelompok_rekening_id?: number | null;
+    volume?: number | null;
+    satuan?: string | null;
+    harga_satuan?: number | null;
+    jumlah?: number;
+    jumlah_manual?: boolean;
+  })[],
   userId: number,
   force = false,
   jalarkan = false,
@@ -477,6 +516,11 @@ export async function saveRekeningBatch(
       WHERE tahun = ${tahun} AND sumber = ${sumber} ORDER BY urut, id FOR UPDATE
     ` as RekeningLama[];
     pagarReplace(`Rekening ${sumber} ${tahun}`, lama.length, rows.length, force);
+
+    // Angka dihitung SERVER (L82: aturan di API, bukan hanya di layar); kelompok wajib milik
+    // tahun + sumber ini (L68 soft-FK). Ditolak sebelum DELETE, jadi tak ada yang tertulis.
+    const angka = rows.map(r => normalAngkaRekening(r));
+    await pastikanKelompokRekeningSah(tx, tahun, sumber, angka.map(a => a.kelompok_rekening_id));
 
     const rko = await tx`
       SELECT id, versi_tipe, versi_seq, canonical_id, uraian, uraian_ssk, program, kegiatan, subkegiatan
@@ -505,13 +549,20 @@ export async function saveRekeningBatch(
     await tulisJalarRekening(tx, tahun, sumber, rencana, userId);
     // Bukan `return` dini: pagar pagu Rencana Aksi di bawah wajib jalan juga untuk simpanan kosong.
     if (rows.length > 0) {
-      const values = rows.map((r, i) => [
-        tahun, sumber, r.uraian, r.uraian_ssk ?? null, r.sumber_anggaran ?? null,
-        r.program ?? null, r.kegiatan ?? null, r.subkegiatan ?? null, i + 1, userId, userId,
-      ]);
+      const values = rows.map((r, i) => {
+        const a = angka[i];
+        return [
+          tahun, sumber, r.uraian, r.uraian_ssk ?? null, r.sumber_anggaran ?? null,
+          r.program ?? null, r.kegiatan ?? null, r.subkegiatan ?? null,
+          a.kelompok_rekening_id, a.volume, a.satuan, a.harga_satuan, a.jumlah, a.jumlah_manual ? 1 : 0,
+          i + 1, userId, userId,
+        ];
+      });
       await bulkInsert(
         'kinerja_rekening',
-        ['tahun','sumber','uraian','uraian_ssk','sumber_anggaran','program','kegiatan','subkegiatan','urut','created_by','updated_by'],
+        ['tahun','sumber','uraian','uraian_ssk','sumber_anggaran','program','kegiatan','subkegiatan',
+         'kelompok_rekening_id','volume','satuan','harga_satuan','jumlah','jumlah_manual',
+         'urut','created_by','updated_by'],
         values,
         conn,
       );
@@ -555,7 +606,7 @@ export async function getSskRows(
   const raw = await sql`
     SELECT id, tahun, sumber, uraian_ssk, uraian,
            COALESCE(program,'') AS program, COALESCE(kegiatan,'') AS kegiatan, COALESCE(subkegiatan,'') AS subkegiatan,
-           kelompok_belanja_id,
+           kelompok_belanja_id, kelompok_rekening_id, volume, satuan, harga_satuan, jumlah, jumlah_manual,
            pagu, months, months_pct, total, total_pct, urut,
            canonical_id, versi_tipe, versi_seq, is_nullified, locked_at
     FROM kinerja_ssk
@@ -564,6 +615,8 @@ export async function getSskRows(
     ORDER BY urut
   ` as (Omit<SskRow, 'months' | 'months_pct' | 'pagu' | 'total' | 'total_pct'> & {
     months: unknown; months_pct: unknown; pagu: unknown; total: unknown; total_pct: unknown;
+    kelompok_rekening_id?: unknown; volume?: unknown; satuan?: unknown; harga_satuan?: unknown;
+    jumlah?: unknown; jumlah_manual?: unknown;
     canonical_id?: unknown; versi_tipe?: unknown; versi_seq?: unknown;
     is_nullified?: unknown; locked_at?: unknown;
   })[];
@@ -571,6 +624,12 @@ export async function getSskRows(
   return raw.map(r => ({
     ...r,
     kelompok_belanja_id: r.kelompok_belanja_id == null ? null : Number(r.kelompok_belanja_id),
+    kelompok_rekening_id: r.kelompok_rekening_id == null ? null : Number(r.kelompok_rekening_id),
+    volume: r.volume == null ? null : Number(r.volume),
+    satuan: r.satuan == null || r.satuan === '' ? null : String(r.satuan),
+    harga_satuan: r.harga_satuan == null ? null : Number(r.harga_satuan),
+    jumlah: Number(r.jumlah ?? 0),
+    jumlah_manual: Number(r.jumlah_manual ?? 0) === 1,
     pagu:         Number(r.pagu ?? 0),
     total:        Number(r.total ?? 0),
     total_pct:    Number(r.total_pct ?? 0),
@@ -705,7 +764,7 @@ export async function buatVersiPerubahan(
       const sourceRows = await tx`
         SELECT id, canonical_id, uraian_ssk, uraian,
                COALESCE(program,'') AS program, COALESCE(kegiatan,'') AS kegiatan, COALESCE(subkegiatan,'') AS subkegiatan,
-               kelompok_belanja_id,
+               kelompok_belanja_id, kelompok_rekening_id, volume, satuan, harga_satuan, jumlah, jumlah_manual,
                pagu, months, months_pct, total, total_pct, urut, is_nullified
         FROM kinerja_ssk
         WHERE tahun = ${tahun} AND sumber = ${sumber}
@@ -749,6 +808,12 @@ export async function buatVersiPerubahan(
         String(r.kegiatan ?? ''),
         String(r.subkegiatan ?? ''),
         r.kelompok_belanja_id == null ? null : Number(r.kelompok_belanja_id),
+        r.kelompok_rekening_id == null ? null : Number(r.kelompok_rekening_id),
+        r.volume == null ? null : Number(r.volume),
+        r.satuan == null ? null : String(r.satuan),
+        r.harga_satuan == null ? null : Number(r.harga_satuan),
+        Number(r.jumlah ?? 0),
+        Number(r.jumlah_manual ?? 0) ? 1 : 0,
         Number(r.pagu ?? 0),
         typeof r.months === 'string' ? r.months : JSON.stringify(r.months ?? {}),
         typeof r.months_pct === 'string' ? r.months_pct : JSON.stringify(r.months_pct ?? {}),
@@ -763,6 +828,7 @@ export async function buatVersiPerubahan(
         [
           'tahun','sumber','versi_tipe','versi_seq','canonical_id','parent_versi_id','is_nullified',
           'uraian_ssk','uraian','program','kegiatan','subkegiatan','kelompok_belanja_id',
+          'kelompok_rekening_id','volume','satuan','harga_satuan','jumlah','jumlah_manual',
           'pagu','months','months_pct','total','total_pct','urut','updated_by',
         ],
         values,
@@ -1017,6 +1083,17 @@ export async function saveSskBatch(
       const sah = new Set(adaKelompok.map(r => Number(r.id)));
       if (kelompokIds.some(id => !sah.has(id))) throw new KinerjaKelompokBelanjaTidakAdaError();
     }
+    // Soft-FK kelompok rekening (L68): id wajib milik tahun + sumber yang sama.
+    await pastikanKelompokRekeningSah(tx, tahun, sumber, rows.map(r => r.kelompok_rekening_id));
+
+    // Pagu RKO DIKUNCI ke Jumlah: rincian RKA dinormalkan di server, pagu = jumlah.
+    // Baris lama tanpa rincian (pagu saja) diperlakukan lumpsum supaya pagunya tidak hilang.
+    const siap = rows.map(r => {
+      const adaRincian = r.volume != null || r.harga_satuan != null || r.jumlah != null || r.jumlah_manual === true;
+      const angka = normalAngkaRekening(adaRincian ? r : { ...r, jumlah: Math.max(0, Number(r.pagu) || 0), jumlah_manual: true });
+      const pagu = angka.jumlah;
+      return { ...r, ...angka, pagu, ...hitungTurunanRko(pagu, r.months) };
+    });
 
     // Peringatan, bukan pagar: koreksi RKO itu sah, tapi capaian & deviasi bulan yang
     // realisasinya sudah ditutup ikut bergeser — orangnya harus tahu sebelum menulis.
@@ -1032,7 +1109,7 @@ export async function saveSskBatch(
         ` as Record<string, unknown>[];
         const ubah = perubahanTargetTertutup(
           lamaRko.map(r => ({ ...r, months: parseJson<SskMonths>(r.months, emptyMonths()) })),
-          rows, tertutup);
+          siap, tertutup);
         if (ubah.length > 0) throw new KinerjaTargetTertutupError(ubah, [...tertutup]);
       }
     }
@@ -1054,11 +1131,11 @@ export async function saveSskBatch(
       WHERE tahun = ${tahun} AND sumber = ${sumber}
         AND versi_tipe = ${versiTipe} AND versi_seq = ${versiSeq}
     `;
-    if (rows.length > 0) {
+    if (siap.length > 0) {
       // #8: canonical_id anti-tabrakan — timestamp base36 + suffix acak kripto
       // (generator lama Date.now()%100000 bersiklus ~100 detik → dua sesi simpan
       // bisa kembar → realisasi ter-link ke SSK salah). Max 17 char (VARCHAR(20)).
-      const values = rows.map((r, i) => {
+      const values = siap.map((r, i) => {
         const canonical = r.canonical_id && r.canonical_id.length > 0
           ? r.canonical_id
           : `K-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 6)}`;
@@ -1067,6 +1144,8 @@ export async function saveSskBatch(
           versiTipe, versiSeq, canonical, indukPer.get(canonical) ?? null, /* is_nullified */ r.is_nullified ? 1 : 0,
           r.uraian_ssk, r.uraian,
           r.program ?? '', r.kegiatan ?? '', r.subkegiatan ?? '', r.kelompok_belanja_id ?? null,
+          r.kelompok_rekening_id ?? null, r.volume ?? null, r.satuan ?? null, r.harga_satuan ?? null,
+          r.jumlah, r.jumlah_manual ? 1 : 0,
           r.pagu, JSON.stringify(r.months), JSON.stringify(r.months_pct),
           r.total, r.total_pct, i + 1, userId,
         ];
@@ -1076,6 +1155,7 @@ export async function saveSskBatch(
         ['tahun','sumber',
          'versi_tipe','versi_seq','canonical_id','parent_versi_id','is_nullified',
          'uraian_ssk','uraian','program','kegiatan','subkegiatan','kelompok_belanja_id',
+         'kelompok_rekening_id','volume','satuan','harga_satuan','jumlah','jumlah_manual',
          'pagu','months','months_pct','total','total_pct','urut','updated_by'],
         values,
         conn,
@@ -1092,7 +1172,7 @@ export async function saveSskBatch(
     // insert, bukan me-return), jadi titik ini memang akhir transaksinya.
     await catatRiwayatSimpan(tx, {
       jenis: 'SSK', tahun, sumber, versiTipe, versiSeq,
-      baris: rows, totalNilai: hitungTotalNilai('SSK', rows),
+      baris: siap, totalNilai: hitungTotalNilai('SSK', siap),
       versiKe: expectedVersion === undefined ? null : expectedVersion + 1,
       userId,
     });
@@ -1256,7 +1336,7 @@ export async function itemSskVersi(
   // dan "apakah versi ini habis dinol-kan"). Sebelumnya jawaban kedua butuh
   // kueri COUNT sendiri di route, yang dibayar SETIAP muat tab Realisasi.
   const rows = await sql`
-    SELECT canonical_id, pagu, months, is_nullified, kelompok_belanja_id,
+    SELECT canonical_id, pagu, months, is_nullified, kelompok_belanja_id, kelompok_rekening_id,
            COALESCE(program,'') AS program,
            COALESCE(kegiatan,'') AS kegiatan,
            COALESCE(subkegiatan,'') AS subkegiatan,
@@ -1274,6 +1354,7 @@ export async function itemSskVersi(
     kegiatan:     String(r.kegiatan ?? ''),
     subkegiatan:  String(r.subkegiatan ?? ''),
     kelompok_belanja_id: r.kelompok_belanja_id == null ? null : Number(r.kelompok_belanja_id),
+    kelompok_rekening_id: r.kelompok_rekening_id == null ? null : Number(r.kelompok_rekening_id),
     uraian_ssk:   String(r.uraian_ssk ?? ''),
     uraian:       String(r.uraian ?? ''),
     pagu:         Number(r.pagu ?? 0),

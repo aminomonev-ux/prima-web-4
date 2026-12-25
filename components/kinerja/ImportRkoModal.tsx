@@ -25,6 +25,7 @@ import {
   type BarisRko, type BarisImporRko, type StatusRko, type PasanganRko, type PetaRko,
 } from '@/lib/kinerja/gabung-rko';
 import type { SskRow, RekeningRow } from '@/app/(dashboard)/kinerja/_types';
+import type { KelompokRekeningRingkas } from '@/lib/kinerja/angka-rekening';
 
 interface HasilBaca {
   rows: BarisRko[];
@@ -42,6 +43,7 @@ interface Props {
   versiLabel: string;
   rowsSekarang: SskRow[];
   rekeningRows: RekeningRow[];
+  kelompokRekening?: KelompokRekeningRingkas[];
   isLight?: boolean;
   onApply: (rows: SskRow[]) => void;
   onClose: () => void;
@@ -60,7 +62,7 @@ const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep
 const TIDAK = -1;
 
 export default function ImportRkoModal({
-  tahun, sumber, versiLabel, rowsSekarang, rekeningRows, isLight = false, onApply, onClose,
+  tahun, sumber, versiLabel, rowsSekarang, rekeningRows, kelompokRekening = [], isLight = false, onApply, onClose,
 }: Props) {
   const t = uiTheme(isLight);
   const cBorder = isLight ? 'rgba(139,92,246,.2)' : '#0C447C';
@@ -83,9 +85,9 @@ export default function ImportRkoModal({
   const rowsBerkas = useMemo(() => (baca ? (kali ? kalikanBaris(baca.rows, 1000) : baca.rows) : []), [baca, kali]);
   const hasil: BarisImporRko[] = useMemo(() => {
     if (!baca) return [];
-    return bandingkanRko(rowsSekarang, rekeningRows, rowsBerkas, pasangan)
+    return bandingkanRko(rowsSekarang, rekeningRows, rowsBerkas, pasangan, kelompokRekening)
       .map((h, i) => (lepas.has(i) ? { ...h, ikut: false } : h));
-  }, [baca, rowsSekarang, rekeningRows, rowsBerkas, pasangan, lepas]);
+  }, [baca, rowsSekarang, rekeningRows, rowsBerkas, pasangan, kelompokRekening, lepas]);
   // Hanya untuk baris yang pasangannya bisa dipilih — baris "persis" tidak butuh daftar.
   const calon = useMemo(() => hasil.map((h, i) =>
     h.status === 'kembar' || h.status === 'baru' || h.cara === 'persis' ? [] : calonRko(rowsSekarang, hasil, i)),

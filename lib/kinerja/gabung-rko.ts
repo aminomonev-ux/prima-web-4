@@ -13,6 +13,7 @@
 
 import { MONTHS_KEYS } from '@/app/(dashboard)/kinerja/_utils';
 import type { SskRow, SskMonths, MonthKey, RekeningRow } from '@/app/(dashboard)/kinerja/_types';
+import { angkaAman, jumlahDariVolume, type KelompokRekeningRingkas } from './angka-rekening';
 
 /** Satu baris apa adanya dari berkas: nama, pagu, 12 nilai bulanan, dan kode bila ada. */
 export interface BarisRko {
@@ -21,6 +22,11 @@ export interface BarisRko {
   months: SskMonths;
   /** Kode rekening dari berkas — hanya keterangan; RKO di aplikasi tidak menyimpan kode. */
   kode?:  string;
+  /** Kolom opsional bentuk baru: kelompok rekening (nama) + rincian RKA. */
+  kelompok_rekening?: string;
+  volume?: number | null;
+  satuan?: string | null;
+  harga_satuan?: number | null;
 }
 
 /**
@@ -36,6 +42,11 @@ export interface PetaRko {
   kode:   number | null;
   pagu:   number | null;
   bulan:  (number | null)[];
+  /** Opsional — hanya dikenali otomatis, tidak wajib ada di berkas. */
+  kelompok?: number | null;
+  volume?: number | null;
+  satuan?: number | null;
+  harga?: number | null;
 }
 
 export type StatusRko = 'baru' | 'sama' | 'berubah' | 'kembar' | 'ditahan';
@@ -96,6 +107,41 @@ export function kataUraian(v: string | null | undefined): Set<string> {
 const terkandung = (a: Set<string>, b: Set<string>): boolean => a.size > 0 && [...a].every(k => b.has(k));
 
 /**
+ * Angka rincian satu baris impor. Pagu berkas selalu jadi Jumlah; rincian yang cocok
+ * (volume x harga = pagu) menandai non-lumpsum, selisihnya ditandai lumpsum.
+ * Rincian yang tidak ada di berkas diambil dari baris cadangan (Rekening / RKO lama).
+ */
+function angkaRko(
+  b: BarisRko,
+  cadangan: { volume?: number | null; satuan?: string | null; harga_satuan?: number | null } | undefined,
+): { volume: number | null; satuan: string | null; harga_satuan: number | null; jumlah: number; jumlah_manual: boolean } {
+  const volume = b.volume !== undefined ? b.volume : (cadangan?.volume ?? null);
+  const satuan = b.satuan !== undefined ? b.satuan : (cadangan?.satuan ?? null);
+  const harga = b.harga_satuan !== undefined ? b.harga_satuan : (cadangan?.harga_satuan ?? null);
+  const jumlah = Math.round(angkaAman(b.pagu));
+  const adaRincian = volume != null && harga != null;
+  const cocok = adaRincian && jumlahDariVolume(volume, harga) === jumlah;
+  return {
+    volume: volume ?? null,
+    satuan: satuan && satuan.trim() ? satuan.trim() : null,
+    harga_satuan: harga ?? null,
+    jumlah,
+    jumlah_manual: !cocok,
+  };
+}
+
+function kelompokRko(
+  b: BarisRko, daftar: readonly KelompokRekeningRingkas[], cadangan: number | null | undefined,
+): number | null {
+  const nama = (b.kelompok_rekening ?? '').trim().toLowerCase();
+  if (nama) {
+    const k = daftar.find(x => x.nama.trim().toLowerCase() === nama);
+    if (k) return k.id;
+  }
+  return cadangan ?? null;
+}
+
+/**
  * Bertingkat, dari yang paling pasti — setiap baris RKO hanya boleh dipakai SATU baris berkas:
  *   1. nama persis sama;
  *   2. pilihan pemakai (`pasangan`) — hanya ke baris yang belum dipakai tingkat 1;
@@ -113,6 +159,7 @@ export function bandingkanRko(
   rekening: RekeningRow[],
   berkas: BarisRko[],
   pasangan: PasanganRko = {},
+  kelompokRekening: readonly KelompokRekeningRingkas[] = [],
 ): BarisImporRko[] {
   const petaSsk = new Map<string, number>();
   sskLama.forEach((r, i) => {
@@ -174,8 +221,17 @@ export function bandingkanRko(
     const c = cocok.get(i);
     if (c) {
       const lama = sskLama[c.idx];
-      const hasil: SskRow = { ...lama, pagu: b.pagu, months: b.months, ...hitungTurunanRko(b.pagu, b.months) };
-      const sama = lama.pagu === b.pagu && bulanSama(lama.months, b.months);
+      const angka = angkaRko(b, lama);
+      const hasil: SskRow = {
+        ...lama, ...angka, pagu: angka.jumlah, months: b.months,
+        kelompok_rekening_id: kelompokRko(b, kelompokRekening, lama.kelompok_rekening_id),
+        ...hitungTurunanRko(angka.jumlah, b.months),
+      };
+      const sama = lama.pagu === angka.jumlah && bulanSama(lama.months, b.months)
+        && (lama.kelompok_rekening_id ?? null) === (hasil.kelompok_rekening_id ?? null)
+        && (lama.volume ?? null) === (angka.volume ?? null) && (lama.harga_satuan ?? null) === (angka.harga_satuan ?? null)
+        && (lama.satuan ?? null) === (angka.satuan ?? null)
+        && (lama.jumlah_manual === undefined || !!lama.jumlah_manual === angka.jumlah_manual);
       return {
         asal: b, hasil, idxLama: c.idx, lamaPagu: lama.pagu, lamaTotal: lama.total, cara: c.cara,
         status: sama ? 'sama' as const : 'berubah' as const,
@@ -186,6 +242,7 @@ export function bandingkanRko(
     const rek = pasangan[i] === null ? undefined : petaRek.get(kunciUraian(b.uraian));
     if (!rek) return { ...dasar, hasil: null, status: 'ditahan' as const, ikut: false };
 
+    const angka = angkaRko(b, rek);
     const hasil: SskRow = {
       uraian_ssk:  rek.uraian_ssk  || '',
       uraian:      rapikan(b.uraian),
@@ -193,9 +250,11 @@ export function bandingkanRko(
       kegiatan:    rek.kegiatan    || '',
       subkegiatan: rek.subkegiatan || '',
       kelompok_belanja_id: null,
-      pagu:        b.pagu,
+      kelompok_rekening_id: kelompokRko(b, kelompokRekening, rek.kelompok_rekening_id),
+      ...angka,
+      pagu:        angka.jumlah,
       months:      b.months,
-      ...hitungTurunanRko(b.pagu, b.months),
+      ...hitungTurunanRko(angka.jumlah, b.months),
     };
     return { ...dasar, hasil, status: 'baru' as const, ikut: true };
   });

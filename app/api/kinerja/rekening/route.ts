@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/security/auth';
-import { getRekeningRows, saveRekeningBatch, KinerjaReplaceSafetyError, KinerjaPerluJalarError } from '@/lib/data/kinerja';
+import { getRekeningRows, saveRekeningBatch, KinerjaReplaceSafetyError, KinerjaPerluJalarError, KinerjaKelompokRekeningTidakAdaError } from '@/lib/data/kinerja';
 import { jejakJalarRekening } from '@/lib/kinerja/rekening-menjalar';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, RekeningBodySchema, jejakPulihkan } from '@/lib/data/kinerja-schemas';
@@ -50,6 +50,9 @@ export async function PUT(req: NextRequest) {
     hasil = await saveRekeningBatch(tahun, sumber, rows, session.userId, force ?? false, jalarkan ?? false, alasan_pagu_renaksi ?? null);
   } catch (err) {
     if (err instanceof PaguRenaksiTerlampauiError) return jawabPaguTerlampaui(err, 'message');
+    if (err instanceof KinerjaKelompokRekeningTidakAdaError) {
+      return NextResponse.json({ ok: false, message: err.message }, { status: 400 });
+    }
     if (err instanceof KinerjaReplaceSafetyError) {
       return NextResponse.json(
         { ok: false, code: 'PENURUNAN_DRASTIS', message: err.message, existing: err.existing, incoming: err.incoming },

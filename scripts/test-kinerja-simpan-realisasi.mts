@@ -422,7 +422,10 @@ console.log('\n── I. Tahap 4 — gabung bentrok RKO ────────
   // Penanda di UJUNG tanda tangan: parameternya bertipe objek, `{` pertama milik tipe itu.
   const gab = badan(ST, 'pada?: string | null })')
   ok('I23 Gabung RKO: dasar & angka kunci dari muatan TERBARU (L77)', urut(gab, 'gabungBentrokSsk(sskDasar, sskRows, h.rows)', 'setSskDasar(h.rows);', 'setSskVersion(h.version);'))
-  ok('I24 …turunan dihitung ulang lewat rumus tunggal', gab.includes('setSskRows(rows.map(r => ({ ...r, ...hitungTurunanRko(r.pagu, r.months) })));'))
+  ok('I24 …rincian dinormalkan & turunan dihitung ulang lewat rumus tunggal',
+    gab.includes('normalAngkaRekening({') && gab.includes('...hitungTurunanRko(pagu, r.months)'))
+  ok('I24b …nama kelompok rekening ikut disebut di dialog bentrok',
+    gab.includes('kalimatSelBentrokSsk(b, fmtNum, namaKelompok, namaKelompokRekening)'))
   ok('I25 …tidak menyimpan otomatis (L78)', !gab.includes("'/api/kinerja/ssk'") && !gab.includes('saveSsk('))
   // Cabangnya dipotong sampai `} else if` berikutnya — pesannya memuat `${…}`, jadi
   // pola `[^}]*` berhenti di tengah kalimat dan tak pernah sampai ke kodenya.

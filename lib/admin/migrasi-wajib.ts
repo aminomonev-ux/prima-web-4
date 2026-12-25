@@ -59,6 +59,9 @@ export const MIGRASI_WAJIB: readonly MigrasiWajib[] = [
   { berkas: 'migration-pk-lampiran-renaksi.sql', penanda: [{ tabel: 'pk_dokumen_lampiran', kolom: 'renaksi_id', bolehNull: true }, { tabel: 'pk_dokumen_lampiran', indeks: 'idx_pk_lampiran_renaksi' }] },
   { berkas: 'migration-kinerja-kelompok-belanja.sql', penanda: [{ tabel: 'kinerja_kelompok_belanja' }, { tabel: 'kinerja_ssk', kolom: 'kelompok_belanja_id', bolehNull: true }, { tabel: 'kinerja_ssk', indeks: 'idx_ks_kelompok_belanja' }] },
   { berkas: 'migration-admin-passphrase.sql', penanda: [{ tabel: 'admin_passphrase' }] },
+  { berkas: 'migration-kinerja-kelompok-rekening.sql', penanda: [{ tabel: 'kinerja_kelompok_rekening' }, { tabel: 'kinerja_kelompok_rekening', indeks: 'idx_kkr_tahun_sumber' }] },
+  { berkas: 'migration-kinerja-rekening-angka.sql', penanda: [{ tabel: 'kinerja_rekening', kolom: 'kelompok_rekening_id', bolehNull: true }, { tabel: 'kinerja_rekening', indeks: 'idx_kr_kelompok_rekening' }] },
+  { berkas: 'migration-kinerja-ssk-angka.sql', penanda: [{ tabel: 'kinerja_ssk', kolom: 'kelompok_rekening_id', bolehNull: true }, { tabel: 'kinerja_ssk', indeks: 'idx_ks_kelompok_rekening' }] },
 ];
 
 /** Hasil `information_schema` untuk skema yang sedang dipakai. Kunci kolom/indeks = 'tabel.nama', huruf kecil. */

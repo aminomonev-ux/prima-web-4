@@ -16,6 +16,7 @@ import PrimaButton from '@/components/ui/PrimaButton';
 import { uiTheme } from '@/lib/theme';
 import {
   bandingkanRekening, ringkasImpor, terapkanTambah, terapkanTimpa, masterKurang, ikutiEjaanMaster,
+  kelompokAsingImpor,
   type BarisRekening, type BarisImpor, type EntriMaster, type MasterTersedia, type StatusImpor,
 } from '@/lib/kinerja/gabung-rekening';
 import { simpanMasterBaru } from './simpan-master-baru';
@@ -31,6 +32,8 @@ interface HasilBaca {
 interface Props {
   tahun: string;
   sumber: string;
+  /** Daftar kelompok rekening tahun + sumber ini — untuk memperingatkan nama berkas yang belum terdaftar. */
+  kelompokRekening: readonly { nama: string }[];
   /** Isi tabel yang sedang dibuka — pembanding "sudah ada atau belum". */
   rowsSekarang: BarisRekening[];
   tersedia: MasterTersedia;
@@ -53,7 +56,7 @@ const LABEL_TIPE: Record<string, string> = {
 };
 
 export default function ImportRekeningModal({
-  tahun, sumber, rowsSekarang, tersedia, isLight = false, onApply, onClose,
+  tahun, sumber, kelompokRekening, rowsSekarang, tersedia, isLight = false, onApply, onClose,
 }: Props) {
   const t = uiTheme(isLight);
   const cBorder = isLight ? 'rgba(139,92,246,.2)' : '#0C447C';
@@ -85,6 +88,13 @@ export default function ImportRekeningModal({
   const kurang: EntriMaster[] = useMemo(
     () => (baca ? masterKurang(barisBerkas, tersedia) : []),
     [baca, barisBerkas, tersedia],
+  );
+
+  // Nama kelompok di berkas yang belum terdaftar di tahun + sumber ini akan menjadi
+  // "Tanpa kelompok" saat diterapkan — sebutkan sebelum Terapkan, jangan diam-diam.
+  const kelompokAsing: string[] = useMemo(
+    () => kelompokAsingImpor(hasil, mode, kelompokRekening),
+    [hasil, mode, kelompokRekening],
   );
 
   async function pilihBerkas(file: File) {
@@ -167,7 +177,7 @@ export default function ImportRekeningModal({
               {busy && !baca ? 'Membaca…' : 'Pilih Berkas Excel'}
             </PrimaButton>
             <span style={{ marginLeft: 10, fontSize: 11.5, color: t.textSub }}>
-              {namaFile || 'Berkas .xlsx — kolom Program · Kegiatan · Sub Kegiatan · Uraian SSK · Rekening Belanja · Sumber'}
+              {namaFile || 'Berkas .xlsx — kolom Program · Kegiatan · Sub Kegiatan · Uraian SSK · Rekening Belanja · Sumber (opsional: Kelompok Rekening · Volume · Satuan · Harga Satuan · Jumlah)'}
             </span>
           </div>
 
@@ -184,6 +194,17 @@ export default function ImportRekeningModal({
                 <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 10, background: 'rgba(186,117,23,.12)', border: '1px solid rgba(186,117,23,.4)', color: isLight ? '#854F0B' : '#FAC775', fontSize: 12, lineHeight: 1.55 }}>
                   <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
                   <span>Kop berkas ini bertuliskan <strong>TAHUN ANGGARAN {baca.tahunBerkas}</strong>, sedangkan tahun yang terbuka <strong>{tahun}</strong>. Barisnya tetap masuk ke tahun {tahun}; tahun di dalam berkas tidak perlu diganti.</span>
+                </div>
+              )}
+
+              {kelompokAsing.length > 0 && (
+                <div style={{ display: 'flex', gap: 8, padding: '9px 12px', borderRadius: 10, background: 'rgba(186,117,23,.12)', border: '1px solid rgba(186,117,23,.4)', color: isLight ? '#854F0B' : '#FAC775', fontSize: 12, lineHeight: 1.55 }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <strong>{kelompokAsing.length} kelompok rekening</strong> di berkas belum terdaftar di {sumber} {tahun}
+                    {' '}({kelompokAsing.slice(0, 4).join(', ')}{kelompokAsing.length > 4 ? `, +${kelompokAsing.length - 4} lainnya` : ''}).
+                    Baris itu akan masuk sebagai <strong>Tanpa kelompok</strong> — buat kelompoknya dulu di tab Rekening bila perlu.
+                  </span>
                 </div>
               )}
 

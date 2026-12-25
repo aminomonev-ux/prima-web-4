@@ -72,12 +72,18 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
       if (!d.ok) { catatGagal(s, d); return kosong; }
       const j = d as { rows?: RealRow[]; itemSsk?: ItemSskAktif[];
                        versi?: { tipe?: 'MURNI'|'PERUBAHAN'; seq?: number; dinolkan?: boolean } };
+      const itemSsk = j.itemSsk ?? [];
+      const petaKelompok = new Map(itemSsk.map(it => [it.canonical_id, it.kelompok_rekening_id ?? null]));
       return {
         sumber: s,
         // Ditandai di sini: larik hasilnya datar, dan unduhan gabungan perlu memisahkannya
-        // kembali per sumber.
-        rows: (j.rows ?? []).map(r => ({ ...r, sumber: s })),
-        itemSsk: j.itemSsk ?? [],
+        // kembali per sumber. Kelompok rekening ikut ditempel dari item SSK sumber ini
+        // supaya bundel & salinan Drive memakai kolom yang sama dengan Detail satuan.
+        rows: (j.rows ?? []).map(r => ({
+          ...r, sumber: s,
+          kelompok_rekening_id: r.ssk_canonical_id ? (petaKelompok.get(r.ssk_canonical_id) ?? null) : null,
+        })),
+        itemSsk,
         // A9: dibaca dari balasan server, BUKAN disimpulkan dari `itemSsk.length === 0` —
         // daftar kosong punya dua sebab yang berbeda (belum diisi vs sengaja dinol-kan).
         dinolkan: j.versi?.dinolkan === true,

@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { sql, queryMany } from '@/lib/data/db';
 import { getMasterRows, getSskRows, getKelompokBelanjaRows } from '@/lib/data/kinerja';
+import { getKelompokRekeningRows } from '@/lib/data/kinerja-kelompok-rekening';
 import { ambilKinerjaServer, bacaVersiListSsk } from '@/lib/data/kinerja-baca';
 import { daftarIndikatorRenaksiRollup } from '@/lib/data/kinerja-indikator';
 import { muatBahanRekap, type BahanRekap } from '@/lib/kinerja/muat-rekap';
@@ -44,7 +45,11 @@ async function ringkasTahun(tahunIni: number): Promise<Ringkas[]> {
            CONCAT(MAX(id), '/', SUM(is_nullified), '/', COALESCE(MAX(locked_at), '')) AS a, MAX(updated_at) AS b
       FROM kinerja_ssk GROUP BY tahun, sumber, versi_tipe, versi_seq
     UNION ALL SELECT tahun, 'real', sumber, NULL, COUNT(*), MAX(id), MAX(updated_at) FROM kinerja_realisasi GROUP BY tahun, sumber
-    UNION ALL SELECT tahun, 'foto', sumber, CONCAT(versi_tipe, '-', versi_seq), 1, asal, difoto_pada FROM kinerja_realisasi_foto`);
+    UNION ALL SELECT tahun, 'foto', sumber, CONCAT(versi_tipe, '-', versi_seq), 1, asal, difoto_pada FROM kinerja_realisasi_foto
+    UNION ALL SELECT tahun, 'kelompok_rek', sumber, NULL, COUNT(*),
+           CONCAT(COALESCE(MAX(id), 0), '/', COALESCE(MAX(updated_at), ''), '/', COALESCE(MAX(nama), ''),
+                  '/', COALESCE(MAX(uraian_ssk), ''), '/', COALESCE(MAX(urut), 0)), MAX(updated_at)
+      FROM kinerja_kelompok_rekening GROUP BY tahun, sumber`);
   const per = new Map<number, typeof rows>();
   for (const r of rows) {
     const t = Number(r.tahun);
@@ -198,7 +203,11 @@ export const penyediaKinerja: PenyediaLaporan = {
       if (bulan.length === 0) return { lewat: `belum ada realisasi s.d. ${namaBulan}` };
       const v = bh.versiRekap.find(x => x.sumber === sumber);
       const label = v?.tipe ? labelVersi(v.tipe, v.seq) : '—';
-      const { wb } = await buatWorkbookRealisasi({ rows, sumber, tahun: String(tahun), bulan, versi: { label, terbaru: true } });
+      const kelompokRekening = await getKelompokRekeningRows(String(tahun), sumber);
+      const { wb } = await buatWorkbookRealisasi({
+        rows, sumber, tahun: String(tahun), bulan, versi: { label, terbaru: true },
+        ...(kelompokRekening.length > 0 ? { kelompokRekening } : {}),
+      });
       return { wb };
     }
 
@@ -206,12 +215,13 @@ export const penyediaKinerja: PenyediaLaporan = {
       const slot = await bacaVersiListSsk(String(tahun), sumber);
       const versi = jenis === 'rko' ? pickVersiAktif(slot) : slot.find(x => x.versi_tipe === 'MURNI') ?? null;
       if (!versi) return { lewat: jenis === 'rko' ? 'RKO belum ada' : 'tidak punya versi Murni' };
-      const [rows, kelompokBelanja] = await Promise.all([
+      const [rows, kelompokBelanja, kelompokRekening] = await Promise.all([
         getSskRows(String(tahun), sumber, versi.versi_tipe, versi.versi_seq),
         getKelompokBelanjaRows(),
+        getKelompokRekeningRows(String(tahun), sumber),
       ]);
       if (rows.length === 0) return { lewat: 'RKO kosong' };
-      return { wb: await buatWorkbookSsk({ rows, sumber, tahun: String(tahun), versi: labelVersi(versi.versi_tipe, versi.versi_seq), kelompokBelanja }) };
+      return { wb: await buatWorkbookSsk({ rows, sumber, tahun: String(tahun), versi: labelVersi(versi.versi_tipe, versi.versi_seq), kelompokBelanja, kelompokRekening }) };
     }
 
     throw new Error(`Berkas E-Anggaran tidak dikenal: ${b.kunci}`);

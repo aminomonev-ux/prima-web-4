@@ -4,7 +4,8 @@
 // View-only tab: read realisasiRows + realisasiAllRows dari shell via props.
 // State lokal: cetakView, cetakBulan, rekapBulan, rekapDepth (filter UI).
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fetchJson } from '@/lib/shared/api';
 import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import SoftSelect from '@/components/ui/SoftSelect';
@@ -12,7 +13,7 @@ import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import { ChevronDown, Printer, BarChart3, GitBranch } from 'lucide-react';
-import type { SumberSSK, RealRow, MasterOpts } from '../_types';
+import type { SumberSSK, RealRow, MasterOpts, KelompokRekeningRow } from '../_types';
 import { SUMBER_LIST, SSK_THEME, CRR_BULAN_LABELS } from '../_utils';
 import { hitungRekap, bulanTersedia, type ItemSskAktif } from '@/lib/kinerja/rekap';
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
@@ -113,6 +114,19 @@ export default function CetakTab({
   const [bundelBulan,  setBundelBulan]  = useState<'ikut'|'semua'|number>('ikut');
   const [bukaPilihan,  setBukaPilihan]  = useState(false);
   const pilihanRef = useRef<HTMLDivElement>(null);
+  const [kelompokRekMap, setKelompokRekMap] = useState<Partial<Record<SumberSSK, KelompokRekeningRow[]>>>({});
+  const muatKelompokRek = useCallback(async () => {
+    // Nama kelompok per sumber dibaca untuk Detail aktif DAN Detail bundel (sumber lain).
+    const hasil = await Promise.all(SUMBER_LIST.map(async sm => {
+      try {
+        const d = await fetchJson<unknown>(`/api/kinerja/kelompok-rekening?tahun=${encodeURIComponent(tahun)}&sumber=${sm}`);
+        return [sm, d.ok ? (((d as unknown as { rows?: KelompokRekeningRow[] }).rows) ?? []) : []] as const;
+      } catch { return [sm, []] as const; }
+    }));
+    setKelompokRekMap(Object.fromEntries(hasil) as Partial<Record<SumberSSK, KelompokRekeningRow[]>>);
+  }, [tahun]);
+  useEffect(() => { queueMicrotask(() => void muatKelompokRek()); }, [muatKelompokRek]);
+  const kelompokRek = useMemo(() => kelompokRekMap[realisasiSumber] ?? [], [kelompokRekMap, realisasiSumber]);
 
   // Pola penutupan dropdown se-repo (OpsiDropdown, SoftSelect): klik di luar +
   // Escape. Panelnya bersarang di wrapper yang sama dengan tombolnya, jadi satu
@@ -170,6 +184,19 @@ export default function CetakTab({
     () => kelompokPilih === 0 ? realisasiRows : realisasiRows.filter(r => cidKelompokDetail.has(r.ssk_canonical_id || '')),
     [realisasiRows, kelompokPilih, cidKelompokDetail],
   );
+  // Kelompok Rekening tiap baris Detail (dari item SSK sumber yang dibuka).
+  const kelompokCidDetail = useMemo(
+    () => new Map(realisasiSumberItems.map(it => [it.canonical_id, it.kelompok_rekening_id ?? null])),
+    [realisasiSumberItems],
+  );
+  const rowsDetailKel = useMemo(
+    () => rowsDetail.map(r => ({
+      ...r, kelompok_rekening_id: r.ssk_canonical_id ? (kelompokCidDetail.get(r.ssk_canonical_id) ?? null) : null,
+    })),
+    [rowsDetail, kelompokCidDetail],
+  );
+  const petaNamaKelompok = useMemo(() => new Map(kelompokRek.map(k => [k.id, k.nama])), [kelompokRek]);
+  const pakaiKelompokDetail = kelompokRek.length > 0;
   const rekap = useMemo(
     () => bulanRekapPilih === 0
       ? null
@@ -207,7 +234,11 @@ export default function CetakTab({
     // Versi bagian detail = versi yang dipakai REKAP untuk sumber itu, bukan pemilih view Detail.
     // Sumber tanpa versi untuk pilihan ini tidak punya baris, jadi labelnya tak pernah tercetak.
     const v = versiRekap.find(x => x.sumber === sm);
-    return { sumber: sm, rows, bulan, versi: v?.tipe ? labelVersi(v.tipe, v.seq) : '—' };
+    const kel = kelompokRekMap[sm] ?? [];
+    return {
+      sumber: sm, rows, bulan, versi: v?.tipe ? labelVersi(v.tipe, v.seq) : '—',
+      ...(kel.length > 0 ? { kelompokRekening: kel } : {}),
+    };
   });
 
   const paramRekap = () => ({
@@ -235,7 +266,7 @@ export default function CetakTab({
   // Group rows by bulan
   const grouped: Record<number, RealRow[]> = {};
   for (let b = 1; b <= 12; b++) {
-    const rows = rowsDetail.filter(r => r.bulan === b);
+    const rows = rowsDetailKel.filter(r => r.bulan === b);
     if (rows.length > 0) grouped[b] = rows;
   }
   const bulanAda = Object.keys(grouped).map(Number).sort((a,b) => a-b);
@@ -254,7 +285,7 @@ export default function CetakTab({
     : bulanAda.filter(b => b === bulanEfektif);
 
   // Table columns definition
-  const tHead = ['No','Uraian Kegiatan','Pagu (Rp)','Target Fisik','Real Fisik','% Fisik',
+  const tHead = ['No','Uraian Kegiatan', ...(pakaiKelompokDetail ? ['Kelompok Rekening'] : []), 'Pagu (Rp)','Target Fisik','Real Fisik','% Fisik',
     'Akum. Target','Akum. Real Fisik','Akum. % Fisik',
     'Real Keuangan (Rp)','% Real Keu','Akum. Keuangan (Rp)','Akum. % Keuangan','Deviasi Fisik %','Deviasi Keuangan %'];
 
@@ -272,8 +303,9 @@ export default function CetakTab({
   // berkasnya memuat bulan yang SAMA dengan tabel di layar — Print sudah begitu
   // sejak awal (ia mencetak DOM), jadi tanpa ini tiga tombol di satu bilah
   // berbeda pendapat soal bulan mana yang dimaksud.
-  const doExportRealisasiExcel = () => exportRealisasiExcel({ rows: rowsDetail, sumber: realisasiSumber, tahun, bulan: bulanTampil, versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok });
-  const doExportRealisasiPdf   = () => exportRealisasiPdf  ({ rows: rowsDetail, sumber: realisasiSumber, tahun, bulan: bulanTampil, versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok });
+  const kelExport = pakaiKelompokDetail ? kelompokRek : undefined;
+  const doExportRealisasiExcel = () => exportRealisasiExcel({ rows: rowsDetailKel, sumber: realisasiSumber, tahun, bulan: bulanTampil, versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok, kelompokRekening: kelExport });
+  const doExportRealisasiPdf   = () => exportRealisasiPdf  ({ rows: rowsDetailKel, sumber: realisasiSumber, tahun, bulan: bulanTampil, versi: versiDetail, ttd: pakaiTtd, kelompok: labelKelompok, kelompokRekening: kelExport });
 
   return (
     <div id="cetak-area" style={{ padding:'20px' }}>
@@ -839,6 +871,11 @@ export default function CetakTab({
                                 <span style={{ fontSize:'10px', fontWeight:600, color: isLight?'#854F0B':'#FAC775' }}> ({tandaYatim(versiLabel)})</span>
                               )}
                             </td>
+                            {pakaiKelompokDetail && (
+                              <td style={{ ...tdP('left'), fontSize:'10px' }}>
+                                {r.kelompok_rekening_id != null ? (petaNamaKelompok.get(r.kelompok_rekening_id) ?? '') : 'Tanpa kelompok'}
+                              </td>
+                            )}
                             <td style={tdP()}>{fmtNum(r.pagu_awal)}</td>
                             {/* #7: target_fisik satuannya % — format konsisten dgn baris JUMLAH */}
                             <td style={tdP()}>{tulisPersen(r.target_fisik)}</td>
@@ -860,6 +897,7 @@ export default function CetakTab({
                       {/* Total row */}
                       <tr style={{ background:'rgba(12,68,124,.4)', fontWeight:800 }}>
                         <td colSpan={2} style={{ ...tdP('center'), fontWeight:800, color:cTextPrimary }}>JUMLAH</td>
+                        {pakaiKelompokDetail && <td style={tdP('left')} />}
                         <td style={{ ...tdP(), fontWeight:800 }}>{fmtNum(jml.pagu)}</td>
                         <td style={{ ...tdP(), fontWeight:800 }}>{tulisPersen(jml.targetPct)}</td>
                         <td style={{ ...tdP(), fontWeight:800, color:'#16a34a' }}>{fmtNum(jml.realFisik)}</td>
