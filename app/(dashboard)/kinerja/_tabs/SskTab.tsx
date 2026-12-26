@@ -11,7 +11,7 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, SskRow, RekeningRow, MonthKey, KelompokRekeningRow } from '../_types';
-import { kelompokkanRekening, normalAngkaRekening, totalJumlah, saranSatuan, bersihkanKelompokRekening } from '@/lib/kinerja/angka-rekening';
+import { kelompokkanRekening, normalAngkaRekening, totalJumlah, saranSatuan, bersihkanKelompokRekening, angkaPolosDariTempelan } from '@/lib/kinerja/angka-rekening';
 import { SUMBER_LIST, SSK_THEME, MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
 import { exportSskExcel, exportSskPdf } from '../_exports';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
@@ -28,6 +28,8 @@ import VersiPickerKinerja, { type VersiKinerja, type VersiValue } from '@/compon
 import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
+import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
+import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import Tip from '@/components/ui/Tip';
 import { Download, Save, Check, Upload, History, Ban, Undo2, Table, Lock, Calculator, GitBranch, ListPlus } from 'lucide-react';
@@ -41,7 +43,25 @@ import {
   type JenisKelompokBelanja, type KelompokBelanjaRingkas,
 } from '@/lib/kinerja/kelompok-belanja';
 
+const KOLOM_RKO: KolomTabel[] = [
+  { id: 'no', label: 'No', wajib: true },
+  { id: 'program', label: 'Program / Kegiatan / Sub Kegiatan' },
+  { id: 'uraian_ssk', label: 'Uraian SSK' },
+  { id: 'jenis', label: 'Jenis Belanja' },
+  { id: 'sub_jenis', label: 'Sub-jenis Belanja' },
+  { id: 'rekening', label: 'Rekening Belanja', wajib: true },
+  { id: 'volume', label: 'Volume' },
+  { id: 'satuan', label: 'Satuan' },
+  { id: 'harga', label: 'Harga Satuan' },
+  { id: 'jumlah', label: 'Jumlah = Pagu (Rp)' },
+  ...MONTH_SHORT.map((m, i) => ({ id: `b${i + 1}`, label: `Bulan ${m}` })),
+  { id: 'total', label: 'Total (Rp)' },
+  { id: 'total_pct', label: 'Total %' },
+  { id: 'aksi', label: 'Aksi', wajib: true },
+];
+
 interface Props {
+  userId: number;
   sskRows: SskRow[];
   setSskRows: React.Dispatch<React.SetStateAction<SskRow[]>>;
   activeSumber: SumberSSK;
@@ -72,12 +92,14 @@ interface Props {
 }
 
 export default function SskTab({
+  userId,
   sskRows, setSskRows, activeSumber, setActiveSumber,
   rekeningRows, kelompokBelanja, tahun, canEdit, loadingData, saving, setSaving,
   isLight = false, sskVersi, setSskVersi, pilihVersi, sskVersion, setSskVersion, refetchSsk,
   sskBerubah, sskDasar, setSskDasar, ambilSsk,
 }: Props) {
   // ─── Versi list + locked detect ─────────────────────────────────────────
+  const kontrolKolom = useKolomTabel('rko', userId, KOLOM_RKO);
   const [showImport,    setShowImport]    = useState(false);
   const [showRiwayat,   setShowRiwayat]   = useState(false);
   const [versiItems,    setVersiItems]    = useState<VersiKinerja[]>([]);
@@ -547,7 +569,11 @@ export default function SskTab({
       return { ...g, anak, total: totalJumlah(anak) };
     })
     .filter(g => g.anak.length > 0);
-  const kolomTotal = canEdit ? 37 : 36;
+  const kolomTotal = KOLOM_RKO
+    .filter(k => k.id !== 'aksi' && kontrolKolom.tampil(k.id))
+    .reduce((n, k) => n + (/^b\d+$/.test(k.id) ? 2 : 1), 0) + (canEdit ? 1 : 0);
+  const kolomKiriTampil = ['no', 'program', 'uraian_ssk', 'jenis', 'sub_jenis', 'rekening', 'volume', 'satuan', 'harga']
+    .filter(kontrolKolom.tampil).length;
 
   return (
     <div style={{ padding:'20px' }}>
@@ -673,6 +699,10 @@ export default function SskTab({
           isLight={isLight} />
       )}
 
+      <div style={{ display:'flex', justifyContent:'flex-end', marginBottom:'8px' }}>
+        <TombolKolom kontrol={kontrolKolom} kolom={canEdit ? KOLOM_RKO : KOLOM_RKO.filter(k => k.id !== 'aksi')} isLight={isLight} />
+      </div>
+
       {/* Tabel SSK — wide, horizontal scroll */}
       {loadingData ? (
         <TableSkeleton rows={6} cols={8} />
@@ -685,26 +715,27 @@ export default function SskTab({
             <thead>
               <tr style={{ background:cTableHeadBg }}>
                 <th rowSpan={2} style={thStyle}>No</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'220px' }}>Program / Kegiatan / Sub Kegiatan</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'150px' }}>Uraian SSK</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'130px' }}>Jenis Belanja</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'170px' }}>Sub-jenis Belanja</th>
+                {kontrolKolom.tampil('program') && <th rowSpan={2} style={{ ...thStyle, minWidth:'220px' }}>Program / Kegiatan / Sub Kegiatan</th>}
+                {kontrolKolom.tampil('uraian_ssk') && <th rowSpan={2} style={{ ...thStyle, minWidth:'150px' }}>Uraian SSK</th>}
+                {kontrolKolom.tampil('jenis') && <th rowSpan={2} style={{ ...thStyle, minWidth:'130px' }}>Jenis Belanja</th>}
+                {kontrolKolom.tampil('sub_jenis') && <th rowSpan={2} style={{ ...thStyle, minWidth:'170px' }}>Sub-jenis Belanja</th>}
                 <th rowSpan={2} style={{ ...thStyle, minWidth:'200px' }}>Rekening Belanja</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'60px', textAlign:'right' }}>Volume</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'82px' }}>Satuan</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'110px', textAlign:'right' }}>Harga Satuan</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'140px', textAlign:'right' }}>Jumlah = Pagu (Rp)</th>
-                {MONTH_SHORT.map(m => (
+                {kontrolKolom.tampil('volume') && <th rowSpan={2} style={{ ...thStyle, minWidth:'60px', textAlign:'right' }}>Volume</th>}
+                {kontrolKolom.tampil('satuan') && <th rowSpan={2} style={{ ...thStyle, minWidth:'82px' }}>Satuan</th>}
+                {kontrolKolom.tampil('harga') && <th rowSpan={2} style={{ ...thStyle, minWidth:'110px', textAlign:'right' }}>Harga Satuan</th>}
+                {kontrolKolom.tampil('jumlah') && <th rowSpan={2} style={{ ...thStyle, minWidth:'140px', textAlign:'right' }}>Jumlah = Pagu (Rp)</th>}
+                {MONTH_SHORT.map((m, i) => !kontrolKolom.tampil(`b${i + 1}`) ? null : (
                   <th key={m} colSpan={2} style={{ ...thStyle, textAlign:'center', color:theme.color }}>{m}</th>
                 ))}
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'150px', textAlign:'right' }}>Total (Rp)</th>
-                <th rowSpan={2} style={{ ...thStyle, minWidth:'70px' }}>Total %</th>
+                {kontrolKolom.tampil('total') && <th rowSpan={2} style={{ ...thStyle, minWidth:'150px', textAlign:'right' }}>Total (Rp)</th>}
+                {kontrolKolom.tampil('total_pct') && <th rowSpan={2} style={{ ...thStyle, minWidth:'70px' }}>Total %</th>}
                 {canEdit && <th rowSpan={2} className="kinerja-th-aksi" style={{ ...thStyle, minWidth:'92px', position:'sticky', right:0, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', zIndex:2 }}>Aksi</th>}
               </tr>
               <tr style={{ background:cTableSubBg }}>
                 {/* Garis per sisi, bukan `borderColor` di atas shorthand thSub: campuran itu memicu
                     peringatan React saat tema berganti dan bisa salah gambar sesudah render ulang. */}
-                {MONTH_SHORT.map(m => {
+                {MONTH_SHORT.map((m, i) => {
+                  if (!kontrolKolom.tampil(`b${i + 1}`)) return null;
                   const garis = { borderBottom: `2px solid ${theme.color}`, borderTop: `1px solid ${theme.color}` };
                   return [
                     <th key={`${m}-f`} style={{ ...thSub, ...garis }}>Fisik (Rp)</th>,
@@ -748,32 +779,38 @@ export default function SskTab({
                   // "belum diisi" — dua keadaan yang sama-sama berpagu nol.
                   opacity: dinolkan ? .55 : 1 }}>
                   <td style={tdCenter}>{idx+1}</td>
-                  <td style={{ ...tdBase, minWidth:'220px' }}>
-                    <div style={{ fontSize:'10px', color: isLight?'#B45309':'#FAC775', fontWeight:600, lineHeight:'1.5' }}>{row.program||'-'}</div>
-                    <div style={{ fontSize:'10px', color: isLight?'#0369A1':'#7DD3FC', lineHeight:'1.5' }}>{row.kegiatan||'-'}</div>
-                    <div style={{ fontSize:'10px', color: isLight?'#047857':'#86EFAC', lineHeight:'1.5' }}>{row.subkegiatan||'-'}</div>
-                  </td>
-                  <td style={{ ...tdBase, minWidth:'150px', fontSize:'11px', color:cTextSubAlt }}>{row.uraian_ssk||'-'}</td>
-                  <td style={{ ...tdBase, minWidth:'130px' }}>
-                    {canEdit && !versiLocked ? (
-                      <select value={jenisAktif} onChange={e => ubahJenis(idx, e.target.value as JenisKelompokBelanja | '')} style={selKelompok}>
-                        <option value="">— Jenis —</option>
-                        {JENIS_KELOMPOK_BELANJA.map(j => <option key={j} value={j}>{LABEL_JENIS_KELOMPOK_BELANJA[j]}</option>)}
-                      </select>
-                    ) : (
-                      <span style={{ fontSize:'10px', color: masterSub ? cTextPrimary : cTextSub }}>{masterSub ? LABEL_JENIS_KELOMPOK_BELANJA[masterSub.jenis] : 'Belum dikelompokkan'}</span>
-                    )}
-                  </td>
-                  <td style={{ ...tdBase, minWidth:'170px' }}>
-                    {canEdit && !versiLocked ? (
-                      <select value={row.kelompok_belanja_id ?? ''} onChange={e => ubahSubJenis(idx, e.target.value ? Number(e.target.value) : null)} disabled={!jenisAktif} style={{ ...selKelompok, opacity: jenisAktif ? 1 : .55 }}>
-                        <option value="">— Pilih sub-jenis —</option>
-                        {opsiSub.map(k => <option key={k.id} value={k.id}>{k.nama}</option>)}
-                      </select>
-                    ) : (
-                      <span style={{ fontSize:'10px', color: masterSub ? cTextPrimary : cTextSub }}>{masterSub ? masterSub.nama : 'Belum dikelompokkan'}</span>
-                    )}
-                  </td>
+                  {kontrolKolom.tampil('program') && (
+                    <td style={{ ...tdBase, minWidth:'220px' }}>
+                      <div style={{ fontSize:'10px', color: isLight?'#B45309':'#FAC775', fontWeight:600, lineHeight:'1.5' }}>{row.program||'-'}</div>
+                      <div style={{ fontSize:'10px', color: isLight?'#0369A1':'#7DD3FC', lineHeight:'1.5' }}>{row.kegiatan||'-'}</div>
+                      <div style={{ fontSize:'10px', color: isLight?'#047857':'#86EFAC', lineHeight:'1.5' }}>{row.subkegiatan||'-'}</div>
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('uraian_ssk') && <td style={{ ...tdBase, minWidth:'150px', fontSize:'11px', color:cTextSubAlt }}>{row.uraian_ssk||'-'}</td>}
+                  {kontrolKolom.tampil('jenis') && (
+                    <td style={{ ...tdBase, minWidth:'130px' }}>
+                      {canEdit && !versiLocked ? (
+                        <select value={jenisAktif} onChange={e => ubahJenis(idx, e.target.value as JenisKelompokBelanja | '')} style={selKelompok}>
+                          <option value="">— Jenis —</option>
+                          {JENIS_KELOMPOK_BELANJA.map(j => <option key={j} value={j}>{LABEL_JENIS_KELOMPOK_BELANJA[j]}</option>)}
+                        </select>
+                      ) : (
+                        <span style={{ fontSize:'10px', color: masterSub ? cTextPrimary : cTextSub }}>{masterSub ? LABEL_JENIS_KELOMPOK_BELANJA[masterSub.jenis] : 'Belum dikelompokkan'}</span>
+                      )}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('sub_jenis') && (
+                    <td style={{ ...tdBase, minWidth:'170px' }}>
+                      {canEdit && !versiLocked ? (
+                        <select value={row.kelompok_belanja_id ?? ''} onChange={e => ubahSubJenis(idx, e.target.value ? Number(e.target.value) : null)} disabled={!jenisAktif} style={{ ...selKelompok, opacity: jenisAktif ? 1 : .55 }}>
+                          <option value="">— Pilih sub-jenis —</option>
+                          {opsiSub.map(k => <option key={k.id} value={k.id}>{k.nama}</option>)}
+                        </select>
+                      ) : (
+                        <span style={{ fontSize:'10px', color: masterSub ? cTextPrimary : cTextSub }}>{masterSub ? masterSub.nama : 'Belum dikelompokkan'}</span>
+                      )}
+                    </td>
+                  )}
                   <td style={{ ...tdBase, minWidth:'200px', fontSize:'11px', color:cTextPrimary, fontWeight:500 }}>
                     {row.uraian||'-'}
                     {/* Tanpa lencana, baris berpagu nol tidak bisa dibedakan dari
@@ -785,52 +822,66 @@ export default function SskTab({
                         color: isLight?'#854F0B':'#FAC775' }}>DINOL-KAN</span>
                     )}
                   </td>
-                                      <td style={tdRight}>
-                    {canEdit ? (
-                      <input type="number" min={0} step="any" value={row.volume ?? ''}
-                        onChange={e => ubahRincian(idx, { volume: e.target.value === '' ? null : Number(e.target.value) })}
-                        style={{ ...inputNum, width:'66px' }} />
-                    ) : (row.volume != null ? String(row.volume) : '—')}
-                  </td>
-                  <td style={tdBase}>
-                    {canEdit ? (
-                      <input value={row.satuan ?? ''} list="ssk-satuan-saran"
-                        onChange={e => ubahRincian(idx, { satuan: e.target.value || null })}
-                        style={{ ...inputNum, width:'82px', textAlign:'left' }} />
-                    ) : (row.satuan || '—')}
-                  </td>
-                  <td style={tdRight}>
-                    {canEdit ? (
-                      <InputNominal value={row.harga_satuan ?? 0}
-                        onChange={v => ubahRincian(idx, { harga_satuan: v })}
-                        style={{ ...inputNum, width:'104px' }} className="text-right" />
-                    ) : (row.harga_satuan != null ? fmtNum(row.harga_satuan) : '—')}
-                  </td>
-                  <td style={tdRight}>
-                    <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:'4px' }}>
-                      {canEdit && row.jumlah_manual ? (
-                        <InputNominal value={row.pagu} onChange={v => ubahRincian(idx, { jumlah: v })}
-                          style={{ ...inputNum, width:'104px', fontWeight:700 }} className="text-right" />
-                      ) : (
-                        <span style={{ fontWeight:700 }}>{fmtNum(row.pagu)}</span>
-                      )}
-                      {canEdit && (
-                        <Tip label={row.jumlah_manual
-                          ? 'Lumpsum: Jumlah diketik manual. Klik untuk kembali Volume x Harga Satuan.'
-                          : 'Jumlah = Volume x Harga Satuan. Klik untuk mengisi Jumlah manual (lumpsum).'}>
-                          <button onClick={() => ubahRincian(idx, row.jumlah_manual
-                            ? { jumlah_manual: false, jumlah: row.pagu }
-                            : { jumlah_manual: true, jumlah: row.pagu })}
-                            aria-pressed={!!row.jumlah_manual}
-                            style={{ padding:'2px 5px', borderRadius:'5px', fontSize:'9px', fontWeight:800, cursor:'pointer',
-                              border:`1px solid ${row.jumlah_manual ? cGold : cBorder}`,
-                              background: row.jumlah_manual ? 'rgba(239,159,39,.15)' : 'transparent',
-                              color: row.jumlah_manual ? cGold : cTextSub }}>L</button>
-                        </Tip>
-                      )}
-                    </div>
-                  </td>
-                  {MONTHS_KEYS.map(m => [
+                  {kontrolKolom.tampil('volume') && (
+                    <td style={tdRight}>
+                      {canEdit ? (
+                        <input type="number" min={0} step="any" value={row.volume ?? ''}
+                          onChange={e => ubahRincian(idx, { volume: e.target.value === '' ? null : Number(e.target.value) })}
+                          onPaste={e => {
+                            const polos = angkaPolosDariTempelan(e.clipboardData.getData('text'));
+                            if (polos === null) return;
+                            e.preventDefault();
+                            ubahRincian(idx, { volume: Number(polos) });
+                          }}
+                          style={{ ...inputNum, width:'66px' }} />
+                      ) : (row.volume != null ? String(row.volume) : '—')}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('satuan') && (
+                    <td style={tdBase}>
+                      {canEdit ? (
+                        <input value={row.satuan ?? ''} list="ssk-satuan-saran"
+                          onChange={e => ubahRincian(idx, { satuan: e.target.value || null })}
+                          style={{ ...inputNum, width:'82px', textAlign:'left' }} />
+                      ) : (row.satuan || '—')}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('harga') && (
+                    <td style={tdRight}>
+                      {canEdit ? (
+                        <InputNominal value={row.harga_satuan ?? 0}
+                          onChange={v => ubahRincian(idx, { harga_satuan: v })}
+                          style={{ ...inputNum, width:'104px' }} className="text-right" />
+                      ) : (row.harga_satuan != null ? fmtNum(row.harga_satuan) : '—')}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('jumlah') && (
+                    <td style={tdRight}>
+                      <div style={{ display:'flex', alignItems:'center', justifyContent:'flex-end', gap:'4px' }}>
+                        {canEdit && row.jumlah_manual ? (
+                          <InputNominal value={row.pagu} onChange={v => ubahRincian(idx, { jumlah: v })}
+                            style={{ ...inputNum, width:'104px', fontWeight:700 }} className="text-right" />
+                        ) : (
+                          <span style={{ fontWeight:700 }}>{fmtNum(row.pagu)}</span>
+                        )}
+                        {canEdit && (
+                          <Tip label={row.jumlah_manual
+                            ? 'Lumpsum: Jumlah diketik manual. Klik untuk kembali Volume x Harga Satuan.'
+                            : 'Jumlah = Volume x Harga Satuan. Klik untuk mengisi Jumlah manual (lumpsum).'}>
+                            <button onClick={() => ubahRincian(idx, row.jumlah_manual
+                              ? { jumlah_manual: false, jumlah: row.pagu }
+                              : { jumlah_manual: true, jumlah: row.pagu })}
+                              aria-pressed={!!row.jumlah_manual}
+                              style={{ padding:'2px 5px', borderRadius:'5px', fontSize:'9px', fontWeight:800, cursor:'pointer',
+                                border:`1px solid ${row.jumlah_manual ? cGold : cBorder}`,
+                                background: row.jumlah_manual ? 'rgba(239,159,39,.15)' : 'transparent',
+                                color: row.jumlah_manual ? cGold : cTextSub }}>L</button>
+                          </Tip>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                  {MONTHS_KEYS.map((m, i) => !kontrolKolom.tampil(`b${i + 1}`) ? null : [
                     <td key={`${m}-f`} style={tdRight}>
                       {canEdit
                         ? <InputNominal value={row.months[m]||0} onChange={v => updateSskMonth(idx, m, v)} style={inputNum} className="text-right" />
@@ -840,10 +891,12 @@ export default function SskTab({
                       {tulisPersen(row.months_pct[m]||0)}
                     </td>,
                   ])}
-                  <td style={{ ...tdRight, fontWeight:700, color:cTextPrimary }}>{fmtNum(row.total)}</td>
-                  <td style={{ ...tdRight, fontWeight:700, color: row.total_pct >= 100 ? '#16a34a' : row.total_pct >= 50 ? '#f59e0b':'#dc3545' }}>
-                    {tulisPersen(row.total_pct)}
-                  </td>
+                  {kontrolKolom.tampil('total') && <td style={{ ...tdRight, fontWeight:700, color:cTextPrimary }}>{fmtNum(row.total)}</td>}
+                  {kontrolKolom.tampil('total_pct') && (
+                    <td style={{ ...tdRight, fontWeight:700, color: row.total_pct >= 100 ? '#16a34a' : row.total_pct >= 50 ? '#f59e0b':'#dc3545' }}>
+                      {tulisPersen(row.total_pct)}
+                    </td>
+                  )}
                   {canEdit && (
                     <td style={{ ...tdCenter, position:'sticky', right:0, zIndex:1, display:'flex', gap:'4px', justifyContent:'center',
                       background: idx%2===0 ? cRowEven : cRowOdd }}>
@@ -889,19 +942,21 @@ export default function SskTab({
               return (
                 <tfoot>
                   <tr>
-                    <td colSpan={9} style={{ ...tfBase, textAlign:'right', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':theme.color }}>
+                    <td colSpan={kolomKiriTampil} style={{ ...tfBase, textAlign:'right', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':theme.color }}>
                       <Calculator size="1em" style={{ marginRight:'6px', display:'inline', verticalAlign:'-0.125em' }} />
                       Grand Total
                     </td>
-                    <td style={tfRight}>{fmtNum(totalPagu)}</td>
-                    {totalPerMonth.map((v, i) => [
+                    {kontrolKolom.tampil('jumlah') && <td style={tfRight}>{fmtNum(totalPagu)}</td>}
+                    {totalPerMonth.map((v, i) => !kontrolKolom.tampil(`b${i + 1}`) ? null : [
                       <td key={`gt-${i}-f`} style={{ ...tfRight, color:theme.color }}>{fmtNum(v)}</td>,
                       <td key={`gt-${i}-p`} style={{ ...tfBase, background:cPctBg }} />,
                     ])}
-                    <td style={{ ...tfRight, color:theme.color }}>{fmtNum(totalGrand)}</td>
-                    <td style={{ ...tfRight, color: totalGrandPct >= 100 ? '#16a34a' : totalGrandPct >= 50 ? '#f59e0b' : '#dc3545' }}>
-                      {tulisPersen(totalGrandPct)}
-                    </td>
+                    {kontrolKolom.tampil('total') && <td style={{ ...tfRight, color:theme.color }}>{fmtNum(totalGrand)}</td>}
+                    {kontrolKolom.tampil('total_pct') && (
+                      <td style={{ ...tfRight, color: totalGrandPct >= 100 ? '#16a34a' : totalGrandPct >= 50 ? '#f59e0b' : '#dc3545' }}>
+                        {tulisPersen(totalGrandPct)}
+                      </td>
+                    )}
                     {canEdit && <td style={{ ...tfBase, position:'sticky', right:0, background: isLight?'rgba(139,92,246,.12)':'rgba(12,68,124,.6)' }} />}
                   </tr>
                 </tfoot>

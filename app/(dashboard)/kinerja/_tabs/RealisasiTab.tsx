@@ -19,6 +19,8 @@ import { TableSkeleton } from '@/components/ui/table-skeleton';
 import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
+import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
+import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import Tip from '@/components/ui/Tip';
 import DeleteButton from '@/components/ui/DeleteButton';
 import DeleteIcon from '@/components/ui/DeleteIcon';
@@ -48,7 +50,35 @@ function fmtStempel(s: string): string {
   return m ? `${Number(m[3])} ${MONTH_SHORT[Number(m[2]) - 1]} ${m[1]} ${m[4]}:${m[5]}` : s;
 }
 
+const KOLOM_REALISASI_MANUAL: KolomTabel[] = [
+  { id: 'no', label: 'No', wajib: true },
+  { id: 'keterangan', label: 'Keterangan', wajib: true },
+  { id: 'pagu', label: 'Pagu' },
+  { id: 'target_fisik', label: 'Target Fisik' },
+  { id: 'real_fisik', label: 'Real Fisik' },
+  { id: 'real_keu', label: 'Real Keuangan' },
+];
+
+const KOLOM_REALISASI_AUTO: KolomTabel[] = [
+  { id: 'pct_fisik', label: '% Fisik' },
+  { id: 'akum_tgt_fisik', label: 'Akum Tgt Fisik' },
+  { id: 'akum_real_fisik', label: 'Akum Real Fisik' },
+  { id: 'akum_pct_fisik', label: 'Akum % Fisik' },
+  { id: 'pct_keu', label: '% Real Keu' },
+  { id: 'akum_keu', label: 'Akum Keu' },
+  { id: 'akum_pct_keu', label: 'Akum % Keu' },
+  { id: 'dev_fisik', label: 'Dev Fisik %' },
+  { id: 'dev_keu', label: 'Dev Keuangan %' },
+];
+
+const KOLOM_REALISASI: KolomTabel[] = [
+  ...KOLOM_REALISASI_MANUAL,
+  ...KOLOM_REALISASI_AUTO,
+  { id: 'aksi', label: 'Aksi', wajib: true },
+];
+
 interface Props {
+  userId: number;
   realisasiSumber: SumberSSK;
   setRealisasiSumber: (s: SumberSSK) => void;
   realisasiBulan: number;
@@ -87,12 +117,14 @@ interface Props {
 }
 
 export default function RealisasiTab({
+  userId,
   realisasiSumber, setRealisasiSumber, realisasiBulan, setRealisasiBulan,
   realisasiRows, setRealisasiRows, sskRows, tahun, canEdit, bolehTutup, loadingData, saving, setSaving,
   isLight = false, sskVersi, pilihVersi, realVersion, setRealVersion, refetchReal,
   realDasar, setRealDasar, bandingReal, realTertutup, setRealTertutup, versiFinal, ambilRealisasi,
   autoOpenImport = false, onImportConsumed,
 }: Props) {
+  const kontrolKolom = useKolomTabel('realisasi', userId, KOLOM_REALISASI);
   // ─── Tutup Bulan & belum tersimpan (docs/konsep/kinerja/CONCEPT-kinerja-simpan-realisasi.md) ──
   const tertutupSet = useMemo(() => new Set(realTertutup.map(b => b.bulan)), [realTertutup]);
   const bulanBelum  = useMemo(() => new Set(bandingReal.perBulan.map(x => x.bulan)), [bandingReal]);
@@ -604,6 +636,7 @@ export default function RealisasiTab({
     padding:'5px 10px', borderBottom:cBorderHair,
     textAlign:'right', color:cTextSub, background:cAutoBg, fontSize:'11px',
   };
+  const jumlahKolomTampil = KOLOM_REALISASI.filter(k => k.id !== 'aksi' && kontrolKolom.tampil(k.id)).length + (canEdit ? 1 : 0);
 
   return (
     <div style={{ padding:'20px' }}>
@@ -650,8 +683,8 @@ export default function RealisasiTab({
             </div>
           )}
         </div>
-        {canEdit && (
-          <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
+        <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', alignItems:'center' }}>
+          {canEdit && (<>
             <Tip label={versiLocked ? `Acuan ${versiLabel} sudah diarsipkan, switch ke versi terbaru untuk input baru.` : 'Buat baris untuk semua bulan dari data SSK'}><PrimaButton variant="primary" iconLeft={<Wand2 size={14} />}
               onClick={initRealisasiFromSSK} disabled={versiLocked}>
               Init dari SSK
@@ -680,8 +713,9 @@ export default function RealisasiTab({
             </PrimaButton></Tip>
             <DownloadButton variant="excel" label="Excel" onClick={doExportRealisasiExcel} disabled={bulanRowsWithIdx.length === 0} />
             <DownloadButton variant="pdf" label="PDF" onClick={doExportRealisasiPdf} disabled={bulanRowsWithIdx.length === 0} />
-          </div>
-        )}
+          </>)}
+          <TombolKolom kontrol={kontrolKolom} kolom={canEdit ? KOLOM_REALISASI : KOLOM_REALISASI.filter(k => k.id !== 'aksi')} isLight={isLight} />
+        </div>
       </div>
 
       {yatim.jumlahBaris > 0 && (
@@ -812,12 +846,12 @@ export default function RealisasiTab({
           <table style={{ minWidth:'max-content', borderCollapse:'collapse', fontSize:'11px', width:'100%' }}>
             <thead>
               <tr>
-                {['No','Keterangan','Pagu','Target Fisik','Real Fisik','Real Keuangan'].map(h => (
-                  <th key={h} style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.03em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', background:cTableHeadBg, textAlign: h==='No'?'center':'left' }}>{h}</th>
+                {KOLOM_REALISASI_MANUAL.filter(k => kontrolKolom.tampil(k.id)).map(k => (
+                  <th key={k.id} style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.03em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', background:cTableHeadBg, textAlign: k.id==='no'?'center':'left' }}>{k.label}</th>
                 ))}
-                {['% Fisik','Akum Tgt Fisik','Akum Real Fisik','Akum % Fisik','% Real Keu','Akum Keu','Akum % Keu','Dev Fisik %','Dev Keuangan %'].map(h => (
-                  <th key={h} style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.03em', color:cTextSub, whiteSpace:'nowrap', background:cAutoBg, textAlign:'right' }}>
-                    {h}<span style={{ display:'block', fontSize:'8px', fontWeight:500, color:cTextSub, letterSpacing:0 }}>otomatis</span>
+                {KOLOM_REALISASI_AUTO.filter(k => kontrolKolom.tampil(k.id)).map(k => (
+                  <th key={k.id} style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.03em', color:cTextSub, whiteSpace:'nowrap', background:cAutoBg, textAlign:'right' }}>
+                    {k.label}<span style={{ display:'block', fontSize:'8px', fontWeight:500, color:cTextSub, letterSpacing:0 }}>otomatis</span>
                   </th>
                 ))}
                 {canEdit && <th className="kinerja-th-aksi" style={{ padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, background: isLight?'rgba(255,255,255,.95)':'rgba(4,44,83,.95)', textAlign:'center', fontWeight:700, fontSize:'10px', textTransform:'uppercase', color: isLight?'#5B21B6':'#E6F1FB', position:'sticky', right:0, zIndex:2 }}>Aksi</th>}
@@ -826,7 +860,7 @@ export default function RealisasiTab({
             <tbody>
               {bulanRowsWithIdx.length === 0 && (
                 <tr>
-                  <td colSpan={canEdit ? 16 : 15} style={{ padding:'32px', textAlign:'center', color:cTextSub }}>
+                  <td colSpan={jumlahKolomTampil} style={{ padding:'32px', textAlign:'center', color:cTextSub }}>
                     Belum ada data untuk {MONTH_LABELS[realisasiBulan-1]}.
                     {canEdit && (
                       <span> Klik <strong>&quot;Init dari SSK&quot;</strong> untuk tarik semua item × 12 bulan.</span>
@@ -837,7 +871,7 @@ export default function RealisasiTab({
               {grupBulan.map(g => (
                 <Fragment key={g.id ?? 'tanpa'}>
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
-                  <td colSpan={canEdit ? 16 : 15} style={{ padding:'6px 10px' }}>
+                  <td colSpan={jumlahKolomTampil} style={{ padding:'6px 10px' }}>
                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
                       <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
                         {g.nama}
@@ -858,53 +892,61 @@ export default function RealisasiTab({
                   <td style={{ padding:'5px 6px', borderBottom:cBorderHair }}>
                     <span style={{ fontWeight:500, color:cTextPrimary, fontSize:'12px' }}>{row.keterangan || '-'}</span>
                   </td>
-                  <td style={{ padding:'5px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                    <span style={{ color:cTextPrimary, fontSize:'12px' }}>{fmtNum(row.pagu_awal)}</span>
-                  </td>
-                  <td style={{ padding:'5px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                    <span style={{ color:cTextSub, fontSize:'12px' }}>{tulisPersen(row.target_fisik||0)}</span>
-                  </td>
-                  <td style={{ padding:'3px 6px', borderBottom:cBorderHair }}>
-                    {bisaSunting
-                      ? (
-                        <span style={{ display:'inline-flex', alignItems:'center', gap:'4px' }}>
-                          <InputNominal value={row.real_fisik||0} onChange={v => updateRealInput(idx,'real_fisik',v)}
-                            style={{ ...inpBase, width:'110px', textAlign:'right', borderColor: isLight?'#10b981':'#86efac' }} />
-                          {bisaSamakan(row) && (
-                            <button
-                              type="button"
-                              onClick={() => samakanBaris(idx)}
-                              data-tooltip={`Isi dengan target ${MONTH_LABELS[realisasiBulan-1]}: Rp ${fmtNum(row.target_rp)}`}
-                              className="rl-samakan"
-                              aria-label={`Samakan realisasi fisik dengan target ${MONTH_LABELS[realisasiBulan-1]}`}
-                              style={{
-                                display:'inline-flex', alignItems:'center', justifyContent:'center',
-                                width:'24px', height:'24px', flex:'0 0 auto', cursor:'pointer',
-                                borderRadius:'6px', border:`1px solid ${isLight?'rgba(139,92,246,.35)':'#0C447C'}`,
-                                background: isLight?'#FFFFFF':'rgba(4,44,83,.6)', color: isLight?'#6D28D9':'#85B7EB',
-                              }}>
-                              <Equal size={12} />
-                            </button>
-                          )}
-                        </span>
-                      )
-                      : <span style={{ color: isLight?'#15803D':'#16a34a', fontWeight:700 }}>{fmtNum(row.real_fisik)}</span>}
-                  </td>
-                  <td style={{ padding:'3px 6px', borderBottom:cBorderHair }}>
-                    {bisaSunting
-                      ? <InputNominal value={row.real_keuangan||0} onChange={v => updateRealInput(idx,'real_keuangan',v)}
-                          style={{ ...inpBase, width:'120px', textAlign:'right', borderColor: isLight?'#10b981':'#86efac' }} />
-                      : <span style={{ color: isLight?'#15803D':'#16a34a', fontWeight:700 }}>{fmtNum(row.real_keuangan)}</span>}
-                  </td>
-                  <td style={{ ...roCell, color: row.pct_fisik>=100?'#16a34a':row.pct_fisik>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.pct_fisik)}</td>
-                  <td style={{ ...roCell, fontWeight:700 }}>{tulisPersen(row.akum_target_fisik)}</td>
-                  <td style={{ ...roCell }}>{fmtNum(row.akum_real_fisik)}</td>
-                  <td style={{ ...roCell, color: row.akum_pct_fisik>=100?'#16a34a':row.akum_pct_fisik>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.akum_pct_fisik)}</td>
-                  <td style={{ ...roCell, color: row.pct_keuangan>=100?'#16a34a':row.pct_keuangan>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.pct_keuangan)}</td>
-                  <td style={{ ...roCell }}>{fmtNum(row.akum_keuangan)}</td>
-                  <td style={{ ...roCell, color: row.akum_pct_keuangan>=100?'#16a34a':row.akum_pct_keuangan>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.akum_pct_keuangan)}</td>
-                  <td style={{ ...roCell, color: row.deviasi_fisik>=0?'#16a34a':'#dc2626', fontWeight:600 }}>{tulisPersen(row.deviasi_fisik)}</td>
-                  <td style={{ ...roCell, color: row.deviasi_keuangan>=0?'#16a34a':'#dc2626', fontWeight:600 }}>{tulisPersen(row.deviasi_keuangan)}</td>
+                  {kontrolKolom.tampil('pagu') && (
+                    <td style={{ padding:'5px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
+                      <span style={{ color:cTextPrimary, fontSize:'12px' }}>{fmtNum(row.pagu_awal)}</span>
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('target_fisik') && (
+                    <td style={{ padding:'5px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
+                      <span style={{ color:cTextSub, fontSize:'12px' }}>{tulisPersen(row.target_fisik||0)}</span>
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('real_fisik') && (
+                    <td style={{ padding:'3px 6px', borderBottom:cBorderHair }}>
+                      {bisaSunting
+                        ? (
+                          <span style={{ display:'inline-flex', alignItems:'center', gap:'4px' }}>
+                            <InputNominal value={row.real_fisik||0} onChange={v => updateRealInput(idx,'real_fisik',v)}
+                              style={{ ...inpBase, width:'110px', textAlign:'right', borderColor: isLight?'#10b981':'#86efac' }} />
+                            {bisaSamakan(row) && (
+                              <button
+                                type="button"
+                                onClick={() => samakanBaris(idx)}
+                                data-tooltip={`Isi dengan target ${MONTH_LABELS[realisasiBulan-1]}: Rp ${fmtNum(row.target_rp)}`}
+                                className="rl-samakan"
+                                aria-label={`Samakan realisasi fisik dengan target ${MONTH_LABELS[realisasiBulan-1]}`}
+                                style={{
+                                  display:'inline-flex', alignItems:'center', justifyContent:'center',
+                                  width:'24px', height:'24px', flex:'0 0 auto', cursor:'pointer',
+                                  borderRadius:'6px', border:`1px solid ${isLight?'rgba(139,92,246,.35)':'#0C447C'}`,
+                                  background: isLight?'#FFFFFF':'rgba(4,44,83,.6)', color: isLight?'#6D28D9':'#85B7EB',
+                                }}>
+                                <Equal size={12} />
+                              </button>
+                            )}
+                          </span>
+                        )
+                        : <span style={{ color: isLight?'#15803D':'#16a34a', fontWeight:700 }}>{fmtNum(row.real_fisik)}</span>}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('real_keu') && (
+                    <td style={{ padding:'3px 6px', borderBottom:cBorderHair }}>
+                      {bisaSunting
+                        ? <InputNominal value={row.real_keuangan||0} onChange={v => updateRealInput(idx,'real_keuangan',v)}
+                            style={{ ...inpBase, width:'120px', textAlign:'right', borderColor: isLight?'#10b981':'#86efac' }} />
+                        : <span style={{ color: isLight?'#15803D':'#16a34a', fontWeight:700 }}>{fmtNum(row.real_keuangan)}</span>}
+                    </td>
+                  )}
+                  {kontrolKolom.tampil('pct_fisik') && <td style={{ ...roCell, color: row.pct_fisik>=100?'#16a34a':row.pct_fisik>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.pct_fisik)}</td>}
+                  {kontrolKolom.tampil('akum_tgt_fisik') && <td style={{ ...roCell, fontWeight:700 }}>{tulisPersen(row.akum_target_fisik)}</td>}
+                  {kontrolKolom.tampil('akum_real_fisik') && <td style={{ ...roCell }}>{fmtNum(row.akum_real_fisik)}</td>}
+                  {kontrolKolom.tampil('akum_pct_fisik') && <td style={{ ...roCell, color: row.akum_pct_fisik>=100?'#16a34a':row.akum_pct_fisik>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.akum_pct_fisik)}</td>}
+                  {kontrolKolom.tampil('pct_keu') && <td style={{ ...roCell, color: row.pct_keuangan>=100?'#16a34a':row.pct_keuangan>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.pct_keuangan)}</td>}
+                  {kontrolKolom.tampil('akum_keu') && <td style={{ ...roCell }}>{fmtNum(row.akum_keuangan)}</td>}
+                  {kontrolKolom.tampil('akum_pct_keu') && <td style={{ ...roCell, color: row.akum_pct_keuangan>=100?'#16a34a':row.akum_pct_keuangan>=50?'#f59e0b':'#dc2626', fontWeight:700 }}>{tulisPersen(row.akum_pct_keuangan)}</td>}
+                  {kontrolKolom.tampil('dev_fisik') && <td style={{ ...roCell, color: row.deviasi_fisik>=0?'#16a34a':'#dc2626', fontWeight:600 }}>{tulisPersen(row.deviasi_fisik)}</td>}
+                  {kontrolKolom.tampil('dev_keu') && <td style={{ ...roCell, color: row.deviasi_keuangan>=0?'#16a34a':'#dc2626', fontWeight:600 }}>{tulisPersen(row.deviasi_keuangan)}</td>}
                   {canEdit && (
                     <td style={{ padding:'5px 8px', borderBottom:cBorderHair, textAlign:'center', position:'sticky', right:0, zIndex:1, background: ri%2===0 ? cRowEven : cRowOdd }}>
                       {(() => {

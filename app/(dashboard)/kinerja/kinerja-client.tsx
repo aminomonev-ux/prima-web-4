@@ -47,7 +47,6 @@ interface Props { userId: number; role: Role; username: string; themePreference:
   izin: PetaIzinKinerja; }
 
 export default function KinerjaClient({ userId, role, username, themePreference, beku, izin }: Props) {
-  void userId;
 
   const tahunDefault = new Date().getFullYear().toString();
   const [tahun,       setTahun]       = useState(tahunDefault);
@@ -876,6 +875,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             {activeTab === 'master'     && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
                 <MasterTab
+                  userId={userId}
                   tahun={tahun}
                   canEdit={ubah('master')}
                   masterOpts={masterOpts}
@@ -891,6 +891,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
                 <RekeningTab
                   key={activeSumber}
+                  userId={userId}
                   rekeningRows={rekeningRows}
                   setRekeningRows={setRekeningRows}
                   activeSumber={activeSumber}
@@ -912,6 +913,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             {activeTab === 'ssk'        && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
                 <SskTab
+                  userId={userId}
                   sskRows={sskRows}
                   setSskRows={setSskRows}
                   activeSumber={activeSumber}
@@ -940,6 +942,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             {activeTab === 'realisasi'  && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
                 <RealisasiTab
+                  userId={userId}
                   realisasiSumber={realisasiSumber}
                   setRealisasiSumber={gantiSumberRealisasi}
                   realisasiBulan={realisasiBulan}
@@ -996,7 +999,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             )}
             {activeTab === 'pend-crr'   && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
-                <PendapatanCrrTab tahun={tahun} canEdit={ubah('pendapatan')} isLight={isLight} autoOpenImport={autoImportPend} onImportConsumed={consumeImportPend} onBelumTersimpan={laporPendapatan} />
+                <PendapatanCrrTab userId={userId} tahun={tahun} canEdit={ubah('pendapatan')} isLight={isLight} autoOpenImport={autoImportPend} onImportConsumed={consumeImportPend} onBelumTersimpan={laporPendapatan} />
               </Suspense>
             )}
             {activeTab === 'laporan'    && (

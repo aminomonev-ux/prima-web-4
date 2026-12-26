@@ -8,7 +8,7 @@
 // Cross-section flow: Realisasi Sec.1 → di-derived sebagai Pendapatan Sec.2
 // via getDisplayCrrRows() yang me-recalcCrr() saat render.
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 import { fetchJson } from '@/lib/shared/api';
 import { useAbortableEffect } from '@/lib/shared/hooks';
@@ -16,6 +16,8 @@ import { fmtRp } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import PrimaButton from '@/components/ui/PrimaButton';
 import DownloadButton from '@/components/ui/DownloadButton';
+import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
+import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import Tip from '@/components/ui/Tip';
 import { Save } from 'lucide-react';
 import { Pencil } from 'lucide-react';
@@ -36,7 +38,21 @@ import { useLampir, type LampirPendapatanData } from '@/lib/sentinel/lampir-stor
 import type { ParsedPendMonth } from '@/lib/data/kinerja-import';
 import { jumlahPendapatanBerubah, jumlahCrrBerubah } from '@/lib/kinerja/banding-pendapatan';
 
+const KOLOM_CRR: KolomTabel[] = [
+  { id: 'no', label: 'No', wajib: true },
+  { id: 'bulan', label: 'Bulan', wajib: true },
+  { id: 'pendapatan', label: 'Pendapatan (Rp)' },
+  { id: 'belanja_blud', label: 'Belanja BLUD (Rp)' },
+  { id: 'belanja_daerah', label: 'Belanja Daerah (Rp)' },
+  { id: 'pendapatan_sd', label: 'Pend. s/d' },
+  { id: 'belanja_blud_sd', label: 'BLUD s/d' },
+  { id: 'belanja_daerah_sd', label: 'Daerah s/d' },
+  { id: 'crr_parsial', label: 'CRR Parsial %' },
+  { id: 'crr_total', label: 'CRR Total %' },
+];
+
 interface Props {
+  userId: number;
   tahun: string;
   canEdit: boolean;
   isLight?: boolean;
@@ -47,7 +63,7 @@ interface Props {
   onBelumTersimpan?: (pesan: string | null) => void;
 }
 
-export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, autoOpenImport = false, onImportConsumed, onBelumTersimpan }: Props) {
+export default function PendapatanCrrTab({ userId, tahun, canEdit, isLight = false, autoOpenImport = false, onImportConsumed, onBelumTersimpan }: Props) {
   // Surface/teks dari lib/theme; aksen ungu/pink Kinerja tetap lokal.
   const t = uiTheme(isLight);
   const cSurface     = t.card;
@@ -272,6 +288,16 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
   const crrDisplay = getDisplayCrrRows();
   const ringkas = ringkasTargetPendapatan(pendRows);
   const adaPerubahan = ringkas.perubahan !== null;
+  const kolomPendapatan = useMemo<KolomTabel[]>(() => [
+    { id: 'no', label: 'No', wajib: true },
+    { id: 'bulan', label: 'Bulan', wajib: true },
+    { id: 'target', label: adaPerubahan ? 'Target Murni (Rp)' : 'Target (Rp)' },
+    ...(adaPerubahan ? [{ id: 'target_perubahan', label: 'Target Perubahan (Rp)' }] : []),
+    { id: 'realisasi', label: 'Realisasi (Rp)' },
+    { id: 'capaian', label: 'Capaian %' },
+  ], [adaPerubahan]);
+  const kontrolPend = useKolomTabel('pendapatan', userId, kolomPendapatan);
+  const kontrolCrr = useKolomTabel('crr', userId, KOLOM_CRR);
   const totalReal    = ringkas.realisasi;
   const totalCapaian = ringkas.capaian;
 
@@ -364,6 +390,7 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
               </PrimaButton>
             )}
             <DownloadButton variant="excel" label="Excel" onClick={doExportPendapatanExcel} />
+            <TombolKolom kontrol={kontrolPend} kolom={kolomPendapatan} isLight={isLight} />
           </div>
         </div>
 
@@ -376,10 +403,10 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
                 <tr>
                   <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'center', width:'40px' }}>No</th>
                   <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'left', width:'140px' }}>Bulan</th>
-                  <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>{adaPerubahan ? 'Target Murni (Rp)' : 'Target (Rp)'}</th>
-                  {adaPerubahan && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>Target Perubahan (Rp)</th>}
-                  <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>Realisasi (Rp)</th>
-                  <th style={{ ...thAuto, width:'100px' }}>Capaian %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
+                  {kontrolPend.tampil('target') && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>{adaPerubahan ? 'Target Murni (Rp)' : 'Target (Rp)'}</th>}
+                  {adaPerubahan && kontrolPend.tampil('target_perubahan') && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>Target Perubahan (Rp)</th>}
+                  {kontrolPend.tampil('realisasi') && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right' }}>Realisasi (Rp)</th>}
+                  {kontrolPend.tampil('capaian') && <th style={{ ...thAuto, width:'100px' }}>Capaian %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -387,29 +414,35 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
                   <tr key={idx} style={{ background: idx%2===0 ? cRowEven : cRowOdd }}>
                     <td style={{ padding:'5px 8px', borderBottom:cBorderHair, textAlign:'center', color:cTextSub }}>{idx+1}</td>
                     <td style={{ padding:'5px 8px', borderBottom:cBorderHair, fontWeight:700, color:cTextPrimary }}>{CRR_BULAN_LABELS[idx]}</td>
-                    <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                      {/* Murni final sejak ada Perubahan — server juga menolaknya (TARGET_MURNI_FINAL). */}
-                      {canEdit && !adaPerubahan
-                        ? <InputNominal value={row.target} onChange={v => updatePendField(idx,'target', v)} style={{ ...inpStyle, width:'130px' }} />
-                        : <span style={{ color: isLight?'#0369A1':'#7DD3FC', fontWeight:600 }}>{fmtRp(row.target)}</span>}
-                    </td>
-                    {adaPerubahan && (
+                    {kontrolPend.tampil('target') && (
+                      <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
+                        {/* Murni final sejak ada Perubahan — server juga menolaknya (TARGET_MURNI_FINAL). */}
+                        {canEdit && !adaPerubahan
+                          ? <InputNominal value={row.target} onChange={v => updatePendField(idx,'target', v)} style={{ ...inpStyle, width:'130px' }} />
+                          : <span style={{ color: isLight?'#0369A1':'#7DD3FC', fontWeight:600 }}>{fmtRp(row.target)}</span>}
+                      </td>
+                    )}
+                    {adaPerubahan && kontrolPend.tampil('target_perubahan') && (
                       <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
                         {canEdit
                           ? <InputNominal value={row.target_perubahan ?? 0} onChange={v => updatePendField(idx,'target_perubahan', v)} style={{ ...inpStyle, width:'130px' }} />
                           : <span style={{ color: isLight?'#5B21B6':'#C4B5FD', fontWeight:600 }}>{fmtRp(row.target_perubahan ?? 0)}</span>}
                       </td>
                     )}
-                    <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                      {canEdit
-                        ? <InputNominal value={row.realisasi} onChange={v => updatePendField(idx,'realisasi', v)} style={{ ...inpStyle, width:'130px' }} />
-                        : <span style={{ color: isLight?'#047857':'#6EE7B7', fontWeight:600 }}>{fmtRp(row.realisasi)}</span>}
-                    </td>
-                    <td style={{ ...roStyle }}>
-                      <span style={{ fontWeight:800, color: row.capaian_pct>=100?'#16a34a':row.capaian_pct>=80?'#f59e0b':'#dc2626' }}>
-                        {tulisPersen(row.capaian_pct)}
-                      </span>
-                    </td>
+                    {kontrolPend.tampil('realisasi') && (
+                      <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
+                        {canEdit
+                          ? <InputNominal value={row.realisasi} onChange={v => updatePendField(idx,'realisasi', v)} style={{ ...inpStyle, width:'130px' }} />
+                          : <span style={{ color: isLight?'#047857':'#6EE7B7', fontWeight:600 }}>{fmtRp(row.realisasi)}</span>}
+                      </td>
+                    )}
+                    {kontrolPend.tampil('capaian') && (
+                      <td style={{ ...roStyle }}>
+                        <span style={{ fontWeight:800, color: row.capaian_pct>=100?'#16a34a':row.capaian_pct>=80?'#f59e0b':'#dc2626' }}>
+                          {tulisPersen(row.capaian_pct)}
+                        </span>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -455,6 +488,7 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
               </PrimaButton>
             )}
             <DownloadButton variant="excel" label="Excel" onClick={doExportCrrExcel} />
+            <TombolKolom kontrol={kontrolCrr} kolom={KOLOM_CRR} isLight={isLight} />
           </div>
         </div>
 
@@ -467,14 +501,14 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
                 <tr>
                   <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'center', width:'36px' }}>No</th>
                   <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'left', width:'90px' }}>Bulan</th>
-                  <th style={{ ...thAuto, width:'12%' }}>Pendapatan (Rp)<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>dari Sec.1</span></th>
-                  <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right', width:'12%' }}>Belanja BLUD (Rp)</th>
-                  <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right', width:'13%' }}>Belanja Daerah (Rp)</th>
-                  <th style={{ ...thAuto, width:'11%' }}>Pend. s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
-                  <th style={{ ...thAuto, width:'11%' }}>BLUD s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
-                  <th style={{ ...thAuto, width:'11%' }}>Daerah s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
-                  <th style={{ ...thAuto, width:'8%' }}>CRR Parsial %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
-                  <th style={{ ...thAuto, width:'8%' }}>CRR Total %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>
+                  {kontrolCrr.tampil('pendapatan') && <th style={{ ...thAuto, width:'12%' }}>Pendapatan (Rp)<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>dari Sec.1</span></th>}
+                  {kontrolCrr.tampil('belanja_blud') && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right', width:'12%' }}>Belanja BLUD (Rp)</th>}
+                  {kontrolCrr.tampil('belanja_daerah') && <th style={{ ...thBase, color: isLight?'#5B21B6':'#E6F1FB', textAlign:'right', width:'13%' }}>Belanja Daerah (Rp)</th>}
+                  {kontrolCrr.tampil('pendapatan_sd') && <th style={{ ...thAuto, width:'11%' }}>Pend. s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
+                  {kontrolCrr.tampil('belanja_blud_sd') && <th style={{ ...thAuto, width:'11%' }}>BLUD s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
+                  {kontrolCrr.tampil('belanja_daerah_sd') && <th style={{ ...thAuto, width:'11%' }}>Daerah s/d<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
+                  {kontrolCrr.tampil('crr_parsial') && <th style={{ ...thAuto, width:'8%' }}>CRR Parsial %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
+                  {kontrolCrr.tampil('crr_total') && <th style={{ ...thAuto, width:'8%' }}>CRR Total %<span style={{ display:'block', fontSize:'8px', fontWeight:500 }}>otomatis</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -486,44 +520,54 @@ export default function PendapatanCrrTab({ tahun, canEdit, isLight = false, auto
                       <td style={{ padding:'5px 8px', borderBottom:cBorderHair, textAlign:'center', color:cTextSub }}>{idx+1}</td>
                       <td style={{ padding:'5px 8px', borderBottom:cBorderHair, fontWeight:700, color:cTextPrimary }}>{row.bulan}</td>
 
-                      <td style={{ ...roStyle, color: row.pendapatan > 0 ? (isLight?'#047857':'#6EE7B7') : cTextSub }}>
-                        {row.pendapatan > 0 ? fmtRp(row.pendapatan) : <span style={{ opacity:.5 }}>—</span>}
-                      </td>
+                      {kontrolCrr.tampil('pendapatan') && (
+                        <td style={{ ...roStyle, color: row.pendapatan > 0 ? (isLight?'#047857':'#6EE7B7') : cTextSub }}>
+                          {row.pendapatan > 0 ? fmtRp(row.pendapatan) : <span style={{ opacity:.5 }}>—</span>}
+                        </td>
+                      )}
 
-                      <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                        {canEdit
-                          ? <InputNominal value={row.belanja_blud} onChange={v => updateCrrInput(idx,'belanja_blud', v)} style={{ ...inpStyle, width:'100%' }} />
-                          : <span style={{ color: isLight?'#B45309':'#FAC775', fontWeight:600 }}>{fmtRp(row.belanja_blud)}</span>}
-                      </td>
-
-                      <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
-                        <div style={{ display:'flex', alignItems:'center', gap:'5px', justifyContent:'flex-end' }}>
+                      {kontrolCrr.tampil('belanja_blud') && (
+                        <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
                           {canEdit
-                            ? <InputNominal value={row.belanja_daerah} onChange={v => updateCrrInput(idx,'belanja_daerah', v)} style={{ ...inpStyle, width:'100%' }} />
-                            : <span style={{ color: isLight?'#B91C1C':'#FCA5A5', fontWeight:600 }}>{fmtRp(row.belanja_daerah)}</span>}
-                          {canEdit && (
-                            <Tip label={`Auto-isi BLUD & Daerah dari Realisasi ${row.bulan}`}><button
-                              onClick={() => autoFillBelanja(idx)}
-                              disabled={filling}
-                              style={{ width:'30px', height:'30px', borderRadius:'6px', border:`1.5px solid ${isLight?'#D97706':'#F59E0B'}`, background: filling ? (isLight?'#FBBF24':'rgba(245,158,11,.2)') : (isLight?'#F59E0B':'rgba(245,158,11,.3)'), cursor: filling ? 'not-allowed':'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, transition:'all .18s', opacity: filling ? 0.6 : 1, boxShadow: isLight?'0 1px 3px rgba(217,119,6,.45)':'0 0 8px rgba(245,158,11,.4)' }}>
-                              {filling
-                                ? <Loader2 size={13} className="animate-spin" color={isLight?'#FFFFFF':'#FCD34D'} />
-                                : <Pencil size={13} color={isLight?'#FFFFFF':'#FCD34D'} />}
-                            </button></Tip>
-                          )}
-                        </div>
-                      </td>
+                            ? <InputNominal value={row.belanja_blud} onChange={v => updateCrrInput(idx,'belanja_blud', v)} style={{ ...inpStyle, width:'100%' }} />
+                            : <span style={{ color: isLight?'#B45309':'#FAC775', fontWeight:600 }}>{fmtRp(row.belanja_blud)}</span>}
+                        </td>
+                      )}
 
-                      <td style={roStyle}>{hasData ? fmtRp(row.pendapatan_sd) : <span style={{ opacity:.4 }}>—</span>}</td>
-                      <td style={roStyle}>{hasData ? fmtRp(row.belanja_blud_sd) : <span style={{ opacity:.4 }}>—</span>}</td>
-                      <td style={roStyle}>{hasData ? fmtRp(row.belanja_daerah_sd) : <span style={{ opacity:.4 }}>—</span>}</td>
+                      {kontrolCrr.tampil('belanja_daerah') && (
+                        <td style={{ padding:'3px 6px', borderBottom:cBorderHair, textAlign:'right' }}>
+                          <div style={{ display:'flex', alignItems:'center', gap:'5px', justifyContent:'flex-end' }}>
+                            {canEdit
+                              ? <InputNominal value={row.belanja_daerah} onChange={v => updateCrrInput(idx,'belanja_daerah', v)} style={{ ...inpStyle, width:'100%' }} />
+                              : <span style={{ color: isLight?'#B91C1C':'#FCA5A5', fontWeight:600 }}>{fmtRp(row.belanja_daerah)}</span>}
+                            {canEdit && (
+                              <Tip label={`Auto-isi BLUD & Daerah dari Realisasi ${row.bulan}`}><button
+                                onClick={() => autoFillBelanja(idx)}
+                                disabled={filling}
+                                style={{ width:'30px', height:'30px', borderRadius:'6px', border:`1.5px solid ${isLight?'#D97706':'#F59E0B'}`, background: filling ? (isLight?'#FBBF24':'rgba(245,158,11,.2)') : (isLight?'#F59E0B':'rgba(245,158,11,.3)'), cursor: filling ? 'not-allowed':'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, transition:'all .18s', opacity: filling ? 0.6 : 1, boxShadow: isLight?'0 1px 3px rgba(217,119,6,.45)':'0 0 8px rgba(245,158,11,.4)' }}>
+                                {filling
+                                  ? <Loader2 size={13} className="animate-spin" color={isLight?'#FFFFFF':'#FCD34D'} />
+                                  : <Pencil size={13} color={isLight?'#FFFFFF':'#FCD34D'} />}
+                              </button></Tip>
+                            )}
+                          </div>
+                        </td>
+                      )}
 
-                      <td style={{ ...roStyle, fontWeight:700, color: !hasData ? cTextSub : row.crr_parsial_pct >= 100 ? '#16a34a' : row.crr_parsial_pct >= 80 ? '#f59e0b' : '#dc2626' }}>
-                        {hasData ? tulisPersen(row.crr_parsial_pct) : '—'}
-                      </td>
-                      <td style={{ ...roStyle, fontWeight:700, color: !hasData ? cTextSub : row.crr_total_pct >= 100 ? '#16a34a' : row.crr_total_pct >= 80 ? '#f59e0b' : '#dc2626' }}>
-                        {hasData ? tulisPersen(row.crr_total_pct) : '—'}
-                      </td>
+                      {kontrolCrr.tampil('pendapatan_sd') && <td style={roStyle}>{hasData ? fmtRp(row.pendapatan_sd) : <span style={{ opacity:.4 }}>—</span>}</td>}
+                      {kontrolCrr.tampil('belanja_blud_sd') && <td style={roStyle}>{hasData ? fmtRp(row.belanja_blud_sd) : <span style={{ opacity:.4 }}>—</span>}</td>}
+                      {kontrolCrr.tampil('belanja_daerah_sd') && <td style={roStyle}>{hasData ? fmtRp(row.belanja_daerah_sd) : <span style={{ opacity:.4 }}>—</span>}</td>}
+
+                      {kontrolCrr.tampil('crr_parsial') && (
+                        <td style={{ ...roStyle, fontWeight:700, color: !hasData ? cTextSub : row.crr_parsial_pct >= 100 ? '#16a34a' : row.crr_parsial_pct >= 80 ? '#f59e0b' : '#dc2626' }}>
+                          {hasData ? tulisPersen(row.crr_parsial_pct) : '—'}
+                        </td>
+                      )}
+                      {kontrolCrr.tampil('crr_total') && (
+                        <td style={{ ...roStyle, fontWeight:700, color: !hasData ? cTextSub : row.crr_total_pct >= 100 ? '#16a34a' : row.crr_total_pct >= 80 ? '#f59e0b' : '#dc2626' }}>
+                          {hasData ? tulisPersen(row.crr_total_pct) : '—'}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

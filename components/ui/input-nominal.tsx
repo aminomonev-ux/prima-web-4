@@ -22,6 +22,7 @@ interface InputNominalBase {
   className?: string;
   placeholder?: string;
   disabled? : boolean;
+  readOnly? : boolean;
   /* Sengaja TANPA prop tooltip: `[data-tooltip]` di globals.css mengecualikan
      `input` — elemen tergantikan tidak merender `::after`. Pasang tooltipnya di
      elemen pembungkus (mis. `<td>`), bukan di sini. */
@@ -54,7 +55,7 @@ type InputNominalProps = InputNominalBase & (
  * <InputNominal nullable value={row.bertambah} onChange={v => setUraian(v)} />
  */
 export function InputNominal(props: InputNominalProps) {
-  const { value, style, className, placeholder = '0', disabled, inputRef, nullable } = props;
+  const { value, style, className, placeholder = '0', disabled, readOnly, inputRef, nullable } = props;
 
   /** Nol TETAP tampil "0" di ragam nullable — `formatNominal` memulangkan string
    *  kosong untuk 0, dan di sini itu menghapus beda antara "nol" dan "belum diisi". */
@@ -97,6 +98,7 @@ export function InputNominal(props: InputNominalProps) {
       inputMode="numeric"
       value={display}
       disabled={disabled}
+      readOnly={readOnly}
       className={className}
       style={style}
       placeholder={placeholder}

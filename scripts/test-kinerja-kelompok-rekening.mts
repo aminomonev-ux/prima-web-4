@@ -10,6 +10,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import {
   angkaAman, jumlahDariVolume, hitungJumlah,   normalAngkaRekening, totalJumlah, bersihkanKelompokRekening,
   kelompokkanRekening, saranSatuan, opsiKelompokRekening, saringItemKelompokRekening,
+  angkaPolosDariTempelan,
 } from '../lib/kinerja/angka-rekening';
 import { hitungRekap, type ItemSskAktif } from '../lib/kinerja/rekap';
 import { MIGRASI_WAJIB } from '../lib/admin/migrasi-wajib';
@@ -332,6 +333,35 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
   cek('H11 judul salinan LKJIP mencantumkan Kelompok Rekening hanya bila filternya ikut disalin',
     salinanKinerjaRekap(sKelRek).judul.includes(' · Kelompok Rekening: Belanja Pegawai')
     && !salinanKinerjaRekap(setelanKinerjaRekap({ tahun: 2099 }, 2099)).judul.includes('Kelompok Rekening'));
+}
+
+// ── I. Tempelan angka berformat Excel ke Rekening & RKO ─────────────────────
+{
+  cek('I1 tempelan "1.680.026.000" (gambar PAGU Excel) jadi angka bulat, bukan desimal',
+    angkaPolosDariTempelan('1.680.026.000') === '1680026000');
+  cek('I2 tempelan ber-Rp / desimal / gaya Inggris tetap terbaca',
+    angkaPolosDariTempelan('Rp 1.680.026.000') === '1680026000'
+    && angkaPolosDariTempelan('1.680.026.000,00') === '1680026000.00'
+    && angkaPolosDariTempelan('1.680,5') === '1680.5'
+    && angkaPolosDariTempelan('1,680.5') === '1680.5'
+    && angkaPolosDariTempelan('1.680') === '1680'
+    && angkaPolosDariTempelan('1680.5') === '1680.5'
+    && angkaPolosDariTempelan('1,5') === '1.5');
+  cek('I3 teks bukan angka / multi-sel ditolak (tempelan biasa tetap ditangani peramban)',
+    angkaPolosDariTempelan('abc') === null
+    && angkaPolosDariTempelan('') === null
+    && angkaPolosDariTempelan('1.2.3') === null
+    && angkaPolosDariTempelan('1.680\n2.000') === null);
+  const tabRek = baca('app/(dashboard)/kinerja/_tabs/RekeningTab.tsx');
+  const tabSsk = baca('app/(dashboard)/kinerja/_tabs/SskTab.tsx');
+  cek('I4 Rekening memakai InputNominal untuk Harga Satuan & Jumlah, volume memakai parser tempelan',
+    /harga_satuan: v > 0 \? String\(v\) : ''/.test(tabRek)
+    && /jumlah: v > 0 \? String\(v\) : ''/.test(tabRek)
+    && tabRek.includes('angkaPolosDariTempelan(e.clipboardData.getData(\'text\'))'));
+  cek('I5 RKO memakai InputNominal untuk Harga Satuan & Jumlah, volume memakai parser tempelan',
+    tabSsk.includes('<InputNominal value={row.harga_satuan ?? 0}')
+    && tabSsk.includes('<InputNominal value={row.pagu}')
+    && tabSsk.includes('angkaPolosDariTempelan(e.clipboardData.getData(\'text\'))'));
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

@@ -9,7 +9,7 @@
 // Shell di-notify via `onMasterOptsRefresh` saat save/delete supaya tab lain
 // (Rekening/SSK) refresh dropdown options.
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { toast } from 'sonner';
 import { fetchJson } from '@/lib/shared/api';
 import { useAbortableEffect } from '@/lib/shared/hooks';
@@ -17,6 +17,8 @@ import { Pencil, Plus, Save, Download, AlertTriangle, X, Upload, Eraser, ListPlu
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import PrimaButton from '@/components/ui/PrimaButton';
 import DownloadButton from '@/components/ui/DownloadButton';
+import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
+import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import { confirmDialog, pilihDialog } from '@/components/ui/ConfirmDialog';
 import { simpanMasterBaru } from '@/components/kinerja/simpan-master-baru';
 import ImportMasterModal from '@/components/kinerja/ImportMasterModal';
@@ -38,6 +40,7 @@ import {
 } from '@/lib/kinerja/master-ubah';
 
 interface Props {
+  userId: number;
   tahun: string;
   canEdit: boolean;
   masterOpts: MasterOpts;
@@ -97,6 +100,7 @@ function kalimatUbah(h: HasilUbahResp): string {
 }
 
 export default function MasterTab({
+  userId,
   tahun, canEdit, masterOpts, showConfirm, onBelumTersimpan, onMasterOptsRefresh,
   segarkanKe = 0, isLight = false,
 }: Props) {
@@ -507,6 +511,17 @@ export default function MasterTab({
 
   // ─── Render ──────────────────────────────────────────────────────────────
   const activeTipeInfo = MASTER_TIPE_LIST.find(t => t.tipe === masterTipe)!;
+  const kolomMaster = useMemo<KolomTabel[]>(() => [
+    { id: 'no', label: 'No', wajib: true },
+    ...(['kegiatan', 'subkegiatan', 'uraian_ssk'].includes(masterTipe) ? [{ id: 'program', label: 'Program' }] : []),
+    ...(['subkegiatan', 'uraian_ssk'].includes(masterTipe) ? [{ id: 'kegiatan', label: 'Kegiatan' }] : []),
+    ...(masterTipe === 'uraian_ssk' ? [{ id: 'subkegiatan', label: 'Sub Kegiatan' }] : []),
+    { id: 'nama', label: activeTipeInfo.label, wajib: true },
+    ...(masterTipe === 'uraian_ssk' ? [{ id: 'indikator', label: 'Indikator Renaksi' }] : []),
+    ...(canEdit ? [{ id: 'aksi', label: 'Aksi', wajib: true }] : []),
+  ], [masterTipe, activeTipeInfo.label, canEdit]);
+  const kontrolKolom = useKolomTabel('master', userId, kolomMaster);
+  const jumlahKolomTampil = kolomMaster.filter(k => kontrolKolom.tampil(k.id)).length;
   const opsiProgram  = [...new Set(masterOpts.program)];
   const opsiKegiatan = namaUnik(masterOpts.kegiatanRows.filter(r => cocokInduk(r, { program: masterProgramRef })));
   const opsiSub      = namaUnik(masterOpts.subkegiatanRows.filter(r => cocokInduk(r, { program: masterProgramRef, kegiatan: masterKegiatanRef })));
@@ -596,8 +611,11 @@ export default function MasterTab({
               )}
             </div>
             {/* Unduh di luar `canEdit`: mengunduh tidak mengubah apa pun. */}
-            <DownloadButton variant="excel" label="Excel"
-              onClick={() => exportMasterExcel({ opts: masterOpts, tahun })} />
+            <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
+              <DownloadButton variant="excel" label="Excel"
+                onClick={() => exportMasterExcel({ opts: masterOpts, tahun })} />
+              <TombolKolom kontrol={kontrolKolom} kolom={kolomMaster} isLight={isLight} />
+            </div>
           </div>
         )}
       </div>
@@ -789,17 +807,17 @@ export default function MasterTab({
             <thead>
               <tr style={{ background:cTableHeadBg }}>
                 <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#5B21B6':'#E6F1FB', textAlign:'center', width:'60px' }}>No</th>
-                {['kegiatan','subkegiatan','uraian_ssk'].includes(masterTipe) && (
+                {['kegiatan','subkegiatan','uraian_ssk'].includes(masterTipe) && kontrolKolom.tampil('program') && (
                   <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#B45309':'#FAC775', textAlign:'left', minWidth:'160px' }}>Program</th>
                 )}
-                {['subkegiatan','uraian_ssk'].includes(masterTipe) && (
+                {['subkegiatan','uraian_ssk'].includes(masterTipe) && kontrolKolom.tampil('kegiatan') && (
                   <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#0369A1':'#7DD3FC', textAlign:'left', minWidth:'160px' }}>Kegiatan</th>
                 )}
-                {masterTipe === 'uraian_ssk' && (
+                {masterTipe === 'uraian_ssk' && kontrolKolom.tampil('subkegiatan') && (
                   <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#047857':'#86EFAC', textAlign:'left', minWidth:'160px' }}>Sub Kegiatan</th>
                 )}
                 <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#5B21B6':'#E6F1FB', textAlign:'left' }}>{activeTipeInfo.label}</th>
-                {masterTipe === 'uraian_ssk' && (
+                {masterTipe === 'uraian_ssk' && kontrolKolom.tampil('indikator') && (
                   <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#5B21B6':'#E6F1FB', textAlign:'left', minWidth:'180px' }}>Indikator Renaksi</th>
                 )}
                 {canEdit && <th style={{ padding:'10px 14px', borderBottom:`2px solid ${cBorder}`, width:'110px', textAlign:'center', fontWeight:700, fontSize:'11px', color: isLight?'#5B21B6':'#E6F1FB', textTransform:'uppercase', letterSpacing:'.05em' }}>Aksi</th>}
@@ -808,11 +826,7 @@ export default function MasterTab({
             <tbody>
               {masterRows.length === 0 && (
                 <tr>
-                  <td colSpan={
-                    masterTipe === 'uraian_ssk'  ? (canEdit?7:6) :
-                    masterTipe === 'subkegiatan' ? (canEdit?5:4) :
-                    masterTipe === 'kegiatan'    ? (canEdit?4:3) : (canEdit?3:2)
-                  } style={{ padding:'36px', textAlign:'center', color:cTextSub, fontSize:'13px' }}>
+                  <td colSpan={jumlahKolomTampil} style={{ padding:'36px', textAlign:'center', color:cTextSub, fontSize:'13px' }}>
                     Belum ada data. {canEdit && 'Tambahkan di atas.'}
                   </td>
                 </tr>
@@ -826,17 +840,17 @@ export default function MasterTab({
                 return (
                   <tr key={`${r.id}-${i}`} style={{ background: isNew ? cRowNew : i%2===0 ? cRowEven : cRowOdd }}>
                     <td style={{ padding:'10px 14px', borderBottom:cBorderHair, textAlign:'center', color:cTextSub, fontWeight:600 }}>{i+1}</td>
-                    {['kegiatan','subkegiatan','uraian_ssk'].includes(masterTipe) && (
+                    {['kegiatan','subkegiatan','uraian_ssk'].includes(masterTipe) && kontrolKolom.tampil('program') && (
                       <td style={{ padding:'10px 14px', borderBottom:cBorderHair }}>
                         {r.program_ref ? <span style={badgeStyle(isLight?'#B45309':'#FAC775', isLight?'rgba(239,159,39,.12)':'rgba(239,159,39,.15)')}>{r.program_ref}</span> : <span style={{ color: isLight?'#6B7280':'#64748b', fontSize:'11px' }}>—</span>}
                       </td>
                     )}
-                    {['subkegiatan','uraian_ssk'].includes(masterTipe) && (
+                    {['subkegiatan','uraian_ssk'].includes(masterTipe) && kontrolKolom.tampil('kegiatan') && (
                       <td style={{ padding:'10px 14px', borderBottom:cBorderHair }}>
                         {r.kegiatan_ref ? <span style={badgeStyle(isLight?'#0369A1':'#7DD3FC', isLight?'rgba(125,211,252,.18)':'rgba(125,211,252,.1)')}>{r.kegiatan_ref}</span> : <span style={{ color: isLight?'#6B7280':'#64748b', fontSize:'11px' }}>—</span>}
                       </td>
                     )}
-                    {masterTipe === 'uraian_ssk' && (
+                    {masterTipe === 'uraian_ssk' && kontrolKolom.tampil('subkegiatan') && (
                       <td style={{ padding:'10px 14px', borderBottom:cBorderHair }}>
                         {r.subkegiatan_ref ? <span style={badgeStyle(isLight?'#047857':'#86EFAC', isLight?'rgba(134,239,172,.18)':'rgba(134,239,172,.1)')}>{r.subkegiatan_ref}</span> : <span style={{ color: isLight?'#6B7280':'#64748b', fontSize:'11px' }}>—</span>}
                       </td>
@@ -846,7 +860,7 @@ export default function MasterTab({
                       {dariRenaksi(r) && <LencanaRenaksi tahun={tahun} />}
                       {isNew && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:700, background: isLight?'#B45309':'rgba(239,159,39,.8)', color: isLight?'#FFFFFF':'#020F1C', padding:'2px 7px', borderRadius:'50px', verticalAlign:'middle' }}>BARU</span>}
                     </td>
-                    {masterTipe === 'uraian_ssk' && (
+                    {masterTipe === 'uraian_ssk' && kontrolKolom.tampil('indikator') && (
                       <td style={{ padding:'10px 14px', borderBottom:cBorderHair, color: isLight?'#5B21B6':'#C4B5FD', fontSize:'12px' }}>
                         {labelIndikator(r.renaksi_indikator_id, daftarIndikator)}
                       </td>

@@ -17,12 +17,15 @@ import { TableSkeleton } from '@/components/ui/table-skeleton';
 import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
+import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, RekeningRow, RekForm, MasterOpts, KelompokRekeningRow } from '../_types';
 import { SUMBER_LIST, emptyRekForm } from '../_utils';
 import { exportRekeningExcel } from '../_exports';
 import ImportRekeningModal from '@/components/kinerja/ImportRekeningModal';
 import RiwayatSimpanModal from '@/components/kinerja/RiwayatSimpanModal';
 import OpsiDiLuarMaster from '@/components/kinerja/OpsiDiLuarMaster';
+import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
+import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import LencanaRenaksi from '@/components/renaksi/LencanaRenaksi';
 import { namaBertanda, tandaRantai } from '@/lib/kinerja/asal-renaksi';
 import { idKelompokRekeningImpor, type BarisRekening } from '@/lib/kinerja/gabung-rekening';
@@ -37,9 +40,29 @@ import { petaKelompokSsk, kelompokUntukRekening } from '@/lib/kinerja/kelompok-b
 import type { SskRow } from '../_types';
 import {
   normalAngkaRekening, hitungJumlah, kelompokkanRekening, saranSatuan, bersihkanKelompokRekening,
+  angkaPolosDariTempelan,
 } from '@/lib/kinerja/angka-rekening';
 
+const KOLOM_REKENING: KolomTabel[] = [
+  { id: 'no', label: 'No', wajib: true },
+  { id: 'program', label: 'Program' },
+  { id: 'kegiatan', label: 'Kegiatan' },
+  { id: 'subkegiatan', label: 'Sub Kegiatan' },
+  { id: 'uraian_ssk', label: 'Uraian SSK' },
+  { id: 'jenis', label: 'Jenis Belanja' },
+  { id: 'sub_jenis', label: 'Sub-jenis Belanja' },
+  { id: 'indikator', label: 'Indikator Renaksi' },
+  { id: 'rekening', label: 'Rekening Belanja', wajib: true },
+  { id: 'volume', label: 'Vol' },
+  { id: 'satuan', label: 'Satuan' },
+  { id: 'harga', label: 'Harga' },
+  { id: 'jumlah', label: 'Jumlah' },
+  { id: 'sumber', label: 'Sumber' },
+  { id: 'aksi', label: 'Aksi', wajib: true },
+];
+
 interface Props {
+  userId: number;
   rekeningRows: RekeningRow[];
   setRekeningRows: React.Dispatch<React.SetStateAction<RekeningRow[]>>;
   activeSumber: SumberSSK;
@@ -70,6 +93,7 @@ function angkaInput(teks: string): number | null {
 }
 
 export default function RekeningTab({
+  userId,
   rekeningRows, setRekeningRows, activeSumber, setActiveSumber,
   setRekeningDasar, belumTersimpan = 0,
   masterOpts, sskRows = [], tahun, canEdit, loadingData, saving, setSaving,
@@ -91,6 +115,9 @@ export default function RekeningTab({
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
   const cGold        = isLight ? '#854F0B' : '#EF9F27';
   const cAccent      = isLight ? '#5B21B6' : '#C4B5FD';
+  const kontrolKolom = useKolomTabel('rekening', userId, KOLOM_REKENING);
+  const kolomTampil = KOLOM_REKENING.filter(k => k.id !== 'aksi' && kontrolKolom.tampil(k.id));
+  const jumlahKolomTampil = kolomTampil.length + (canEdit ? 1 : 0);
 
   const [rekForm,    setRekForm]    = useState<RekForm>(emptyRekForm());
   const [rekEditIdx, setRekEditIdx] = useState<number | null>(null);
@@ -658,6 +685,12 @@ export default function RekeningTab({
                   <label style={lblStyle}>Volume</label>
                   <input type="number" min={0} step="any" value={rekForm.volume}
                     onChange={e => setRekForm(p => ({ ...p, volume: e.target.value }))}
+                    onPaste={e => {
+                      const polos = angkaPolosDariTempelan(e.clipboardData.getData('text'));
+                      if (polos === null) return;
+                      e.preventDefault();
+                      setRekForm(p => ({ ...p, volume: polos }));
+                    }}
                     style={{ ...inputStyle, textAlign:'right' }} />
                 </div>
                 <div>
@@ -671,15 +704,14 @@ export default function RekeningTab({
                 </div>
                 <div>
                   <label style={lblStyle}>Harga Satuan</label>
-                  <input type="number" min={0} step="1" value={rekForm.harga_satuan}
-                    onChange={e => setRekForm(p => ({ ...p, harga_satuan: e.target.value }))}
+                  <InputNominal value={angkaInput(rekForm.harga_satuan) ?? 0}
+                    onChange={v => setRekForm(p => ({ ...p, harga_satuan: v > 0 ? String(v) : '' }))}
                     style={{ ...inputStyle, textAlign:'right' }} />
                 </div>
                 <div>
                   <label style={lblStyle}>Jumlah {rekForm.jumlah_manual ? '(lumpsum)' : '(otomatis)'}</label>
-                  <input type="number" min={0} step="1"
-                    value={rekForm.jumlah_manual ? rekForm.jumlah : (jumlahHitung > 0 ? String(jumlahHitung) : '')}
-                    onChange={e => { if (rekForm.jumlah_manual) setRekForm(p => ({ ...p, jumlah: e.target.value })); }}
+                  <InputNominal value={rekForm.jumlah_manual ? (angkaInput(rekForm.jumlah) ?? 0) : jumlahHitung}
+                    onChange={v => { if (rekForm.jumlah_manual) setRekForm(p => ({ ...p, jumlah: v > 0 ? String(v) : '' })); }}
                     readOnly={!rekForm.jumlah_manual}
                     style={{ ...inputStyle, textAlign:'right', fontWeight:700, color:cGold,
                       opacity: rekForm.jumlah_manual ? 1 : .85, cursor: rekForm.jumlah_manual ? 'text' : 'not-allowed' }} />
@@ -767,8 +799,11 @@ export default function RekeningTab({
                   <span style={{ fontWeight:400, color:cTextSub }}> · {bagianAktif.uraian_ssk}</span>
                 )}
               </div>
-              <div style={{ fontSize:'12px', color:cTextSub }}>
-                Total kelompok: <b className="mono" style={{ color:cGold }}>Rp {rp(bagianAktif?.total ?? 0)}</b>
+              <div style={{ display:'flex', alignItems:'center', gap:'10px', flexWrap:'wrap' }}>
+                <div style={{ fontSize:'12px', color:cTextSub }}>
+                  Total kelompok: <b className="mono" style={{ color:cGold }}>Rp {rp(bagianAktif?.total ?? 0)}</b>
+                </div>
+                <TombolKolom kontrol={kontrolKolom} kolom={canEdit ? KOLOM_REKENING : KOLOM_REKENING.filter(k => k.id !== 'aksi')} isLight={isLight} />
               </div>
             </div>
             {loadingData ? (
@@ -777,8 +812,8 @@ export default function RekeningTab({
               <table style={{ minWidth:'100%', borderCollapse:'collapse', fontSize:'12px' }}>
                 <thead>
                   <tr style={{ background:cTableHeadBg }}>
-                    {['No','Program','Kegiatan','Sub Kegiatan','Uraian SSK','Jenis Belanja','Sub-jenis Belanja','Indikator Renaksi','Rekening Belanja','Vol','Satuan','Harga','Jumlah','Sumber'].map(h => (
-                      <th key={h} style={{ padding:'10px 12px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', textAlign:'left' }}>{h}</th>
+                    {kolomTampil.map(k => (
+                      <th key={k.id} style={{ padding:'10px 12px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'11px', textTransform:'uppercase', letterSpacing:'.05em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', textAlign:'left' }}>{k.label}</th>
                     ))}
                     {canEdit && <th style={{ padding:'10px 12px', borderBottom:`2px solid ${cBorder}`, width:'90px', textAlign:'center', fontWeight:700, fontSize:'11px', color: isLight?'#5B21B6':'#E6F1FB', textTransform:'uppercase', letterSpacing:'.05em' }}>Aksi</th>}
                   </tr>
@@ -786,7 +821,7 @@ export default function RekeningTab({
                 <tbody>
                   {barisTampil.length === 0 && (
                     <tr>
-                      <td colSpan={canEdit ? 15 : 14} style={{ padding:'36px', textAlign:'center', color:cTextSub, fontSize:'13px' }}>
+                      <td colSpan={jumlahKolomTampil} style={{ padding:'36px', textAlign:'center', color:cTextSub, fontSize:'13px' }}>
                         {bagianAktif?.anak.length === 0
                           ? 'Belum ada rekening di bagian ini.'
                           : 'Tidak ada rekening yang cocok dengan pencarian.'}
@@ -800,32 +835,36 @@ export default function RekeningTab({
                     return (
                       <tr key={i} style={{ background: urutan%2===0 ? cRowEven : cRowOdd }}>
                         <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, textAlign:'center', fontWeight:600 }}>{urutan+1}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'200px' }}>{r.program||'-'}{tanda.program && <LencanaRenaksi tahun={tahun} />}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'180px' }}>{r.kegiatan||'-'}{tanda.kegiatan && <LencanaRenaksi tahun={tahun} />}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'180px' }}>{r.subkegiatan||'-'}{tanda.subkegiatan && <LencanaRenaksi tahun={tahun} />}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.uraian_ssk||'-'}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, fontSize:'11px' }}>{kel.jenis}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, fontSize:'11px' }}>{kel.sub}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cAccent, fontSize:'11px', maxWidth:'200px' }}>
-                          {penanda.label}
-                          {canEdit && penanda.master && (
-                            <button onClick={() => bukaUbahIndikator(penanda.master!)}
-                              style={{ marginLeft:'6px', padding:'2px 7px', borderRadius:'6px', border:`1px solid ${isLight?'rgba(139,92,246,.35)':'#185FA5'}`, background:'transparent', cursor:'pointer', fontSize:'10px', fontWeight:700, color: isLight?'#5B21B6':'#7DD3FC' }}>
-                              Ubah
-                            </button>
-                          )}
-                        </td>
+                        {kontrolKolom.tampil('program') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'200px' }}>{r.program||'-'}{tanda.program && <LencanaRenaksi tahun={tahun} />}</td>}
+                        {kontrolKolom.tampil('kegiatan') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'180px' }}>{r.kegiatan||'-'}{tanda.kegiatan && <LencanaRenaksi tahun={tahun} />}</td>}
+                        {kontrolKolom.tampil('subkegiatan') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, maxWidth:'180px' }}>{r.subkegiatan||'-'}{tanda.subkegiatan && <LencanaRenaksi tahun={tahun} />}</td>}
+                        {kontrolKolom.tampil('uraian_ssk') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.uraian_ssk||'-'}</td>}
+                        {kontrolKolom.tampil('jenis') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, fontSize:'11px' }}>{kel.jenis}</td>}
+                        {kontrolKolom.tampil('sub_jenis') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, fontSize:'11px' }}>{kel.sub}</td>}
+                        {kontrolKolom.tampil('indikator') && (
+                          <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cAccent, fontSize:'11px', maxWidth:'200px' }}>
+                            {penanda.label}
+                            {canEdit && penanda.master && (
+                              <button onClick={() => bukaUbahIndikator(penanda.master!)}
+                                style={{ marginLeft:'6px', padding:'2px 7px', borderRadius:'6px', border:`1px solid ${isLight?'rgba(139,92,246,.35)':'#185FA5'}`, background:'transparent', cursor:'pointer', fontSize:'10px', fontWeight:700, color: isLight?'#5B21B6':'#7DD3FC' }}>
+                                Ubah
+                              </button>
+                            )}
+                          </td>
+                        )}
                         <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextPrimary, fontWeight:500, maxWidth:'240px' }}>{r.uraian}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, textAlign:'right' }} className="mono">{r.volume ?? '—'}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.satuan || '—'}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, textAlign:'right' }} className="mono">{r.harga_satuan != null ? rp(r.harga_satuan) : '—'}</td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cGold, fontWeight:700, textAlign:'right', whiteSpace:'nowrap' }} className="mono">
-                          {rp(r.jumlah ?? 0)}
-                          {r.jumlah_manual && (
-                            <span style={{ marginLeft:'5px', fontSize:'9.5px', fontWeight:700, color:cTextSub }}>Lumpsum</span>
-                          )}
-                        </td>
-                        <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.sumber_anggaran||'-'}</td>
+                        {kontrolKolom.tampil('volume') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, textAlign:'right' }} className="mono">{r.volume ?? '—'}</td>}
+                        {kontrolKolom.tampil('satuan') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.satuan || '—'}</td>}
+                        {kontrolKolom.tampil('harga') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub, textAlign:'right' }} className="mono">{r.harga_satuan != null ? rp(r.harga_satuan) : '—'}</td>}
+                        {kontrolKolom.tampil('jumlah') && (
+                          <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cGold, fontWeight:700, textAlign:'right', whiteSpace:'nowrap' }} className="mono">
+                            {rp(r.jumlah ?? 0)}
+                            {r.jumlah_manual && (
+                              <span style={{ marginLeft:'5px', fontSize:'9.5px', fontWeight:700, color:cTextSub }}>Lumpsum</span>
+                            )}
+                          </td>
+                        )}
+                        {kontrolKolom.tampil('sumber') && <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cTextSub }}>{r.sumber_anggaran||'-'}</td>}
                         {canEdit && (
                           <td style={{ padding:'7px 12px', borderBottom:cBorderHair, textAlign:'center' }}>
                             <button onClick={() => editRekRow(i)}
