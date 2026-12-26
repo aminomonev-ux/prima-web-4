@@ -134,6 +134,7 @@ export default function RekeningTab({
   const [simpanKel, setSimpanKel] = useState(false);
   const [cari, setCari] = useState('');
   const formRekRef = useRef<HTMLDivElement>(null);
+  const formKelRef = useRef<HTMLDivElement>(null);
   const daftarIndikator = masterOpts.indikatorRenaksi ?? [];
   const petaKelompok = useMemo(
     () => petaKelompokSsk(sskRows, masterOpts.kelompokBelanja ?? []),
@@ -221,10 +222,17 @@ export default function RekeningTab({
     setRekForm(p => (rekEditIdx !== null ? emptyRekForm() : { ...p, kelompok_rekening_id: '' }));
   }
 
+  function bukaFormKelompok(next: KelEdit | null) {
+    setKelEdit(next);
+    if (!next) return;
+    // Form dibuka dari daftar kiri; gulir agar tidak tersembunyi di atas layar.
+    requestAnimationFrame(() => formKelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
   function pilihBagian(id: number | null) {
     arahkanKeKelompok(id === null ? 'tanpa' : id);
     const k = id !== null ? kelompok.find(x => x.id === id) : null;
-    setKelEdit(k ? { id: k.id, nama: k.nama, uraian_ssk: k.uraian_ssk ?? '', urut: String(k.urut) } : null);
+    bukaFormKelompok(k ? { id: k.id, nama: k.nama, uraian_ssk: k.uraian_ssk ?? '', urut: String(k.urut) } : null);
   }
 
   async function simpanKelompok() {
@@ -521,7 +529,7 @@ export default function RekeningTab({
             </div>
             {canEdit && (
               <PrimaButton variant="purple" size="sm" iconLeft={<Plus size={13} />}
-                onClick={() => setKelEdit({ id: 0, nama: '', uraian_ssk: '', urut: String(kelompok.length + 1) })}>
+                onClick={() => bukaFormKelompok({ id: 0, nama: '', uraian_ssk: '', urut: String(kelompok.length + 1) })}>
                 Kelompok
               </PrimaButton>
             )}
@@ -567,7 +575,7 @@ export default function RekeningTab({
         <div style={{ display:'flex', flexDirection:'column', gap:'16px', minWidth:0 }}>
           {/* Form kelompok aktif / kelompok baru */}
           {canEdit && kelEdit && (
-            <div style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'16px 18px', boxShadow:cBoxShadow }}>
+            <div ref={formKelRef} style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'16px 18px', boxShadow:cBoxShadow }}>
               <div style={{ fontSize:'11px', fontWeight:800, color:cTextSubAlt, textTransform:'uppercase', letterSpacing:'.05em', marginBottom:'12px' }}>
                 {kelEdit.id > 0 ? 'Judul Kelompok' : 'Kelompok Rekening Baru'}
               </div>
