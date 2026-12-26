@@ -108,9 +108,11 @@ ok('D3 Pendapatan: setelan tabel sendiri (pendapatan) + wajib No/Bulan',
   && pend.includes('<TombolKolom kontrol={kontrolPend} kolom={kolomPendapatan}')
   && pend.includes("kontrolPend.tampil('target_perubahan')")
   && (pend.match(/kontrolPend\.tampil\(/g) ?? []).length >= 8);
-ok('D4 CRR: setelan tabel sendiri (crr) + wajib No/Bulan, kolom lain bisa disembunyikan',
+ok('D4 CRR: setelan tabel sendiri (crr) + wajib No/Bulan/Aksi, kolom lain bisa disembunyikan',
   pend.includes("useKolomTabel('crr', userId, KOLOM_CRR)")
-  && pend.includes('<TombolKolom kontrol={kontrolCrr} kolom={KOLOM_CRR}')
+  && pend.includes('<TombolKolom kontrol={kontrolCrr} kolom={kolomCrrTampil}')
+  && pend.includes("canEdit ? KOLOM_CRR : KOLOM_CRR.filter(k => k.id !== 'aksi')")
+  && pend.includes("id: 'aksi', label: 'Aksi', wajib: true")
   && ['pendapatan', 'belanja_blud', 'belanja_daerah', 'pendapatan_sd', 'belanja_blud_sd', 'belanja_daerah_sd', 'crr_parsial', 'crr_total']
     .every(id => pend.includes(`kontrolCrr.tampil('${id}')`))
   && (pend.match(/kontrolCrr\.tampil\(/g) ?? []).length >= 16);
@@ -122,6 +124,25 @@ ok('D6 unduhan Master/Pendapatan/CRR tidak ikut kolom tersembunyi',
   && pend.includes('exportPendapatanExcel({ rows: pendapatanRows, tahun })')
   && pend.includes('exportCrrExcel({ rows: crrRows, tahun })')
   && !/export(Master|Pendapatan|Crr)Excel\(\{[^}]*kontrol/.test(master + pend));
+ok('D7 CRR: auto-isi Belanja BLUD/Daerah ada di kolom Aksi, tetap ada saat kolom Belanja Daerah disembunyikan',
+  (() => {
+    const daerahMulai = pend.indexOf("{kontrolCrr.tampil('belanja_daerah') && (");
+    const daerahSelesai = pend.indexOf("{kontrolCrr.tampil('pendapatan_sd')", daerahMulai);
+    const daerahBlok = daerahMulai >= 0 && daerahSelesai > daerahMulai ? pend.slice(daerahMulai, daerahSelesai) : '';
+    const aksiMulai = pend.indexOf("{canEdit && kontrolCrr.tampil('aksi') && (");
+    const aksiSelesai = aksiMulai >= 0 ? pend.indexOf('</tr>', aksiMulai) : -1;
+    const aksiBlok = aksiMulai >= 0 && aksiSelesai > aksiMulai ? pend.slice(aksiMulai, aksiSelesai) : '';
+    return !!daerahBlok && !daerahBlok.includes('autoFillBelanja(idx)')
+      && !!aksiBlok && aksiBlok.includes('autoFillBelanja(idx)')
+      && pend.includes("kontrolCrr.tampil('aksi')");
+  })());
+ok('D8 CRR ponsel: tabel bergulir horizontal (minWidth max-content), kolom Aksi sticky kanan berkelas kinerja-th-aksi',
+  (() => {
+    const crr = pend.slice(pend.indexOf('Section 2 — CRR'));
+    return crr.includes("minWidth:'max-content'")
+      && !crr.includes("tableLayout:'fixed'")
+      && /className="kinerja-th-aksi"[\s\S]{0,220}position:'sticky', right:0/.test(crr);
+  })());
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 if (gagal.length) process.exit(1);

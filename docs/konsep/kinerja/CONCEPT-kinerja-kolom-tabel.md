@@ -20,7 +20,10 @@ dibutuhkan lewat tombol **Kolom** di toolbar tabel, tanpa mengubah data atau und
   - Realisasi: `No`, `Keterangan`, `Aksi`.
   - Master Rekening: `No`, kolom nama sesuai Tipe Master (Program/Kegiatan/Sub Kegiatan/Uraian SSK/Sumber Anggaran), `Aksi`.
   - Pendapatan: `No`, `Bulan`.
-  - CRR: `No`, `Bulan`.
+  - CRR: `No`, `Bulan`, dan `Aksi` (bila boleh edit). Tombol auto-isi Belanja BLUD & Daerah
+    ada di kolom `Aksi`, jadi tetap bisa dipakai walau kolom Belanja Daerah/BLUD disembunyikan.
+    Di ponsel tabel CRR bergulir horizontal di dalam kartu dengan kolom `Aksi` menempel
+    di kanan; kolom tidak diperas sampai teksnya bertumpuk.
 - Master Rekening berbagi satu setelan `master` lintas Tipe Master; id kolom yang tidak ada di tipe
   aktif diabaikan sampai tipe itu dibuka lagi.
 - Pendapatan & CRR disimpan terpisah (`pendapatan` dan `crr`) walau berada di satu tab.
@@ -33,6 +36,7 @@ dibutuhkan lewat tombol **Kolom** di toolbar tabel, tanpa mengubah data atau und
 ## Berkas
 
 - `lib/kinerja/kolom-tabel.ts` — kunci & pembacaan preferensi (murni, diuji).
+- `lib/shared/angka-tempel.ts` — parser tempelan angka Excel/id-ID untuk input nominal & volume.
 - `components/kinerja/KolomTabel.tsx` — hook `useKolomTabel` + popover `TombolKolom`.
 - `app/(dashboard)/kinerja/_tabs/{RekeningTab,SskTab,RealisasiTab,MasterTab,PendapatanCrrTab}.tsx` — pemasangan.
 - `app/(dashboard)/kinerja/kinerja-client.tsx` — mengoper `userId` ke tab.

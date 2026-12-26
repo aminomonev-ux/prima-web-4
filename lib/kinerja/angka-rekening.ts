@@ -49,52 +49,7 @@ export function angkaAman(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
 }
 
-/**
- * Tempelan angka berformat Excel/id-ID → teks angka polos untuk `<input type="number">`.
- * `"1.680.026.000"` → `"1680026000"`, `"Rp 1.680,50"` → `"1680.50"`, `"1,680.5"` → `"1680.5"`.
- * null bila bukan satu angka, supaya tempelan teks lain tetap ditangani peramban.
- */
-export function angkaPolosDariTempelan(teks: string): string | null {
-  if (/[\t\r\n]/.test(teks)) return null;
-  let s = teks.trim().replace(/^rp\.?\s*/i, '').replace(/[\s\u00a0]/g, '');
-  if (!s) return null;
-  const neg = s.startsWith('-');
-  if (neg) s = s.slice(1);
-  if (!/^\d[\d.,]*$/.test(s)) return null;
-  const adaTitik = s.includes('.');
-  const adaKoma = s.includes(',');
-  let bulat: string;
-  let desimal = '';
-  if (adaTitik && adaKoma) {
-    const dec = s.lastIndexOf('.') > s.lastIndexOf(',') ? '.' : ',';
-    const ribuan = dec === '.' ? ',' : '.';
-    const idx = s.lastIndexOf(dec);
-    bulat = s.slice(0, idx);
-    desimal = s.slice(idx + 1);
-    if (!/^\d+$/.test(desimal) || !new RegExp(`^\\d{1,3}(\\${ribuan}\\d{3})+$`).test(bulat)) return null;
-    bulat = bulat.split(ribuan).join('');
-  } else if (adaKoma) {
-    if (/^\d{1,3}(,\d{3})+$/.test(s)) bulat = s.replace(/,/g, '');
-    else {
-      const bagian = s.split(',');
-      if (bagian.length !== 2 || !bagian.every(x => /^\d+$/.test(x))) return null;
-      [bulat, desimal] = bagian;
-    }
-  } else if (adaTitik) {
-    if (/^\d{1,3}(\.\d{3})+$/.test(s)) bulat = s.replace(/\./g, '');
-    else {
-      const bagian = s.split('.');
-      if (bagian.length !== 2 || !bagian.every(x => /^\d+$/.test(x))) return null;
-      [bulat, desimal] = bagian;
-    }
-  } else {
-    bulat = s;
-  }
-  if (!/^\d+$/.test(bulat)) return null;
-  bulat = bulat.replace(/^0+(?=\d)/, '') || '0';
-  const hasil = desimal ? `${bulat}.${desimal}` : bulat;
-  return neg ? `-${hasil}` : hasil;
-}
+export { angkaPolosDariTempelan } from '@/lib/shared/angka-tempel';
 
 /** Jumlah dari rincian: volume x harga satuan, dibulatkan ke rupiah. */
 export function jumlahDariVolume(volume: number | null | undefined, hargaSatuan: number | null | undefined): number {

@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { angkaPolosDariTempelan } from '@/lib/shared/angka-tempel';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -10,9 +11,20 @@ export function formatNominal(n: number | string | null | undefined): string {
   return num.toLocaleString('id-ID');
 }
 
-/** "1.234.567" → 1234567 */
+/** Angka tempelan → nominal bulat tak negatif; null bila bukan angka tempelan yang sah. */
+function bacaNominalTempelan(teks: string): number | null {
+  const polos = angkaPolosDariTempelan(teks);
+  if (polos === null) return null;
+  const angka = Math.abs(Number(polos));
+  return Number.isFinite(angka) ? Math.round(angka) : null;
+}
+
+/** "1.234.567" / "1.680.026.000,00" → 1234567 / 1680026000; nominal bulat, tanpa tanda minus. */
 export function parseNominal(s: string): number {
-  return parseInt(s.replace(/\./g, '').replace(/[^0-9]/g, ''), 10) || 0;
+  const tempelan = bacaNominalTempelan(s);
+  if (tempelan !== null) return tempelan;
+  const angka = parseInt(s.replace(/[^0-9]/g, ''), 10);
+  return Number.isFinite(angka) ? angka : 0;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -76,12 +88,28 @@ export function InputNominal(props: InputNominalProps) {
     else props.onChange(v ?? 0);
   }
 
+  function terapkanTempelan(teks: string): boolean {
+    const num = bacaNominalTempelan(teks);
+    if (num === null) return false;
+    setDisplay(num.toLocaleString('id-ID'));
+    kirim(num);
+    return true;
+  }
+
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const raw = e.target.value.replace(/\./g, '').replace(/[^0-9]/g, '');
+    const mentah = e.target.value;
+    if ((mentah.includes(',') || /rp/i.test(mentah)) && terapkanTempelan(mentah)) return;
+    const raw = mentah.replace(/\./g, '').replace(/[^0-9]/g, '');
     if (raw === '') { setDisplay(''); kirim(null); return; }
     const num = parseInt(raw, 10) || 0;
     setDisplay(num.toLocaleString('id-ID'));
     kirim(num);
+  }
+
+  function handlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    if (disabled || readOnly) return;
+    if (!terapkanTempelan(e.clipboardData.getData('text'))) return;
+    e.preventDefault();
   }
 
   function handleBlur() {
@@ -104,6 +132,7 @@ export function InputNominal(props: InputNominalProps) {
       placeholder={placeholder}
       onFocus={() => { focused.current = true; }}
       onChange={handleChange}
+      onPaste={handlePaste}
       onBlur={handleBlur}
     />
   );
