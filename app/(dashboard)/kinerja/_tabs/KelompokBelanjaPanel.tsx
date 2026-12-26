@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Pencil, Plus, Save } from 'lucide-react';
 import { fetchJson } from '@/lib/shared/api';
@@ -41,6 +41,7 @@ export default function KelompokBelanjaPanel({ canEdit, isLight = false, onChang
   const [jenis, setJenis] = useState<JenisKelompokBelanja>('PEGAWAI');
   const [nama, setNama] = useState('');
   const [editId, setEditId] = useState<number | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const fetchRows = useCallback(async () => {
     setLoading(true);
@@ -97,7 +98,7 @@ export default function KelompokBelanjaPanel({ canEdit, isLight = false, onChang
   return (
     <div>
       {canEdit && (
-        <div style={{ background: cSurfaceForm, border: `1px solid ${cBorder}`, borderRadius: '14px', padding: '18px 20px', marginBottom: '16px', boxShadow: cBoxShadow }}>
+        <div ref={formRef} style={{ background: cSurfaceForm, border: `1px solid ${cBorder}`, borderRadius: '14px', padding: '18px 20px', marginBottom: '16px', boxShadow: cBoxShadow }}>
           <div style={{ fontSize: '12px', fontWeight: 800, color: cTextSubAlt, textTransform: 'uppercase', letterSpacing: '.07em', marginBottom: '10px', textAlign: 'center' }}>
             {editId !== null ? 'Edit Sub-jenis Belanja' : 'Tambah Sub-jenis Belanja'}
           </div>
@@ -157,7 +158,7 @@ export default function KelompokBelanjaPanel({ canEdit, isLight = false, onChang
                   <td style={{ padding: '10px 14px', borderBottom: cBorderHair, color: cTextPrimary, fontWeight: 500 }}>{r.nama}</td>
                   {canEdit && (
                     <td style={{ padding: '8px 14px', borderBottom: cBorderHair, textAlign: 'center' }}>
-                      <button onClick={() => { setEditId(r.id); setJenis(r.jenis); setNama(r.nama); }}
+                      <button onClick={() => { formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); setEditId(r.id); setJenis(r.jenis); setNama(r.nama); }}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '5px 10px', borderRadius: '7px', border: `1.5px solid ${isLight ? 'rgba(125,211,252,.4)' : '#185FA5'}`, background: isLight ? 'rgba(125,211,252,.10)' : 'rgba(4,44,83,.5)', cursor: 'pointer', fontSize: '12px', fontWeight: 700, color: isLight ? '#0369A1' : '#7DD3FC', marginRight: '5px' }}>
                         <Pencil size={12} /> Edit
                       </button>

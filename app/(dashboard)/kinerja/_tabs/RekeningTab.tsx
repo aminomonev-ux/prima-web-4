@@ -133,6 +133,7 @@ export default function RekeningTab({
   const [kelEdit, setKelEdit] = useState<KelEdit | null>(null);
   const [simpanKel, setSimpanKel] = useState(false);
   const [cari, setCari] = useState('');
+  const formRekRef = useRef<HTMLDivElement>(null);
   const daftarIndikator = masterOpts.indikatorRenaksi ?? [];
   const petaKelompok = useMemo(
     () => petaKelompokSsk(sskRows, masterOpts.kelompokBelanja ?? []),
@@ -182,6 +183,8 @@ export default function RekeningTab({
     const t = setTimeout(() => {
       setKelEdit(null);
       setPilihKelompok('');
+      setRekEditIdx(null);
+      setRekForm(emptyRekForm());
       void muatKelompok();
     }, 0);
     return () => { clearTimeout(t); keRef.current++; };
@@ -210,8 +213,16 @@ export default function RekeningTab({
       .filter(x => x.idx >= 0);
   }, [bagianAktif, rekeningRows]);
 
+  /** Pindah kelompok aktif: baris baru ikut kelompok baru, suntingan baris lama dibatalkan. */
+  function arahkanKeKelompok(target: number | 'tanpa') {
+    if (pilihKelompok === target) return;
+    setPilihKelompok(target);
+    setRekEditIdx(null);
+    setRekForm(p => (rekEditIdx !== null ? emptyRekForm() : { ...p, kelompok_rekening_id: '' }));
+  }
+
   function pilihBagian(id: number | null) {
-    setPilihKelompok(id === null ? 'tanpa' : id);
+    arahkanKeKelompok(id === null ? 'tanpa' : id);
     const k = id !== null ? kelompok.find(x => x.id === id) : null;
     setKelEdit(k ? { id: k.id, nama: k.nama, uraian_ssk: k.uraian_ssk ?? '', urut: String(k.urut) } : null);
   }
@@ -233,7 +244,7 @@ export default function RekeningTab({
       const idSimpan = kelEdit.id > 0 ? kelEdit.id : Number((d as unknown as { id?: number }).id ?? 0);
       toast.success(kelEdit.id > 0 ? 'Kelompok diperbarui' : 'Kelompok ditambahkan');
       setKelEdit(null);
-      if (idSimpan > 0) setPilihKelompok(idSimpan);
+      if (idSimpan > 0) arahkanKeKelompok(idSimpan);
       await muatKelompok();
     } catch {
       toast.error('Gagal menyimpan kelompok rekening');
@@ -263,7 +274,7 @@ export default function RekeningTab({
       setRekeningDasar(p => p.map(lepas));
       toast.success('Kelompok dihapus — rekening di dalamnya jadi tanpa kelompok');
       setKelEdit(null);
-      setPilihKelompok('tanpa');
+      arahkanKeKelompok('tanpa');
       await muatKelompok();
     } catch {
       toast.error('Gagal menghapus kelompok rekening');
@@ -357,6 +368,7 @@ export default function RekeningTab({
   }
 
   function editRekRow(idx: number) {
+    formRekRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const r = rekeningRows[idx];
     setRekForm({
       uraian: r.uraian, uraian_ssk: r.uraian_ssk ?? '', sumber_anggaran: r.sumber_anggaran ?? '',
@@ -496,7 +508,13 @@ export default function RekeningTab({
 
       <div style={{ display:'grid', gridTemplateColumns:'320px minmax(0,1fr)', gap:'16px', alignItems:'start' }}>
         {/* ─── Panel kiri: daftar kelompok ─────────────────────────────────── */}
-        <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'14px', boxShadow:cBoxShadow }}>
+        {/* Panel kiri ikut tinggi form kanan saat mode ubah; daftarnya yang bergulir. */}
+        <div style={{ position:'relative', minWidth:0, alignSelf:'stretch' }}>
+          <div style={{
+            ...(canEdit ? { position:'absolute', inset:0 } : {}),
+            display:'flex', flexDirection:'column', boxSizing:'border-box',
+            background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'14px', boxShadow:cBoxShadow,
+          }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'8px', marginBottom:'10px' }}>
             <div style={{ fontSize:'11px', fontWeight:800, color:cTextSubAlt, textTransform:'uppercase', letterSpacing:'.05em' }}>
               Kelompok Rekening
@@ -513,11 +531,11 @@ export default function RekeningTab({
             <input value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari kelompok atau rekening…"
               style={{ ...inputStyle, paddingLeft:'30px', fontSize:'12px' }} />
           </div>
-          {memuatKelompok && kelompok.length === 0 ? (
-            <div style={{ fontSize:'12px', color:cTextSub, padding:'10px 2px' }}>Memuat kelompok…</div>
-          ) : (
-            <div style={{ display:'flex', flexDirection:'column', gap:'6px' }}>
-              {daftarTampil.map(b => {
+          <div style={{ display:'flex', flexDirection:'column', gap:'6px', flex:1, minHeight:0, overflowY:'auto', paddingRight:'4px' }}>
+            {memuatKelompok && kelompok.length === 0 ? (
+              <div style={{ fontSize:'12px', color:cTextSub, padding:'10px 2px' }}>Memuat kelompok…</div>
+            ) : (
+              daftarTampil.map(b => {
                 const aktif = pilihAktif === b.id && kelEdit?.id !== 0;
                 return (
                   <button key={b.id ?? 'tanpa'} type="button" onClick={() => pilihBagian(b.id)}
@@ -539,9 +557,10 @@ export default function RekeningTab({
                     </div>
                   </button>
                 );
-              })}
-            </div>
-          )}
+              })
+            )}
+          </div>
+          </div>
         </div>
 
         {/* ─── Panel kanan ─────────────────────────────────────────────────── */}
@@ -594,7 +613,7 @@ export default function RekeningTab({
 
           {/* Form rekening */}
           {canEdit && (
-            <div style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', boxShadow:cBoxShadow }}>
+            <div ref={formRekRef} style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', boxShadow:cBoxShadow }}>
 
               {/* Row 1: Program | Kegiatan | Sub Kegiatan */}
               <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'12px', marginBottom:'12px' }}>
