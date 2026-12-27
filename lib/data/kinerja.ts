@@ -14,7 +14,7 @@ import type { AsalMaster } from '@/lib/kinerja/asal-renaksi';
 import { kunciJalur, lengkapiIndukPilihan } from '@/lib/kinerja/banding-renaksi';
 import { barisRenaksiPembanding } from './renaksi-pagu';
 import { kunciTahunRenaksi } from './rencana-aksi';
-import { pagarPaguRenaksi, potretPaguRenaksi } from './pagu-renaksi-rko';
+import { pagarPaguRekening, pagarPaguRenaksi, potretPaguRekening, potretPaguRenaksi } from './pagu-renaksi-rko';
 import type { PelanggaranPagu } from '@/lib/kinerja/pagu-renaksi';
 import { pilihVersiAgregat } from '@/lib/kinerja/versi';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
@@ -510,7 +510,7 @@ export async function saveRekeningBatch(
     await kunciTahunRenaksi(tx, Number(tahun));
     await kunciVersiSsk(tx, tahun, sumber);
     await acquireBludLock(tx, REALISASI_LOCK_ENTITY, realisasiLockKey(tahun, sumber));
-    const paguSebelum = await potretPaguRenaksi(tx, Number(tahun));
+    const paguSebelum = await potretPaguRekening(tx, Number(tahun), sumber);
     const lama = await tx`
       SELECT id, uraian, uraian_ssk, program, kegiatan, subkegiatan FROM kinerja_rekening
       WHERE tahun = ${tahun} AND sumber = ${sumber} ORDER BY urut, id FOR UPDATE
@@ -567,8 +567,8 @@ export async function saveRekeningBatch(
         conn,
       );
     }
-    // Sumber dana & sub kegiatan rekening menentukan ke mana pagu RKO-nya dihitung (pagu-renaksi.ts).
-    paguDitembus = await pagarPaguRenaksi(tx, Number(tahun), paguSebelum, alasanPaguRenaksi, 'rekening');
+    // Pagar Rekening: jumlah rekening tab ini vs pagu Renaksi berlaku (sama dengan pita Rekening).
+    paguDitembus = await pagarPaguRekening(tx, Number(tahun), sumber, paguSebelum, alasanPaguRenaksi);
   });
   // DELETE + INSERT melahirkan id baru — layar memakai id ini untuk memasangkan suntingan berikutnya.
   return { rows: await getRekeningRows(tahun, sumber), jalaran, paguDitembus };

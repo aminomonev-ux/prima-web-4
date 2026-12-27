@@ -110,9 +110,9 @@ export default function SskTab({
   const [jenisDraft,    setJenisDraft]    = useState<Record<string, JenisKelompokBelanja>>({});
   const [kelompokRek,   setKelompokRek]   = useState<KelompokRekeningRow[]>([]);
   const [kelompokRekSiap, setKelompokRekSiap] = useState(false);
-  const [grupTertutup, setGrupTertutup] = useState(() => new Set<string>());
+  const [grupTerbuka, setGrupTerbuka] = useState(() => new Set<string>());
   const toggleGrup = useCallback((kunci: string) => {
-    setGrupTertutup(p => {
+    setGrupTerbuka(p => {
       const n = new Set(p);
       if (n.has(kunci)) n.delete(kunci); else n.add(kunci);
       return n;
@@ -760,7 +760,7 @@ export default function SskTab({
               )}
               {barisGrup.map(g => {
                 const kunciGrup = String(g.id ?? 'tanpa');
-                const tertutup = grupTertutup.has(kunciGrup);
+                const tertutup = !grupTerbuka.has(kunciGrup);
                 return (
                 <Fragment key={kunciGrup}>
                 {/* Baris judul kelompok (Opsi UI 1): judul + total Jumlah anak-anaknya. */}

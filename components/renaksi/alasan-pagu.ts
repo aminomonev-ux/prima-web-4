@@ -21,25 +21,29 @@ export const paguTerlampaui = (d: unknown): boolean =>
 
 /** `null` = batal. String = alasan (sudah dirapikan) untuk dikirim ulang sebagai `alasan_pagu_renaksi`. */
 /** `aksi: 'hapus'` — dari tombol Hapus Data Entry: kalimat & tombolnya menyebut hapus, bukan simpan. */
-export function tanyaAlasanPagu(jawaban: unknown, arah: 'rko' | 'renaksi', aksi: 'simpan' | 'hapus' = 'simpan'): Promise<string | null> {
+export function tanyaAlasanPagu(jawaban: unknown, arah: 'rko' | 'rekening' | 'renaksi', aksi: 'simpan' | 'hapus' = 'simpan'): Promise<string | null> {
   const d = (jawaban ?? {}) as JawabanPaguTerlampaui;
   const daftar = (d.pelanggaran ?? []).slice(0, 8)
     .map(p => `• ${rapikanNamaEntitas(p.sub_kegiatan)} — ${p.kalimat}`).join('\n');
   const lebih = (d.pelanggaran?.length ?? 0) > 8 ? `\n…dan ${(d.pelanggaran?.length ?? 0) - 8} sub kegiatan lain` : '';
+  const hapus = aksi === 'hapus';
   const jalan = arah === 'rko'
     ? 'Turunkan RKO-nya, naikkan pagu sub kegiatan di Data Entry Rencana Aksi, atau teruskan dengan alasan.'
-    : aksi === 'hapus'
-      ? 'Batalkan penghapusan, turunkan RKO di E-Anggaran, atau teruskan dengan alasan.'
-      : 'Naikkan lagi pagunya, turunkan RKO di E-Anggaran, atau teruskan dengan alasan.';
+    : arah === 'rekening'
+      ? 'Turunkan jumlah rekening di tab ini, naikkan pagu sub kegiatan di Data Entry Rencana Aksi, atau teruskan dengan alasan.'
+      : hapus
+        ? 'Batalkan penghapusan, turunkan RKO di E-Anggaran, atau teruskan dengan alasan.'
+        : 'Naikkan lagi pagunya, turunkan RKO di E-Anggaran, atau teruskan dengan alasan.';
+  const pihak = arah === 'rekening' ? 'jumlah rekening tab ini' : 'pagu RKO E-Anggaran';
   return promptDialog({
     title: `Melebihi pagu Rencana Aksi ${d.tahun ?? ''}`.trim(),
-    message: `Sesudah ${aksi === 'hapus' ? 'dihapus' : 'disimpan'}, pagu RKO E-Anggaran melebihi pagu sub kegiatan Rencana Aksi:\n${daftar}${lebih}`
+    message: `Sesudah ${hapus ? 'dihapus' : 'disimpan'}, ${pihak} melebihi pagu sub kegiatan Rencana Aksi:\n${daftar}${lebih}`
       + (d.catatan ? `\n\n${d.catatan}` : '') + `\n\n${jalan}`,
     label: 'Alasan meneruskan',
     placeholder: 'mis. pagu Renaksi belum diperbarui sesudah anggaran perubahan',
     minLength: ALASAN_PAGU_MIN,
     maxLength: PANJANG_ALASAN_PAGU,
-    confirmLabel: aksi === 'hapus' ? 'Teruskan & hapus' : 'Teruskan & simpan',
+    confirmLabel: hapus ? 'Teruskan & hapus' : 'Teruskan & simpan',
     variant: 'warning',
     petunjuk: 'Tersimpan di jejak audit bersama kelebihannya.',
   });

@@ -545,8 +545,7 @@ export default function RekeningTab({
         if (ok) { setSaving(false); await saveRekening(true, jalarkan, alasanPagu); return; }
       }
       else if (paguTerlampaui(d)) {
-        // Sumber dana & sub kegiatan rekening menentukan ke mana pagu RKO-nya dihitung.
-        const alasan = await tanyaAlasanPagu(d, 'rko');
+        const alasan = await tanyaAlasanPagu(d, 'rekening');
         if (alasan) { setSaving(false); await saveRekening(force, jalarkan, alasan); return; }
       }
       else if (isi.code === 'PERLU_KONFIRMASI_JALAR' && isi.jalaran) {
@@ -644,8 +643,8 @@ export default function RekeningTab({
       </PillTabGroup>
 
       {!loadingData && (
-        <PaguRenaksiPita tahun={tahun} tab={activeSumber} rows={sskRows} bahan={bahanPagu}
-          versiTipe="PERUBAHAN" layarTerbaru={false} kunciTampil={kunciSubKelompok} isLight={isLight} />
+        <PaguRenaksiPita tahun={tahun} tab={activeSumber} mode="rekening" rekeningRows={rekeningRows}
+          bahan={bahanPagu} kunciTampil={kunciSubKelompok} isLight={isLight} />
       )}
 
       <div className="rek-layout">

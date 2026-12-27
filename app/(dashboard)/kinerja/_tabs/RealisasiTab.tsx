@@ -144,9 +144,9 @@ export default function RealisasiTab({
   const lampir = useLampir();
   const [preload, setPreload] = useState<{ data: LampirRealisasiData; name: string } | null>(null);
   const [kelompokRek, setKelompokRek] = useState<KelompokRekeningRow[]>([]);
-  const [grupTertutup, setGrupTertutup] = useState(() => new Set<string>());
+  const [grupTerbuka, setGrupTerbuka] = useState(() => new Set<string>());
   const toggleGrup = useCallback((kunci: string) => {
-    setGrupTertutup(p => {
+    setGrupTerbuka(p => {
       const n = new Set(p);
       if (n.has(kunci)) n.delete(kunci); else n.add(kunci);
       return n;
@@ -878,7 +878,7 @@ export default function RealisasiTab({
               )}
               {grupBulan.map(g => {
                 const kunciGrup = String(g.id ?? 'tanpa');
-                const tertutup = grupTertutup.has(kunciGrup);
+                const tertutup = !grupTerbuka.has(kunciGrup);
                 return (
                 <Fragment key={kunciGrup}>
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>

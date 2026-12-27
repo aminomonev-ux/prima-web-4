@@ -193,10 +193,10 @@ const SCROLL = "scrollIntoView({ behavior: 'smooth', block: 'start' })";
   cek('G1 panel kiri menampilkan keterangan semua kelompok, tanpa kelompok, dan total',
     r.includes('ringkasKelompokRekening(bagian)')
     && r.includes('Semua kelompok:') && r.includes('Tanpa kelompok:') && r.includes('Total:'));
-  cek('G2 Rekening memakai pita Pagu Renaksi dengan data server yang sama dengan RKO',
+  cek('G2 Rekening memakai pita Pagu Renaksi dengan jumlah rekening tab ini, bukan baris RKO',
     r.includes('useBahanPaguRenaksi(tahun, paguMuatUlang)')
-    && r.includes('<PaguRenaksiPita') && r.includes('rows={sskRows}')
-    && r.includes('versiTipe="PERUBAHAN" layarTerbaru={false}')
+    && r.includes('<PaguRenaksiPita') && r.includes('mode="rekening"')
+    && r.includes('rekeningRows={rekeningRows}') && !r.includes('rows={sskRows}')
     && r.includes('kunciTampil={kunciSubKelompok}'));
   const kunciKelompok = r.slice(
     r.indexOf('const kunciSubKelompok = useMemo('),
@@ -219,10 +219,11 @@ const SCROLL = "scrollIntoView({ behavior: 'smooth', block: 'start' })";
   const real = kode('app/(dashboard)/kinerja/_tabs/RealisasiTab.tsx');
   const shell = kode('app/(dashboard)/kinerja/kinerja-client.tsx');
   for (const [nama, src] of [['RKO', ssk], ['Realisasi', real]] as const) {
-    cek(`H1 ${nama}: tombol lipat ada di judul kelompok & Tanpa kelompok`,
+    cek(`H1 ${nama}: tombol lipat ada di judul kelompok & Tanpa kelompok; default semua terlipat`,
       src.includes('className="kn-lipat-grup"') && src.includes('aria-expanded={!tertutup}')
       && src.includes("const kunciGrup = String(g.id ?? 'tanpa');")
-      && src.includes('const tertutup = grupTertutup.has(kunciGrup);'));
+      && src.includes('const [grupTerbuka, setGrupTerbuka] = useState(() => new Set<string>());')
+      && src.includes('const tertutup = !grupTerbuka.has(kunciGrup);'));
     cek(`H2 ${nama}: baris anak disembunyikan saat kelompok dilipat`,
       src.includes('{!tertutup && g.anak.map('));
     cek(`H3 ${nama}: ikon chevron memakai kelas animasi`,

@@ -5,9 +5,9 @@
 
 import { readFileSync } from 'node:fs';
 import {
-  agregatRko, bandingPaguRenaksi, kalimatLebih, kalimatSumberBeda, kunciSub, melampaui, versiTerbaruPerTab,
+  agregatRekening, agregatRko, bandingPaguRenaksi, kalimatLebih, kalimatSumberBeda, kunciSub, melampaui, versiTerbaruPerTab,
   pelanggaranBaru, alasanPaguSah, ringkasPelanggaran, ALASAN_PAGU_MIN,
-  versiMurniPerTab, tabBerversiPerubahan, bandingDua, seragam, pelanggaranSimpanan, catatanPelanggaran,
+  versiMurniPerTab, tabBerversiPerubahan, bandingDua, seragam, pelanggaranSimpanan, pelanggaranRekening, catatanPelanggaran,
   labelPembanding, terpakaiRkoSub, gabungNama, kalimatBelumPerubahan,
   type BarisRkoPagu, type RekeningSumberDana, type PelanggaranPagu, type AgregatRko, type JenisSimpananPagu,
 } from '../lib/kinerja/pagu-renaksi';
@@ -187,10 +187,10 @@ console.log('G. Dua pembanding (murni & perubahan)');
 
   const s0 = dua({ murni: 10, rkoMurni: [ag('GAJI', 9)], rkoTerbaru: [ag('GAJI', 9)] });
   const s1 = dua({ murni: 10, rkoMurni: [ag('GAJI', 12)], rkoTerbaru: [ag('GAJI', 12)] });
-  const semuaJenis: JenisSimpananPagu[] = ['rko-murni', 'rko-perubahan', 'rekening', 'renaksi'];
+  const semuaJenis: JenisSimpananPagu[] = ['rko-murni', 'rko-perubahan', 'renaksi'];
   ok('G4 belum ada yang perubahan: satu pembanding untuk semua jenis simpanan (perilaku lama)',
     seragam(s1) && semuaJenis.every(j => pelanggaranSimpanan(s0, s1, j).length === 1)
-    && pelanggaranSimpanan(s0, s1, 'rekening')[0].label === 'pagu Rencana Aksi');
+    && pelanggaranRekening(s0.perubahan, s1.perubahan)[0]?.label === 'pagu Rencana Aksi');
 
   // §6 no. 1 — RKO perubahan saat Renaksi belum perubahan: tetap dibatasi pagu murni, dengan penjelasan.
   const k1a = dua({ murni: 15, rkoMurni: [ag('GAJI', 14)], rkoTerbaru: [ag('GAJI', 14)], tabPerubahan: ['GAJI'] });
@@ -228,8 +228,12 @@ console.log('G. Dua pembanding (murni & perubahan)');
 
   const k5a = dua({ murni: 15, berlaku: 20, perubahan: true, rkoMurni: [ag('GAJI', 14)], rkoTerbaru: [ag('GAJI', 18)], tabPerubahan: ['GAJI'] });
   const k5b = dua({ murni: 15, berlaku: 20, perubahan: true, rkoMurni: [ag('GAJI', 16)], rkoTerbaru: [ag('GAJI', 18)], tabPerubahan: ['GAJI'] });
-  ok('G10 Rekening dinilai dengan kedua pembanding; RKO perubahan hanya dengan pembanding perubahan',
-    tahan(k5a, k5b, 'rekening') === 'murni' && tahan(k5a, k5b, 'rko-perubahan') === '');
+  const br = (n: number) => bandingPaguRenaksi([sub([['APBD', 12]])], [ag('GAJI', n)]);
+  const pr = pelanggaranRekening(br(10), br(14), true);
+  ok('G10 Rekening dinilai satu pembanding (pagu Renaksi berlaku); RKO perubahan tetap satu pembanding',
+    pr.length === 1 && pr[0].label === 'pagu perubahan Rencana Aksi' && pr[0].pihak === 'Rekening'
+    && pelanggaranRekening(br(10), br(14))[0]?.label === 'pagu Rencana Aksi'
+    && tahan(k5a, k5b, 'rko-perubahan') === '');
 
   ok('G11 label pembanding', labelPembanding('murni', { renaksiPerubahan: false, tabPerubahan: [] }) === 'pagu Rencana Aksi'
     && labelPembanding('perubahan', { renaksiPerubahan: true, tabPerubahan: [] }) === 'pagu perubahan Rencana Aksi'
@@ -263,7 +267,7 @@ console.log('D. Sambungan kode');
 {
   const kode = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
   const pita = kode('components/kinerja/PaguRenaksiPita.tsx');
-  ok('D1a pita RKO menulis sebab beda sumber dana di bawah baris merah', pita.includes('const beda = kalimatSumberBeda(b);') && pita.includes('{beda && ('));
+  ok('D1a pita menulis sebab beda sumber dana di bawah baris merah', pita.includes("const pihak = isRekening ? 'Rekening' : 'RKO';") && pita.includes('const beda = kalimatSumberBeda(b, pihak);') && pita.includes('{beda && ('));
   ok('D1 pita RKO: tab yang dibuka dari isi layar, tab lain dari server, lewat aturan yang sama (dua pembanding)',
     pita.includes("rkoMurni: layarTerbaru && versiTipe === 'MURNI' ? ganti(bahan.rkoMurni, tab, layar) : bahan.rkoMurni,")
     && pita.includes('rkoTerbaru: layarTerbaru ? ganti(bahan.rkoTerbaru, tab, layar) : bahan.rkoTerbaru,')
@@ -290,9 +294,9 @@ console.log('D. Sambungan kode');
       'DELETE FROM kinerja_ssk', 'pagarPaguRenaksi(tx, Number(tahun), paguSebelum, alasanPaguRenaksi,')
     && fSsk.includes("versiTipe === 'PERUBAHAN' ? 'rko-perubahan' : 'rko-murni'"));
   const fRek = badan(kin, 'export async function saveRekeningBatch(');
-  ok('D5 Simpan Rekening: urutan sama, pagar juga untuk simpanan kosong (tanpa return dini)',
-    urut(fRek, 'await kunciTahunRenaksi(tx, Number(tahun));', 'await kunciVersiSsk(tx, tahun, sumber);', 'potretPaguRenaksi(tx, Number(tahun))',
-      'DELETE FROM kinerja_rekening', "pagarPaguRenaksi(tx, Number(tahun), paguSebelum, alasanPaguRenaksi, 'rekening')")
+  ok('D5 Simpan Rekening: urutan sama, pagar rekening tab ini juga untuk simpanan kosong (tanpa return dini)',
+    urut(fRek, 'await kunciTahunRenaksi(tx, Number(tahun));', 'await kunciVersiSsk(tx, tahun, sumber);', 'potretPaguRekening(tx, Number(tahun), sumber)',
+      'DELETE FROM kinerja_rekening', 'pagarPaguRekening(tx, Number(tahun), sumber, paguSebelum, alasanPaguRenaksi)')
     && !fRek.includes('if (rows.length === 0) return'));
   const ra = kode('lib/data/rencana-aksi.ts');
   const fHapus = badan(ra, 'export async function deleteRencanaAksi(');
@@ -449,6 +453,8 @@ try {
 
   // Tahap C: sumber dana rekening menentukan sumber pagu RKO.
   await ubahRenaksi(i1, { pagu_rincian: [R('APBD', 20_000_000)] });
+  await sql`UPDATE kinerja_rekening SET volume = 1, satuan = 'paket', harga_satuan = 1000000, jumlah = 1000000, jumlah_manual = 0
+    WHERE tahun = ${String(T)} AND sumber = 'GAJI'`;
   const rek = await K.getRekeningRows(String(T), 'GAJI');
   const keBlud = rek.map(r => ({ ...r, sumber_anggaran: 'BLUD' }));
   ok('F14 mengganti sumber dana rekening ke sumber yang tidak direncanakan → ditolak',
@@ -456,6 +462,19 @@ try {
     && (await K.getRekeningRows(String(T), 'GAJI'))[0]?.sumber_anggaran === 'APBD');
   const hRek = await K.saveRekeningBatch(String(T), 'GAJI', keBlud, uid, false, false, ALASAN);
   ok('F15 Rekening dengan alasan: tersimpan', hRek.paguDitembus.length === 1 && hRek.rows[0]?.sumber_anggaran === 'BLUD');
+  const rekBaris = (jumlah: number) => ({
+    uraian: 'Belanja A', uraian_ssk: 'SSK UJI', sumber_anggaran: 'APBD',
+    program: 'PROG UJI', kegiatan: 'KEG UJI', subkegiatan: 'SUB UJI',
+    volume: 1, satuan: 'paket', harga_satuan: jumlah, jumlah, jumlah_manual: false,
+  });
+  ok('F15a Rekening di atas pagu Renaksi ditolak walau RKO tab itu masih di bawahnya',
+    await galat(() => K.saveRekeningBatch(String(T), 'GAJI', [rekBaris(21_000_000)], uid)) === 'PAGU:1');
+  const hRekLebih = await K.saveRekeningBatch(String(T), 'GAJI', [rekBaris(21_000_000)], uid, false, false, ALASAN);
+  ok('F15b Rekening 21 jt diteruskan dengan alasan: tersimpan & kelebihannya dipulangkan',
+    hRekLebih.paguDitembus.length === 1 && hRekLebih.paguDitembus[0]?.pihak === 'Rekening'
+    && hRekLebih.rows[0]?.jumlah === 21_000_000);
+  ok('F15c Simpan RKO tetap dinilai dari RKO tab itu, bukan dari jumlah Rekening',
+    (await simpanRko('GAJI', [rko('UJIC-A', 'Belanja A', 'SUB UJI', 10_000_000)])).length === 0);
 
   // Tahap D: impor menimpa pagu "tanpa sumber" dengan angka lebih kecil.
   const i3 = await upsertRencanaAksi({ ...s('SUB DUA'), indikator: 'I3' }, uid);
@@ -576,6 +595,36 @@ try {
     + (SELECT COUNT(*) FROM renaksi_pagu_perubahan WHERE tahun = ${T})
     + (SELECT COUNT(*) FROM blud_locks WHERE key_id LIKE ${`${T}%`}) AS n` as Array<{ n: number }>;
   ok('H9 kotak pasir bersih kembali', Number(sisa.n) === 0);
+}
+
+// ── J. Layar Rekening: jumlah rekening tab ini vs pagu Renaksi ───────────────
+console.log('J. Pita Rekening');
+{
+  const rk = (o: Partial<{ program: string; kegiatan: string; subkegiatan: string; sumber_anggaran: string | null; volume: number | null; harga_satuan: number | null; jumlah: number | null; jumlah_manual: boolean }> = {}) => ({
+    program: 'PROG', kegiatan: 'KEG', subkegiatan: 'SUB', sumber_anggaran: 'APBD', volume: 2, harga_satuan: 1_500, jumlah: 3_000, jumlah_manual: false, ...o,
+  });
+  const a = agregatRekening([rk(), rk({ volume: 1, harga_satuan: 1_000 }), rk({ sumber_anggaran: 'BLUD', jumlah_manual: true, jumlah: 500, volume: 9, harga_satuan: 9 })], 'GAJI');
+  const apbd = a.find(x => x.sumber === 'APBD');
+  const blud = a.find(x => x.sumber === 'BLUD');
+  ok('J1 rekening satu sub × sumber dijumlah; lumpsum memakai jumlah yang diketik',
+    apbd?.pagu === 4_000 && blud?.pagu === 500 && a.every(x => x.tab === 'GAJI'), JSON.stringify(a));
+  const b = bandingPaguRenaksi([{ program: 'PROG', kegiatan: 'KEG', sub_kegiatan: 'SUB', pagu: jumlahPerSumber([{ sumber: 'APBD', nilai: 5_000 }]) }], a.filter(x => x.sumber === 'APBD'));
+  ok('J2 rekening APBD 4.000 di bawah pagu Renaksi 5.000 → tidak lebih, sisa 1.000',
+    !melampaui(b.sub[0]) && b.sub[0].sisa === 1_000);
+  const kode = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  const pita = kode('components/kinerja/PaguRenaksiPita.tsx');
+  const rekTab = kode('app/(dashboard)/kinerja/_tabs/RekeningTab.tsx');
+  const sskTab = kode('app/(dashboard)/kinerja/_tabs/SskTab.tsx');
+  ok('J3 pita mode rekening membandingkan agregatRekening dengan pagu Renaksi berlaku',
+    pita.includes('bandingPaguRenaksi(bahan.renaksiBerlaku, agregatRekening(rekeningRows, tab))')
+    && pita.includes("'Jumlah di Rekening'"));
+  ok('J4 tab Rekening memakai mode rekening, bukan baris RKO',
+    rekTab.includes('mode="rekening"') && rekTab.includes('rekeningRows={rekeningRows}') && !rekTab.includes('rows={sskRows}'));
+  ok('J5 pita RKO tidak berubah', sskTab.includes('<PaguRenaksiPita') && sskTab.includes('rows={sskRows}') && !sskTab.includes('mode="rekening"'));
+  const alasan = kode('components/renaksi/alasan-pagu.ts');
+  ok('J6 dialog Rekening menyebut jumlah rekening tab ini; dialog RKO tidak berubah',
+    rekTab.includes("tanyaAlasanPagu(d, 'rekening')") && alasan.includes('jumlah rekening tab ini')
+    && sskTab.includes("tanyaAlasanPagu(d, 'rko')"));
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

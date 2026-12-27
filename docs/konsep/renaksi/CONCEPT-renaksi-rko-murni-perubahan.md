@@ -57,7 +57,7 @@ Yang berubah: tiap simpanan dinilai dengan pembanding yang **sepasang dengannya*
 |---|---|---|
 | RKO versi Murni | Pembanding Murni | Pembanding Perubahan (bila Renaksi sudah perubahan) |
 | RKO versi Perubahan | Pembanding Perubahan | — |
-| Rekening (sumber dana / rantai rekening) | Keduanya | — |
+| Rekening (jumlah rekening tab itu) | Pagu Renaksi berlaku (pita Rekening) | — |
 | Renaksi, belum mulai perubahan (mengubah Murni) | Keduanya (sama angkanya) | — |
 | Renaksi, sudah perubahan (mengubah kolom Perubahan) | Pembanding Perubahan **dihitung dari tab yang sudah perubahan saja** | Pembanding Perubahan lengkap (tab yang masih murni ikut) |
 | Hapus indikator & Impor Renaksi | Mengikuti baris Renaksi di atas | |
@@ -117,11 +117,13 @@ Nol tabel, nol kolom, nol migrasi, nol endpoint tulis baru. Semua bahannya sudah
   - `versiMurniPerTab` di samping `versiTerbaruPerTab`;
   - `bandingPaguRenaksi` dipakai dua kali; hasilnya `{ murni, perubahan, perubahanKetat, renaksiPerubahan:
     boolean, tabMasihMurni: string[] }`;
-  - `pelanggaranBaru(sebelum, sesudah, jenisSimpanan)` memilih pembanding menurut tabel §3.
+  - `pelanggaranBaru(sebelum, sesudah, jenisSimpanan)` memilih pembanding menurut tabel §3
+    (`pelanggaranRekening` dipisah sejak 27 Des 2026: satu pembanding pagu Renaksi berlaku).
 - `lib/data/pagu-renaksi-rko.ts`: `muatBahanPaguRenaksi` ikut membaca `statusPaguPerubahan` dan baris RKO
   versi murni (kueri `kinerja_ssk` yang sama, tidak bertambah). `pagarPaguRenaksi` menerima `jenisSimpanan`;
-  5 pemanggilnya mengoper jenisnya (Simpan RKO tahu versinya, Rekening, Data Entry, Hapus, Impor).
-- Layar: `PaguRenaksiPita` (RKO), dialog Buat Perubahan, editor pagu Data Entry, `tanyaAlasanPagu`.
+  5 pemanggilnya mengoper jenisnya (Simpan RKO tahu versinya, Data Entry simpan, Hapus, Impor); Simpan
+  Rekening memakai `pagarPaguRekening` (pembanding pagu berlaku).
+- Layar: `PaguRenaksiPita` (RKO & Rekening), dialog Buat Perubahan, editor pagu Data Entry, `tanyaAlasanPagu`.
 - Kunci tidak berubah: semua jalur tetap memegang `kunciTahunRenaksi` lebih dulu.
 
 ## 6. Keputusan yang perlu dijawab
@@ -159,8 +161,9 @@ Nol tabel/kolom/migrasi/endpoint tulis. Aturan murni di `lib/kinerja/pagu-renaks
 `pelanggaranSimpanan(sebelum, sesudah, jenis)` (tabel §3), `labelPembanding`, `kalimatBelumPerubahan`,
 `terpakaiRkoSub` (Data Entry). `paguSendiri`/`paguSubKegiatan` (`lib/renaksi/pagu.ts`) menerima
 `'murni' | 'berlaku'`. Pemuat `muatBahanPaguRenaksi` membaca `statusPaguPerubahan` + RKO versi murni dari
-kueri yang sama; `pagarPaguRenaksi(…, jenis)` dioper oleh kelima jalur (RKO murni/perubahan, Rekening,
-Data Entry simpan & hapus, Impor). 409 membawa `catatan`; dialog `tanyaAlasanPagu` menampilkannya.
+kueri yang sama; `pagarPaguRenaksi(…, jenis)` dioper oleh jalur RKO (murni/perubahan), Data Entry simpan &
+hapus, dan Impor; Simpan Rekening memakai `pagarPaguRekening` (rekening tab itu vs pagu berlaku). 409 membawa
+`catatan`; dialog `tanyaAlasanPagu` menampilkannya.
 
 Layar: pita RKO menyebut pembandingnya dan memakai pembanding murni saat versi murni dibuka (versi murni
 terbaru sesudah Renaksi perubahan mendapat pemberitahuan kuning); dialog Buat Perubahan memberi tahu bila

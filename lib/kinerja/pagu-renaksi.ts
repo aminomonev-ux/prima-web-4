@@ -10,6 +10,7 @@
 //   plus pembanding TOTAL. Per sumber hanya bila seluruh pagu Renaksi sub itu sudah bersumber
 //   ("tanpa sumber" bisa sumber apa saja — membandingkannya per sumber akan menuduh yang tidak salah).
 
+import { hitungJumlah } from './angka-rekening';
 import { kunciNamaRenaksi } from './asal-renaksi';
 import { pickVersiAktif } from './versi';
 import { jumlahPerSumber, kunciSumber, labelSumber, rapikanSumber, type Pagu, type PaguSubRenaksi } from '@/lib/renaksi/pagu';
@@ -83,6 +84,34 @@ export function agregatRko(rows: readonly BarisRkoPagu[], rekening: readonly Rek
     const ada = peta.get(k);
     if (ada) ada.pagu += Number(r.pagu) || 0;
     else peta.set(k, { tab: r.tab, program: r.program ?? '', kegiatan: r.kegiatan ?? '', subkegiatan: r.subkegiatan ?? '', sumber, pagu: Number(r.pagu) || 0 });
+  }
+  return [...peta.values()];
+}
+
+export interface BarisRekeningPagu {
+  program?: string | null;
+  kegiatan?: string | null;
+  subkegiatan?: string | null;
+  sumber_anggaran?: string | null;
+  jumlah?: number | string | null;
+  volume?: number | string | null;
+  harga_satuan?: number | string | null;
+  jumlah_manual?: boolean | null;
+}
+
+/** Jumlah rekening satu tab per (sub kegiatan, sumber dana) — pembanding pagu Renaksi di layar Rekening. */
+export function agregatRekening(rows: readonly BarisRekeningPagu[], tab: string): AgregatRko[] {
+  const peta = new Map<string, AgregatRko>();
+  for (const r of rows) {
+    const pagu = hitungJumlah({
+      volume: Number(r.volume ?? 0), harga_satuan: Number(r.harga_satuan ?? 0),
+      jumlah: Number(r.jumlah ?? 0), jumlah_manual: r.jumlah_manual === true,
+    });
+    const sumber = rapikanSumber(r.sumber_anggaran);
+    const k = `${tab}\u0001${kunciSub(r.program ?? null, r.kegiatan ?? null, r.subkegiatan ?? null)}\u0001${kunciSumber(sumber)}`;
+    const ada = peta.get(k);
+    if (ada) ada.pagu += pagu;
+    else peta.set(k, { tab, program: r.program ?? '', kegiatan: r.kegiatan ?? '', subkegiatan: r.subkegiatan ?? '', sumber, pagu });
   }
   return [...peta.values()];
 }
@@ -215,15 +244,14 @@ export const kalimatBelumPerubahanBuat = (tahun: number | string): string =>
   + 'pagu RKO perubahan tetap dibatasi pagu murni.';
 
 /** Simpanan yang dipagari. Menentukan pembanding mana yang menahan (konsep §3). */
-export type JenisSimpananPagu = 'rko-murni' | 'rko-perubahan' | 'rekening' | 'renaksi';
+export type JenisSimpananPagu = 'rko-murni' | 'rko-perubahan' | 'renaksi';
 
-export type PelanggaranPagu = BandingPaguSub & { pembanding: Pembanding; label: string };
+export type PelanggaranPagu = BandingPaguSub & { pembanding: Pembanding; label: string; pihak?: 'RKO' | 'Rekening' };
 
 /**
  * Pelanggaran baru/memburuk yang MENAHAN simpanan ini:
  * - RKO versi murni → pembanding murni (pembanding perubahan hanya diberitahukan di layar);
  * - RKO versi perubahan → pembanding perubahan;
- * - Rekening → keduanya (sumber dana & rantai rekening berlaku untuk semua versi);
  * - Renaksi → pembanding murni, plus pembanding perubahan. Sesudah Renaksi memasuki anggaran
  *   perubahan, yang dipakai pembanding perubahan dari tab yang SUDAH perubahan saja: tab yang masih
  *   murni menyusul sesudah Renaksi, jadi menurunkan pagu perubahan di bawahnya tidak ditahan.
@@ -239,12 +267,23 @@ export function pelanggaranSimpanan(
   switch (jenis) {
     case 'rko-murni': return murni();
     case 'rko-perubahan': return perubahan();
-    case 'rekening': return [...murni(), ...perubahan()];
     case 'renaksi':
       return [...murni(), ...(sesudah.renaksiPerubahan
         ? beri('perubahan', pelanggaranBaru(sebelum.perubahanKetat, sesudah.perubahanKetat))
         : perubahan())];
   }
+}
+
+/** Kelebihan Simpan Rekening: jumlah rekening tab itu vs pagu Renaksi berlaku — pembanding yang sama dengan pita Rekening. */
+export function pelanggaranRekening(
+  sebelum: HasilBandingPagu, sesudah: HasilBandingPagu, renaksiPerubahan = false,
+): PelanggaranPagu[] {
+  return pelanggaranBaru(sebelum, sesudah).map(b => ({
+    ...b,
+    pembanding: renaksiPerubahan ? 'perubahan' : 'murni',
+    label: renaksiPerubahan ? 'pagu perubahan Rencana Aksi' : 'pagu Rencana Aksi',
+    pihak: 'Rekening',
+  }));
 }
 
 // ─── "Terpakai di RKO" di Data Entry Renaksi ─────────────────────────────────
@@ -338,8 +377,8 @@ export function pelanggaranBaru(sebelum: HasilBandingPagu, sesudah: HasilBanding
 export interface PelanggaranRingkas { program: string; kegiatan: string; sub_kegiatan: string; kalimat: string }
 
 /** "melebihi pagu murni Rencana Aksi: APBD lebih Rp 2.000.000" — label pembanding + kelebihannya. */
-export const kalimatPelanggaran = (b: BandingPaguSub & { label?: string }): string => {
-  const beda = kalimatSumberBeda(b);
+export const kalimatPelanggaran = (b: BandingPaguSub & { label?: string; pihak?: string }): string => {
+  const beda = kalimatSumberBeda(b, b.pihak ?? 'RKO');
   return `melebihi ${b.label ?? 'pagu Rencana Aksi'}: ${kalimatLebih(b)}${beda ? ` — ${beda}` : ''}`;
 };
 
@@ -371,11 +410,11 @@ export function sumberBedaPagu(b: BandingPaguSub): SumberBedaPagu | null {
 }
 
 /** "Sumber dana tidak sama: RKO memakai DBHCHT, sedangkan pagu Rencana Aksi bersumber APBD. …" */
-export function kalimatSumberBeda(b: BandingPaguSub): string | null {
+export function kalimatSumberBeda(b: BandingPaguSub, pihak = 'RKO'): string | null {
   const s = sumberBedaPagu(b);
   if (!s) return null;
   const renaksi = s.punyaRenaksi.length ? gabungNama(s.punyaRenaksi) : 'sumber lain';
-  return `Sumber dana tidak sama: RKO memakai ${gabungNama(s.dipakaiRko)}, sedangkan pagu Rencana Aksi `
+  return `Sumber dana tidak sama: ${pihak} memakai ${gabungNama(s.dipakaiRko)}, sedangkan pagu Rencana Aksi `
     + `bersumber ${renaksi}. Samakan sumber dananya dulu (di Rekening atau rincian pagu Rencana Aksi).`;
 }
 

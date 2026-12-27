@@ -262,6 +262,9 @@ Mulai Perubahan, Simpan), Cetak (angka per indikator, spanduk, kolom Sumber Dana
 - **Layar RKO**: `PaguRenaksiPita` di atas tabel — isi layar dipakai hanya bila versi yang dibuka = versi
   terbaru dan tidak terkunci. **Data Entry Renaksi**: "Terpakai di RKO" di editor pagu, dinilai terhadap
   ISI LAYAR.
+- **Layar Rekening (27 Des 2026)**: pita dan pagar Simpan Rekening membandingkan jumlah rekening
+  tab itu (`agregatRekening`) dengan pagu Renaksi berlaku (`pelanggaranRekening`), bukan RKO; pita dan
+  pagar RKO tidak berubah. 409 Rekening memakai dialog `tanyaAlasanPagu(…, 'rekening')`.
 - **Sumber dana → Master Rekening (§6a)**: `sumber_anggaran` kini tingkat yang bisa berasal Renaksi
   (`bisaDariRenaksi`), dibaca lewat SATU pembaca `barisRenaksiPembanding` (`lib/data/renaksi-pagu.ts`,
   baris `level: 'sumber'`) untuk pembanding, Init, pagar tanda dari form, dan warisan tanda. Init/Perbarui
@@ -287,13 +290,15 @@ Sumber Anggaran APBD/BLUD dan menuliskannya bertanda Renaksi, "Terpakai di RKO" 
   ≤ 300) lalu mengulang dengan `alasan_pagu_renaksi`; yang diteruskan dicatat audit `PAGU_RENAKSI_DITEMBUS`
   (retensi P) berisi kelebihan + alasan. Alasan hapus lewat BADAN `DELETE`, bukan alamat (log server).
 - **Jalur yang dipagari**: Simpan RKO (termasuk Impor RKO — memakai Simpan yang sama), Simpan Rekening
-  (sumber dana & rantai rekening menentukan ke mana pagu RKO dihitung; simpanan kosong ikut dipagari —
-  `return` dini diganti blok `if`), Simpan Data Entry Renaksi (baris sub kegiatan, atau ganti nama yang
-  memindah pagu), Hapus indikator sub kegiatan, Impor Renaksi (menimpa pagu "tanpa sumber").
+  (`potretPaguRekening`/`pagarPaguRekening`: jumlah rekening tab itu vs pagu Renaksi berlaku; simpanan
+  kosong ikut dipagari — `return` dini diganti blok `if`), Simpan Data Entry Renaksi (baris sub kegiatan,
+  atau ganti nama yang memindah pagu), Hapus indikator sub kegiatan, Impor Renaksi (menimpa pagu "tanpa
+  sumber").
 - **Satu kunci tahun untuk semua** (beda dari rancangan §5): `kunciTahunRenaksi` (`RA_TAHUN`) jadi perintah
   PERTAMA di semua jalur di atas, termasuk Simpan RKO & Rekening — urutan `kunciTahunRenaksi →
   kunciVersiSsk → gembok lain → baris`, tidak ada jalur yang memegang kunci versi lalu meminta kunci tahun.
-  Pagar ini menilai SEMUA tab setahun, jadi dua tab yang masing-masing lolos tidak boleh berjalan bersamaan.
+  Pagar RKO menilai semua tab setahun, jadi dua tab yang masing-masing lolos tidak boleh berjalan bersamaan;
+  Simpan Rekening menilai tab itu sendiri, tetap di bawah kunci tahun yang sama.
 - **Temuan saat diuji — deadlock di `acquireBludLock`** (dipakai seluruh modul): `INSERT IGNORE` pada baris
   kunci yang sudah ada mengambil kunci BERBAGI; dua transaksi yang antre di belakang pemegang ketiga
   sama-sama mendapat S saat ia commit lalu sama-sama meminta X → 1213, orangnya melihat galat 500. Kini

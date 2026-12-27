@@ -1,4 +1,4 @@
-// lib/data/pagu-renaksi-rko.ts — bahan pembanding pagu Rencana Aksi ↔ RKO E-Anggaran (hanya membaca).
+// lib/data/pagu-renaksi-rko.ts — bahan pembanding pagu Rencana Aksi ↔ RKO / jumlah rekening tab (hanya membaca).
 // Konsep: docs/konsep/renaksi/CONCEPT-renaksi-pagu-rko.md + docs/konsep/renaksi/CONCEPT-renaksi-rko-murni-perubahan.md.
 // Aturannya di lib/kinerja/pagu-renaksi.ts.
 
@@ -6,10 +6,10 @@ import type { Penanya } from '@/lib/data/db';
 import { muatRincianPagu, statusPaguPerubahan } from './renaksi-pagu';
 import { paguSubKegiatan, type BarisPagu } from '@/lib/renaksi/pagu';
 import {
-  agregatRko, alasanPaguSah, bandingDua, catatanPelanggaran, kalimatPelanggaran, pelanggaranSimpanan,
-  ringkasPelanggaran, tabBerversiPerubahan, versiMurniPerTab, versiTerbaruPerTab,
-  type BahanBandingPagu, type BarisRkoPagu, type HasilBandingDua, type JenisSimpananPagu,
-  type PelanggaranPagu, type RekeningSumberDana,
+  agregatRekening, agregatRko, alasanPaguSah, bandingDua, bandingPaguRenaksi, catatanPelanggaran, kalimatPelanggaran,
+  pelanggaranRekening, pelanggaranSimpanan, ringkasPelanggaran, tabBerversiPerubahan, versiMurniPerTab, versiTerbaruPerTab,
+  type BahanBandingPagu, type BarisRekeningPagu, type BarisRkoPagu, type HasilBandingDua, type HasilBandingPagu,
+  type JenisSimpananPagu, type PelanggaranPagu, type RekeningSumberDana,
 } from '@/lib/kinerja/pagu-renaksi';
 import { rapikanNamaEntitas } from '@/lib/shared/nama-resmi';
 import { NextResponse } from 'next/server';
@@ -60,8 +60,9 @@ export class PaguRenaksiTerlampauiError extends Error {
     public readonly tahun: number,
     public readonly pelanggaran: PelanggaranPagu[],
     public readonly catatan: string | null = null,
+    pihak: 'RKO' | 'Rekening' = 'RKO',
   ) {
-    super(`Pagu RKO melebihi pagu sub kegiatan Rencana Aksi ${tahun}: `
+    super(`${pihak === 'Rekening' ? 'Rekening' : 'Pagu RKO'} melebihi pagu sub kegiatan Rencana Aksi ${tahun}: `
       + pelanggaran.map(p => `${rapikanNamaEntitas(p.sub_kegiatan)} (${kalimatPelanggaran(p)})`).join('; ')
       + '.' + (catatan ? ` ${catatan}` : '')
       + ' Sesuaikan angkanya, atau simpan dengan alasan (tercatat di audit).');
@@ -86,6 +87,41 @@ export async function pagarPaguRenaksi(
   const baru = pelanggaranSimpanan(sebelum, sesudah, jenis);
   if (baru.length > 0 && !alasanPaguSah(alasan)) {
     throw new PaguRenaksiTerlampauiError(tahun, baru, catatanPelanggaran(baru, sesudah, tahun));
+  }
+  return baru;
+}
+
+export interface HasilBandingRekening {
+  hasil: HasilBandingPagu;
+  renaksiPerubahan: boolean;
+}
+
+/** Pembanding Simpan Rekening: jumlah rekening satu tab vs pagu Renaksi berlaku (sama dengan pita Rekening). */
+export async function bandingPaguRekening(q: Penanya, tahun: number, tab: string): Promise<HasilBandingRekening> {
+  const bahan = await muatBahanPaguRenaksi(q, tahun);
+  const raw = await q`
+    SELECT program, kegiatan, subkegiatan, sumber_anggaran, volume, harga_satuan, jumlah, jumlah_manual
+    FROM kinerja_rekening WHERE tahun = ${String(tahun)} AND sumber = ${tab}
+  ` as Array<BarisRekeningPagu & { volume?: unknown; harga_satuan?: unknown; jumlah?: unknown; jumlah_manual?: unknown }>;
+  const rows: BarisRekeningPagu[] = raw.map(r => ({
+    ...r,
+    volume: r.volume == null ? null : Number(r.volume),
+    harga_satuan: r.harga_satuan == null ? null : Number(r.harga_satuan),
+    jumlah: Number(r.jumlah ?? 0),
+    jumlah_manual: Number(r.jumlah_manual ?? 0) === 1,
+  }));
+  return { hasil: bandingPaguRenaksi(bahan.renaksiBerlaku, agregatRekening(rows, tab)), renaksiPerubahan: bahan.renaksiPerubahan };
+}
+
+export const potretPaguRekening = bandingPaguRekening;
+
+export async function pagarPaguRekening(
+  tx: Penanya, tahun: number, tab: string, sebelum: HasilBandingRekening, alasan: string | null | undefined,
+): Promise<PelanggaranPagu[]> {
+  const sesudah = await bandingPaguRekening(tx, tahun, tab);
+  const baru = pelanggaranRekening(sebelum.hasil, sesudah.hasil, sesudah.renaksiPerubahan);
+  if (baru.length > 0 && !alasanPaguSah(alasan)) {
+    throw new PaguRenaksiTerlampauiError(tahun, baru, null, 'Rekening');
   }
   return baru;
 }
