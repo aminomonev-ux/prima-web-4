@@ -152,6 +152,36 @@ export function saringItemKelompokRekening<T extends { kelompok_rekening_nama?: 
   return pilih ? items.filter(it => it.kelompok_rekening_nama === pilih) : [...items];
 }
 
+export interface BarisCariRekening {
+  uraian?: string | null;
+  uraian_ssk?: string | null;
+  program?: string | null;
+  kegiatan?: string | null;
+  subkegiatan?: string | null;
+}
+
+/** Kata kunci cocok dengan salah satu teks rekening yang tampil di tabel. */
+export function cocokCariRekening(r: BarisCariRekening, cari: string): boolean {
+  const q = cari.trim().toLowerCase();
+  if (!q) return true;
+  return [r.uraian, r.uraian_ssk, r.program, r.kegiatan, r.subkegiatan]
+    .some(v => (v ?? '').toLowerCase().includes(q));
+}
+
+/** Saring daftar kelompok untuk panel kiri dan tabel: nama kelompok cocok = semua anaknya ikut. */
+export function saringBagianRekening<T extends BarisCariRekening, B extends { nama: string; anak: T[] }>(
+  bagian: readonly B[],
+  cari: string,
+): B[] {
+  const q = cari.trim().toLowerCase();
+  if (!q) return [...bagian];
+  return bagian.flatMap(b => {
+    if (b.nama.toLowerCase().includes(q)) return [b];
+    const anak = b.anak.filter(r => cocokCariRekening(r, q));
+    return anak.length ? [{ ...b, anak }] : [];
+  });
+}
+
 /** Satuan yang pernah dipakai — saran datalist, diurutkan alfabetis. */
 export function saranSatuan(rows: readonly { satuan?: string | null }[]): string[] {
   const set = new Set<string>();

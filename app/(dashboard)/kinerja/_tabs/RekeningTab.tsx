@@ -40,7 +40,7 @@ import { petaKelompokSsk, kelompokUntukRekening } from '@/lib/kinerja/kelompok-b
 import type { SskRow } from '../_types';
 import {
   normalAngkaRekening, hitungJumlah, kelompokkanRekening, saranSatuan, bersihkanKelompokRekening,
-  angkaPolosDariTempelan,
+  angkaPolosDariTempelan, saringBagianRekening,
 } from '@/lib/kinerja/angka-rekening';
 
 const KOLOM_REKENING: KolomTabel[] = [
@@ -71,6 +71,8 @@ interface Props {
   setRekeningDasar: React.Dispatch<React.SetStateAction<RekeningRow[]>>;
   /** Baris di layar yang belum sama dengan isi tersimpan (dari shell). */
   belumTersimpan?: number;
+  /** Lapor ke penjaga shell E-Anggaran: ada isian belum tersimpan, atau null kalau aman. */
+  onBelumTersimpan?: (pesan: string | null) => void;
   masterOpts: MasterOpts;
   sskRows?: SskRow[];
   tahun: string;
@@ -92,10 +94,23 @@ function angkaInput(teks: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+function formDariRekening(r: RekeningRow): RekForm {
+  return {
+    uraian: r.uraian, uraian_ssk: r.uraian_ssk ?? '', sumber_anggaran: r.sumber_anggaran ?? '',
+    program: r.program ?? '', kegiatan: r.kegiatan ?? '', subkegiatan: r.subkegiatan ?? '',
+    kelompok_rekening_id: r.kelompok_rekening_id != null ? String(r.kelompok_rekening_id) : '0',
+    volume: r.volume != null ? String(r.volume) : '',
+    satuan: r.satuan ?? '',
+    harga_satuan: r.harga_satuan != null ? String(r.harga_satuan) : '',
+    jumlah: r.jumlah != null ? String(r.jumlah) : '',
+    jumlah_manual: r.jumlah_manual === true,
+  };
+}
+
 export default function RekeningTab({
   userId,
   rekeningRows, setRekeningRows, activeSumber, setActiveSumber,
-  setRekeningDasar, belumTersimpan = 0,
+  setRekeningDasar, belumTersimpan = 0, onBelumTersimpan,
   masterOpts, sskRows = [], tahun, canEdit, loadingData, saving, setSaving,
   onMasterOptsRefresh, isLight = false,
 }: Props) {
@@ -135,11 +150,80 @@ export default function RekeningTab({
   const [cari, setCari] = useState('');
   const formRekRef = useRef<HTMLDivElement>(null);
   const formKelRef = useRef<HTMLDivElement>(null);
+  const modalIndRef = useRef<HTMLDivElement>(null);
+  const selectIndRef = useRef<HTMLSelectElement>(null);
+  const pemicuUbahRef = useRef<HTMLElement | null>(null);
   const daftarIndikator = masterOpts.indikatorRenaksi ?? [];
   const petaKelompok = useMemo(
     () => petaKelompokSsk(sskRows, masterOpts.kelompokBelanja ?? []),
     [sskRows, masterOpts.kelompokBelanja],
   );
+  const kelEditDirty = useMemo(() => {
+    if (!kelEdit) return false;
+    if (kelEdit.id === 0) {
+      return kelEdit.nama.trim() !== '' || kelEdit.uraian_ssk !== '' || kelEdit.urut !== String(kelompok.length + 1);
+    }
+    const asli = kelompok.find(k => k.id === kelEdit.id);
+    return !asli || asli.nama !== kelEdit.nama || (asli.uraian_ssk ?? '') !== kelEdit.uraian_ssk || String(asli.urut) !== kelEdit.urut;
+  }, [kelEdit, kelompok]);
+  const rekFormDirty = useMemo(() => {
+    if (rekEditIdx !== null) {
+      const asli = rekeningRows[rekEditIdx];
+      if (!asli) return false;
+      const formAsli = formDariRekening(asli);
+      return (Object.keys(formAsli) as (keyof RekForm)[]).some(k => rekForm[k] !== formAsli[k]);
+    }
+    return [rekForm.uraian, rekForm.sumber_anggaran, rekForm.volume, rekForm.satuan, rekForm.harga_satuan, rekForm.jumlah]
+      .some(v => v.trim() !== '') || rekForm.jumlah_manual;
+  }, [rekForm, rekEditIdx, rekeningRows]);
+  const laporanLokal = useMemo(() => {
+    const pesan: string[] = [];
+    if (kelEditDirty) pesan.push(kelEdit?.id ? 'perubahan judul kelompok belum disimpan' : 'kelompok rekening baru belum disimpan');
+    if (rekFormDirty) pesan.push(rekEditIdx !== null ? 'suntingan rekening di form belum di-update' : 'isian rekening baru belum ditambahkan');
+    return pesan.length ? `Rekening ${activeSumber}: ${pesan.join('; ')}` : null;
+  }, [kelEditDirty, kelEdit?.id, rekFormDirty, rekEditIdx, activeSumber]);
+
+  useEffect(() => {
+    onBelumTersimpan?.(laporanLokal);
+  }, [laporanLokal, onBelumTersimpan]);
+  useEffect(() => () => { onBelumTersimpan?.(null); }, [onBelumTersimpan]);
+
+  useEffect(() => {
+    if (!ubahInd) return;
+    const pemicu = pemicuUbahRef.current;
+    const overflowSebelum = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    selectIndRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const fokusable = modalIndRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!fokusable || fokusable.length === 0) return;
+      const pertama = fokusable[0], terakhir = fokusable[fokusable.length - 1];
+      const aktif = document.activeElement;
+      const diLuar = !modalIndRef.current?.contains(aktif);
+      if (e.shiftKey && (aktif === pertama || diLuar)) { e.preventDefault(); terakhir.focus(); }
+      else if (!e.shiftKey && (aktif === terakhir || diLuar)) { e.preventDefault(); pertama.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflowSebelum;
+      if (pemicu?.isConnected) pemicu.focus();
+    };
+  }, [ubahInd]);
+
+  useEffect(() => {
+    if (!ubahInd) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || simpanInd) return;
+      e.preventDefault();
+      setUbahInd(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [ubahInd, simpanInd]);
 
   const selStyle: React.CSSProperties = {
     width:'100%', border:`1.5px solid ${cInputBorder}`, borderRadius:'9px',
@@ -201,18 +285,14 @@ export default function RekeningTab({
   const pilihAktif: number | null = pilihKelompok === '' ? (kelompok[0]?.id ?? null)
     : pilihKelompok === 'tanpa' ? null : pilihKelompok;
   const bagianAktif = bagian.find(b => b.id === pilihAktif);
-  const daftarTampil = useMemo(() => {
-    const q = cari.trim().toLowerCase();
-    const saring = (arr: RekeningRow[]) => !q ? arr
-      : arr.filter(r => `${r.uraian} ${r.uraian_ssk ?? ''} ${r.program ?? ''}`.toLowerCase().includes(q));
-    return bagian.map(b => ({ ...b, anak: saring(b.anak) }));
-  }, [bagian, cari]);
+  const tampilBagian = useMemo(() => saringBagianRekening(bagian, cari), [bagian, cari]);
+  const bagianAktifTampil = tampilBagian.find(b => b.id === pilihAktif);
   const barisTampil = useMemo(() => {
-    if (!bagianAktif) return [];
-    return bagianAktif.anak
+    if (!bagianAktifTampil) return [];
+    return bagianAktifTampil.anak
       .map(r => ({ r, idx: rekeningRows.indexOf(r) }))
       .filter(x => x.idx >= 0);
-  }, [bagianAktif, rekeningRows]);
+  }, [bagianAktifTampil, rekeningRows]);
 
   /** Pindah kelompok aktif: baris baru ikut kelompok baru, suntingan baris lama dibatalkan. */
   function arahkanKeKelompok(target: number | 'tanpa') {
@@ -229,10 +309,35 @@ export default function RekeningTab({
     requestAnimationFrame(() => formKelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  function pilihBagian(id: number | null) {
+  async function konfirmasiBuangIsian(pesan: string | null, pertanyaan: string): Promise<boolean> {
+    if (!pesan) return true;
+    return confirmDialog({
+      title: 'Ada isian yang belum disimpan',
+      message: `${pesan}\n\n${pertanyaan}`,
+      confirmLabel: 'Abaikan & lanjutkan',
+      cancelLabel: 'Batal',
+      variant: 'danger',
+    });
+  }
+
+  async function pilihBagian(id: number | null) {
+    const buangForm = rekFormDirty;
+    if (!(await konfirmasiBuangIsian(laporanLokal, 'Abaikan dan pindah kelompok?'))) return;
     arahkanKeKelompok(id === null ? 'tanpa' : id);
+    if (buangForm) {
+      setRekEditIdx(null);
+      setRekForm(emptyRekForm());
+    }
     const k = id !== null ? kelompok.find(x => x.id === id) : null;
     bukaFormKelompok(k ? { id: k.id, nama: k.nama, uraian_ssk: k.uraian_ssk ?? '', urut: String(k.urut) } : null);
+  }
+
+  async function bukaKelompokBaru() {
+    const pesan = kelEditDirty
+      ? `Rekening ${activeSumber}: ${kelEdit?.id ? 'perubahan judul kelompok belum disimpan' : 'kelompok rekening baru belum disimpan'}`
+      : null;
+    if (!(await konfirmasiBuangIsian(pesan, 'Abaikan dan buka kelompok baru?'))) return;
+    bukaFormKelompok({ id: 0, nama: '', uraian_ssk: '', urut: String(kelompok.length + 1) });
   }
 
   async function simpanKelompok() {
@@ -351,7 +456,8 @@ export default function RekeningTab({
     }));
   }
 
-  function bukaUbahIndikator(m: MasterRow) {
+  function bukaUbahIndikator(m: MasterRow, pemicu: HTMLElement) {
+    pemicuUbahRef.current = pemicu;
     setUbahInd(m);
     setIndikatorPilih(m.renaksi_indikator_id != null ? String(m.renaksi_indikator_id) : '');
   }
@@ -377,17 +483,7 @@ export default function RekeningTab({
 
   function editRekRow(idx: number) {
     formRekRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const r = rekeningRows[idx];
-    setRekForm({
-      uraian: r.uraian, uraian_ssk: r.uraian_ssk ?? '', sumber_anggaran: r.sumber_anggaran ?? '',
-      program: r.program ?? '', kegiatan: r.kegiatan ?? '', subkegiatan: r.subkegiatan ?? '',
-      kelompok_rekening_id: r.kelompok_rekening_id != null ? String(r.kelompok_rekening_id) : '0',
-      volume: r.volume != null ? String(r.volume) : '',
-      satuan: r.satuan ?? '',
-      harga_satuan: r.harga_satuan != null ? String(r.harga_satuan) : '',
-      jumlah: r.jumlah != null ? String(r.jumlah) : '',
-      jumlah_manual: r.jumlah_manual === true,
-    });
+    setRekForm(formDariRekening(rekeningRows[idx]));
     setRekEditIdx(idx);
   }
 
@@ -503,7 +599,28 @@ export default function RekeningTab({
   }
 
   return (
-    <div style={{ padding:'20px' }}>
+    <div className="rek-root">
+      <style>{`
+        .rek-root{padding:20px;}
+        .rek-layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start;}
+        .rek-panel-kiri{position:relative;min-width:0;align-self:stretch;}
+        .rek-grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;}
+        .rek-grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+        .rek-grid-rincian{display:grid;grid-template-columns:90px 120px 130px minmax(0,1fr) auto;gap:12px;align-items:end;margin-bottom:16px;}
+        @media (min-width:901px){.rek-panel-kiri-isi--penuh{position:absolute;inset:0;}}
+        @media (max-width:1100px){
+          .rek-grid-rincian{grid-template-columns:repeat(2,minmax(0,1fr));}
+          .rek-grid-rincian > :last-child{grid-column:1/-1;}
+        }
+        @media (max-width:900px){
+          .rek-layout{grid-template-columns:minmax(0,1fr);}
+          .rek-panel-kiri-isi{max-height:46vh;}
+        }
+        @media (max-width:640px){
+          .rek-root{padding:14px;}
+          .rek-grid-3,.rek-grid-2{grid-template-columns:minmax(0,1fr);}
+        }
+      `}</style>
       {/* Sumber tabs — style sama dengan Master */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
         {SUMBER_LIST.map(s => (
@@ -514,12 +631,11 @@ export default function RekeningTab({
         ))}
       </PillTabGroup>
 
-      <div style={{ display:'grid', gridTemplateColumns:'320px minmax(0,1fr)', gap:'16px', alignItems:'start' }}>
+      <div className="rek-layout">
         {/* ─── Panel kiri: daftar kelompok ─────────────────────────────────── */}
         {/* Panel kiri ikut tinggi form kanan saat mode ubah; daftarnya yang bergulir. */}
-        <div style={{ position:'relative', minWidth:0, alignSelf:'stretch' }}>
-          <div style={{
-            ...(canEdit ? { position:'absolute', inset:0 } : {}),
+        <div className="rek-panel-kiri">
+          <div className={`rek-panel-kiri-isi${canEdit ? ' rek-panel-kiri-isi--penuh' : ''}`} style={{
             display:'flex', flexDirection:'column', boxSizing:'border-box',
             background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'14px', boxShadow:cBoxShadow,
           }}>
@@ -529,7 +645,7 @@ export default function RekeningTab({
             </div>
             {canEdit && (
               <PrimaButton variant="purple" size="sm" iconLeft={<Plus size={13} />}
-                onClick={() => bukaFormKelompok({ id: 0, nama: '', uraian_ssk: '', urut: String(kelompok.length + 1) })}>
+                onClick={() => { void bukaKelompokBaru(); }}>
                 Kelompok
               </PrimaButton>
             )}
@@ -543,10 +659,10 @@ export default function RekeningTab({
             {memuatKelompok && kelompok.length === 0 ? (
               <div style={{ fontSize:'12px', color:cTextSub, padding:'10px 2px' }}>Memuat kelompok…</div>
             ) : (
-              daftarTampil.map(b => {
+              tampilBagian.map(b => {
                 const aktif = pilihAktif === b.id && kelEdit?.id !== 0;
                 return (
-                  <button key={b.id ?? 'tanpa'} type="button" onClick={() => pilihBagian(b.id)}
+                  <button key={b.id ?? 'tanpa'} type="button" onClick={() => { void pilihBagian(b.id); }}
                     style={{
                       textAlign:'left', cursor:'pointer', borderRadius:'10px', padding:'9px 11px',
                       border:`1px solid ${aktif ? cInputBorder : 'transparent'}`,
@@ -624,7 +740,7 @@ export default function RekeningTab({
             <div ref={formRekRef} style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', boxShadow:cBoxShadow }}>
 
               {/* Row 1: Program | Kegiatan | Sub Kegiatan */}
-              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:'12px', marginBottom:'12px' }}>
+              <div className="rek-grid-3">
                 <div>
                   <label style={lblStyle}>Program</label>
                   <select value={rekForm.program} onChange={e => setRekForm(p => ({ ...p, program: e.target.value, kegiatan: '', subkegiatan: '', uraian_ssk: '' }))} style={selStyle}>
@@ -685,7 +801,7 @@ export default function RekeningTab({
               </div>
 
               {/* Row 4: Kelompok & Sumber Anggaran */}
-              <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'12px', marginBottom:'12px' }}>
+              <div className="rek-grid-2">
                 <div>
                   <label style={lblStyle}>Kelompok</label>
                   <select value={rekForm.kelompok_rekening_id}
@@ -707,7 +823,7 @@ export default function RekeningTab({
               </div>
 
               {/* Row 5: rincian RKA */}
-              <div style={{ display:'grid', gridTemplateColumns:'90px 120px 130px minmax(0,1fr) auto', gap:'12px', alignItems:'end', marginBottom:'16px' }}>
+              <div className="rek-grid-rincian">
                 <div>
                   <label style={lblStyle}>Volume</label>
                   <input type="number" min={0} step="any" value={rekForm.volume}
@@ -872,7 +988,7 @@ export default function RekeningTab({
                           <td style={{ padding:'8px 12px', borderBottom:cBorderHair, color:cAccent, fontSize:'11px', maxWidth:'200px' }}>
                             {penanda.label}
                             {canEdit && penanda.master && (
-                              <button onClick={() => bukaUbahIndikator(penanda.master!)}
+                              <button onClick={e => bukaUbahIndikator(penanda.master!, e.currentTarget)}
                                 style={{ marginLeft:'6px', padding:'2px 7px', borderRadius:'6px', border:`1px solid ${isLight?'rgba(139,92,246,.35)':'#185FA5'}`, background:'transparent', cursor:'pointer', fontSize:'10px', fontWeight:700, color: isLight?'#5B21B6':'#7DD3FC' }}>
                                 Ubah
                               </button>
@@ -913,11 +1029,11 @@ export default function RekeningTab({
       {ubahInd && (
         <div role="dialog" aria-modal="true" onClick={e => { if (e.target === e.currentTarget && !simpanInd) setUbahInd(null); }}
           style={{ position:'fixed', inset:0, background:'rgba(0,0,0,.55)', zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', padding:'20px' }}>
-          <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', width:'100%', maxWidth:'460px', boxShadow:cBoxShadow }}>
+          <div ref={modalIndRef} style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'14px', padding:'18px 20px', width:'100%', maxWidth:'460px', maxHeight:'90vh', overflowY:'auto', boxShadow:cBoxShadow }}>
             <div style={{ fontSize:'14px', fontWeight:700, color:cTextPrimary, marginBottom:'6px' }}>Indikator Renaksi — Uraian SSK</div>
             <div style={{ fontSize:'12px', color:cTextSub, marginBottom:'12px', lineHeight:1.5 }}>{ubahInd.nama}</div>
             <label style={lblStyle}>Indikator</label>
-            <select value={indikatorPilih} onChange={e => setIndikatorPilih(e.target.value)} style={{ ...selStyle, marginBottom:'14px' }}>
+            <select ref={selectIndRef} value={indikatorPilih} onChange={e => setIndikatorPilih(e.target.value)} style={{ ...selStyle, marginBottom:'14px' }}>
               <option value="">— Tanpa indikator —</option>
               {opsiIndikatorUbah.map(x => <option key={x.id} value={x.id}>{labelOpsiIndikator(x)}</option>)}
             </select>

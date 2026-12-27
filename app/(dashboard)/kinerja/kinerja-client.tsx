@@ -177,7 +177,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   // Loaded guard (avoid double-fetch)
   const loaded = useRef<Record<string,boolean>>({});
 
-  /** Pesan "belum tersimpan" dari tab yang state-nya lokal (Master, Pendapatan & CRR). */
+  /** Pesan "belum tersimpan" dari tab yang state-nya lokal (Master, Pendapatan & CRR, Rekening). */
   const pesanTabRef = useRef<Record<string, string | null>>({});
   const laporMaster = useCallback((pesan: string | null) => {
     if (pesan) pesanTabRef.current['master'] = pesan;
@@ -186,6 +186,10 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const laporPendapatan = useCallback((pesan: string | null) => {
     if (pesan) pesanTabRef.current['pend-crr'] = pesan;
     else delete pesanTabRef.current['pend-crr'];
+  }, []);
+  const laporRekening = useCallback((pesan: string | null) => {
+    if (pesan) pesanTabRef.current['rekening'] = pesan;
+    else delete pesanTabRef.current['rekening'];
   }, []);
 
   // ─── Belum tersimpan: Realisasi & RKO ──────────────────────────────────────
@@ -898,6 +902,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
                   setActiveSumber={gantiSumberRekening}
                   setRekeningDasar={setRekeningDasar}
                   belumTersimpan={rekeningBerubah}
+                  onBelumTersimpan={laporRekening}
                   masterOpts={masterOpts}
                   sskRows={sskRows}
                   tahun={tahun}
