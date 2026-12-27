@@ -699,6 +699,14 @@ export default function KinerjaClient({ userId, role, username, themePreference,
         .kinerja-tabel-scroll thead{position:sticky;top:0;z-index:4;background:#042C53;}
         [data-theme="light"] .kinerja-tabel-scroll thead{background:linear-gradient(135deg,rgba(139,92,246,.14),rgba(236,72,153,.10)) #FFFFFF!important;}
         .kinerja-tabel-scroll thead th.kinerja-th-aksi{background:#042C53!important;}
+        /* Judul kelompok tabel RKO/Realisasi bisa dilipat; chevron berputar halus. */
+        .kn-lipat-grup{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;border-radius:6px;padding:2px 6px;margin:-2px -6px;cursor:pointer;text-align:left;font:inherit;color:inherit;}
+        .kn-lipat-grup:hover{background:rgba(133,183,235,.10);}
+        [data-theme="light"] .kn-lipat-grup:hover{background:rgba(139,92,246,.08);}
+        .kn-lipat-grup:focus-visible{outline:2px solid #8B5CF6;outline-offset:2px;}
+        .kn-lipat-chevron{flex-shrink:0;transition:transform .28s cubic-bezier(.4,0,.2,1);}
+        .kn-lipat-grup[aria-expanded="false"] .kn-lipat-chevron{transform:rotate(-90deg);}
+        @media (prefers-reduced-motion:reduce){.kn-lipat-chevron{transition:none;}}
         @media print{.kinerja-tabel-scroll{max-height:none!important;overflow:visible!important;}}
         [data-theme="light"] table tbody td{color:#374151!important;border-color:rgba(139,92,246,0.08)!important;}
         [data-theme="light"] table tbody tr:hover td{background:rgba(139,92,246,0.04)!important;}

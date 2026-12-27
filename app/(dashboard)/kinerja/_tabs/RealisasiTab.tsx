@@ -25,7 +25,7 @@ import Tip from '@/components/ui/Tip';
 import DeleteButton from '@/components/ui/DeleteButton';
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import { alasanTakBisaHapus, itemTakTerpakai, buangItemRealisasi } from '@/lib/kinerja/hapus-realisasi';
-import { Wand2, Save, Upload, Equal, History, BarChart3, Lock, LockOpen, Coins, LineChart } from 'lucide-react';
+import { Wand2, Save, Upload, Equal, History, BarChart3, Lock, LockOpen, Coins, LineChart, ChevronDown } from 'lucide-react';
 import { confirmDialog, pilihDialog } from '@/components/ui/ConfirmDialog';
 import { laporanYatim } from '@/lib/kinerja/rekap';
 import { hidrasiDariSsk, hidrasiUlang, petaHidrasi } from '@/lib/kinerja/hidrasi-ssk';
@@ -144,6 +144,14 @@ export default function RealisasiTab({
   const lampir = useLampir();
   const [preload, setPreload] = useState<{ data: LampirRealisasiData; name: string } | null>(null);
   const [kelompokRek, setKelompokRek] = useState<KelompokRekeningRow[]>([]);
+  const [grupTertutup, setGrupTertutup] = useState(() => new Set<string>());
+  const toggleGrup = useCallback((kunci: string) => {
+    setGrupTertutup(p => {
+      const n = new Set(p);
+      if (n.has(kunci)) n.delete(kunci); else n.add(kunci);
+      return n;
+    });
+  }, []);
   const muatKelompokRek = useCallback(async () => {
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/kelompok-rekening?tahun=${tahun}&sumber=${realisasiSumber}`);
@@ -868,22 +876,30 @@ export default function RealisasiTab({
                   </td>
                 </tr>
               )}
-              {grupBulan.map(g => (
-                <Fragment key={g.id ?? 'tanpa'}>
+              {grupBulan.map(g => {
+                const kunciGrup = String(g.id ?? 'tanpa');
+                const tertutup = grupTertutup.has(kunciGrup);
+                return (
+                <Fragment key={kunciGrup}>
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
                   <td colSpan={jumlahKolomTampil} style={{ padding:'6px 10px' }}>
                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
-                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
-                        {g.nama}
-                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
-                      </span>
+                      <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
+                        aria-expanded={!tertutup}
+                        aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
+                        <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
+                        <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                          {g.nama}
+                          {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
+                        </span>
+                      </button>
                       <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
                         {g.anak.length} rekening · Pagu Rp {fmtNum(g.total)} · Real Rp {fmtNum(g.real)}
                       </span>
                     </div>
                   </td>
                 </tr>
-                {g.anak.map(row => {
+                {!tertutup && g.anak.map(row => {
                 const idx = row.idx;
                 const ri = nomorBulan.get(idx) ?? 0;
                 return (
@@ -963,7 +979,8 @@ export default function RealisasiTab({
                 );
                 })}
                 </Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

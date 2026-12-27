@@ -32,7 +32,7 @@ import TombolKolom, { useKolomTabel } from '@/components/kinerja/KolomTabel';
 import type { KolomTabel } from '@/lib/kinerja/kolom-tabel';
 import DeleteIcon from '@/components/ui/DeleteIcon';
 import Tip from '@/components/ui/Tip';
-import { Download, Save, Check, Upload, History, Ban, Undo2, Table, Lock, Calculator, GitBranch, ListPlus } from 'lucide-react';
+import { Download, Save, Check, Upload, History, Ban, Undo2, Table, Lock, Calculator, GitBranch, ListPlus, ChevronDown } from 'lucide-react';
 import { uiTheme } from '@/lib/theme';
 import { pickVersiAktif } from '@/lib/kinerja/versi';
 import PaguRenaksiPita, { useBahanPaguRenaksi } from '@/components/kinerja/PaguRenaksiPita';
@@ -110,6 +110,14 @@ export default function SskTab({
   const [jenisDraft,    setJenisDraft]    = useState<Record<string, JenisKelompokBelanja>>({});
   const [kelompokRek,   setKelompokRek]   = useState<KelompokRekeningRow[]>([]);
   const [kelompokRekSiap, setKelompokRekSiap] = useState(false);
+  const [grupTertutup, setGrupTertutup] = useState(() => new Set<string>());
+  const toggleGrup = useCallback((kunci: string) => {
+    setGrupTertutup(p => {
+      const n = new Set(p);
+      if (n.has(kunci)) n.delete(kunci); else n.add(kunci);
+      return n;
+    });
+  }, []);
 
   const muatKelompokRekKeRef = useRef(0);
   const muatKelompokRek = useCallback(async () => {
@@ -750,23 +758,31 @@ export default function SskTab({
                   Belum ada data SSK. {canEdit && 'Klik "Inject Rekening" untuk tarik item dari Master Rekening.'}
                 </td></tr>
               )}
-              {barisGrup.map(g => (
-                <Fragment key={g.id ?? 'tanpa'}>
+              {barisGrup.map(g => {
+                const kunciGrup = String(g.id ?? 'tanpa');
+                const tertutup = grupTertutup.has(kunciGrup);
+                return (
+                <Fragment key={kunciGrup}>
                 {/* Baris judul kelompok (Opsi UI 1): judul + total Jumlah anak-anaknya. */}
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
                   <td colSpan={kolomTotal} style={{ padding:'7px 10px' }}>
                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
-                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
-                        {g.nama}
-                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
-                      </span>
+                      <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
+                        aria-expanded={!tertutup}
+                        aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
+                        <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
+                        <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                          {g.nama}
+                          {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
+                        </span>
+                      </button>
                       <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
                         {g.anak.length} rekening · Rp {fmtNum(g.total)}
                       </span>
                     </div>
                   </td>
                 </tr>
-                {g.anak.map(rowWrapped => {
+                {!tertutup && g.anak.map(rowWrapped => {
                 const row = rowWrapped;
                 const idx = rowWrapped.idx;
                 const dinolkan = sudahDinolkan(row);
@@ -926,7 +942,8 @@ export default function SskTab({
                 );
                 })}
                 </Fragment>
-              ))}
+                );
+              })}
             </tbody>
             {sskRows.length > 0 && (() => {
               const totalPagu = sskRows.reduce((s, r) => s + (r.pagu || 0), 0);

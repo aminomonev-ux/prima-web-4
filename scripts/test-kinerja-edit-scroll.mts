@@ -213,6 +213,27 @@ const SCROLL = "scrollIntoView({ behavior: 'smooth', block: 'start' })";
     urut(badan(r, 'async function saveRekening('), 'if (d.ok) {', 'setPaguMuatUlang(n => n + 1)'));
 }
 
+// ── H. Lipat/buka kelompok di tabel RKO & Realisasi ──────────────────────────
+{
+  const ssk = kode('app/(dashboard)/kinerja/_tabs/SskTab.tsx');
+  const real = kode('app/(dashboard)/kinerja/_tabs/RealisasiTab.tsx');
+  const shell = kode('app/(dashboard)/kinerja/kinerja-client.tsx');
+  for (const [nama, src] of [['RKO', ssk], ['Realisasi', real]] as const) {
+    cek(`H1 ${nama}: tombol lipat ada di judul kelompok & Tanpa kelompok`,
+      src.includes('className="kn-lipat-grup"') && src.includes('aria-expanded={!tertutup}')
+      && src.includes("const kunciGrup = String(g.id ?? 'tanpa');")
+      && src.includes('const tertutup = grupTertutup.has(kunciGrup);'));
+    cek(`H2 ${nama}: baris anak disembunyikan saat kelompok dilipat`,
+      src.includes('{!tertutup && g.anak.map('));
+    cek(`H3 ${nama}: ikon chevron memakai kelas animasi`,
+      src.includes('<ChevronDown') && src.includes('className="kn-lipat-chevron"'));
+  }
+  cek('H4 chevron berputar halus dengan transisi CSS dan menghormati reduced-motion',
+    shell.includes('.kn-lipat-chevron{flex-shrink:0;transition:transform .28s cubic-bezier(.4,0,.2,1);}')
+    && shell.includes('.kn-lipat-grup[aria-expanded="false"] .kn-lipat-chevron{transform:rotate(-90deg);}')
+    && shell.includes('@media (prefers-reduced-motion:reduce){.kn-lipat-chevron{transition:none;}}'));
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 for (const g of gagal) console.log(`  GAGAL ${g}`);
 process.exit(gagal.length ? 1 : 0);
