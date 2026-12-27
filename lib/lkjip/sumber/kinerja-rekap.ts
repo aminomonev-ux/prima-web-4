@@ -7,7 +7,7 @@
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import { hitungRekap, saringItemRekap, type KedalamanRekap, type BarisRekap } from '@/lib/kinerja/rekap';
 import { saringItemKelompok } from '@/lib/kinerja/kelompok-belanja';
-import { saringItemKelompokRekening } from '@/lib/kinerja/angka-rekening';
+import { saringItemKelompokRekening, KELOMPOK_REKENING_SEMUA, namaKelompokRekeningFilter, kelompokRekeningDitampilkan } from '@/lib/kinerja/angka-rekening';
 import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { ringkasVersiRekap, kalimatVersiLebihBaru, type PilihanVersiRekap } from '@/lib/kinerja/versi';
 import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
@@ -128,8 +128,12 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
   const dimintaKelRek = s.kelompokRekening ?? '';
   // Sejajar layar Cetak: nama kelompok baru sah jadi filter bila ada di daftar master tahun ini,
   // walau belum ada item SSK yang masuk kelompok (hasilnya kosong, bukan tanpa filter).
-  const pilihKelRek = bahan.kelompokRekeningNama.includes(dimintaKelRek) ? dimintaKelRek : '';
-  const namaKelRek = pilihKelRek || null;
+  // `__semua__` = pengelompokan tanpa filter, selalu sah.
+  const pilihKelRek = dimintaKelRek === KELOMPOK_REKENING_SEMUA
+    ? KELOMPOK_REKENING_SEMUA
+    : bahan.kelompokRekeningNama.includes(dimintaKelRek) ? dimintaKelRek : '';
+  const namaKelRek = namaKelompokRekeningFilter(pilihKelRek);
+  const kelompokkanRek = kelompokRekeningDitampilkan(pilihKelRek, s.kedalaman);
   const ringkasKelompok = namaKelompok ? ` · kelompok belanja ${namaKelompok}` : '';
   const ringkasKelRek = namaKelRek ? ` · kelompok rekening ${namaKelRek}` : '';
   const catatanFilterKelompok = [
@@ -137,7 +141,7 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
     namaKelRek ? `Filter kelompok rekening: ${namaKelRek} — hanya item SSK kelompok itu yang dihitung.` : null,
     dimintaKelRek && !pilihKelRek ? 'Filter kelompok rekening tidak diterapkan: daftar kelompok rekening belum ada atau belum termuat.' : null,
   ].filter((c): c is string => c !== null);
-  const adaSaring = pilihKelompok !== 0 || pilihKelRek !== '' || [s.fProgram, s.fKegiatan, s.fSubKegiatan].some(v => (v ?? []).some(Boolean));
+  const adaSaring = pilihKelompok !== 0 || namaKelRek !== null || [s.fProgram, s.fKegiatan, s.fSubKegiatan].some(v => (v ?? []).some(Boolean));
   const items = saringItemKelompokRekening(saringItemKelompok(
     saringItemRekap(bahan.items, { program: s.fProgram, kegiatan: s.fKegiatan, subkegiatan: s.fSubKegiatan }),
     pilihKelompok,
@@ -203,7 +207,7 @@ export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson
       },
     };
   }
-  const rekap = hitungRekap(rows, items, s.sdBulan, s.kedalaman, LABEL_TOTAL_REKAP);
+  const rekap = hitungRekap(rows, items, s.sdBulan, s.kedalaman, LABEL_TOTAL_REKAP, kelompokkanRek);
   const barisTampil = s.statusCapaian === 'bawah-target'
     ? rekap.baris.filter(b => b.capaianFisik !== null && b.capaianFisik < 100)
     : s.statusCapaian === 'target-kosong'

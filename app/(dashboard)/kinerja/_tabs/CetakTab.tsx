@@ -31,7 +31,7 @@ import SalinKeLkjip from '@/components/lkjip/SalinKeLkjip';
 import { salinanKinerjaRekap, TINGKAT_INDIKATOR, LABEL_TINGKAT_INDIKATOR, type TingkatIndikator } from '@/lib/lkjip/sumber/kinerja-rekap';
 import { salinanKinerjaDetail } from '@/lib/lkjip/sumber/kinerja-detail';
 import { opsiKelompokBelanja, saringItemKelompok, namaKelompokPilih } from '@/lib/kinerja/kelompok-belanja';
-import { opsiKelompokRekening, saringItemKelompokRekening } from '@/lib/kinerja/angka-rekening';
+import { opsiKelompokRekening, saringItemKelompokRekening, namaKelompokRekeningFilter, kelompokRekeningDitampilkan, kedalamanDukungKelompokRekening } from '@/lib/kinerja/angka-rekening';
 
 interface Props {
   realisasiRows: RealRow[];
@@ -186,7 +186,9 @@ export default function CetakTab({
     () => (opsiKelRek.some(o => o.value === kelRekPilih) ? kelRekPilih : ''),
     [opsiKelRek, kelRekPilih],
   );
-  const labelKelRek = kelRekEfektif || null;
+  const labelKelRek = namaKelompokRekeningFilter(kelRekEfektif);
+  const kelompokRekeningBisa = kedalamanDukungKelompokRekening(rekapDepth);
+  const kelompokRekAktif = kelompokRekeningDitampilkan(kelRekEfektif, rekapDepth);
   const itemsKelompokBelanja = useMemo(
     () => saringItemKelompok(realisasiAllItems, kelompokPilih),
     [realisasiAllItems, kelompokPilih],
@@ -197,7 +199,7 @@ export default function CetakTab({
     [itemsKelompokBelanja, kelRekEfektif],
   );
   const cidKelompok = useMemo(() => new Set(itemsKelompok.map(it => it.canonical_id)), [itemsKelompok]);
-  const adaFilterKelompok = kelompokPilih !== 0 || kelRekEfektif !== '';
+  const adaFilterKelompok = kelompokPilih !== 0 || labelKelRek !== null;
   const rowsKelompok = useMemo(
     () => adaFilterKelompok ? realisasiAllRows.filter(r => cidKelompok.has(r.ssk_canonical_id || '')) : realisasiAllRows,
     [realisasiAllRows, adaFilterKelompok, cidKelompok],
@@ -226,8 +228,8 @@ export default function CetakTab({
   const rekap = useMemo(
     () => bulanRekapPilih === 0
       ? null
-      : hitungRekap(rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth, LABEL_TOTAL_REKAP),
-    [rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth],
+      : hitungRekap(rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth, LABEL_TOTAL_REKAP, kelompokRekAktif),
+    [rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth, kelompokRekAktif],
   );
   const rekapIndikator = useMemo(
     () => bulanRekapPilih === 0 || masterOpts.sskRows.length === 0
@@ -431,6 +433,7 @@ export default function CetakTab({
                     value={kelompokPilih}
                     onChange={(v) => setKelompokPilih(Number(v))}
                     minWidth={200}
+                    disabled={rekapDepth !== 'full'}
                     options={opsiKelompok}
                   />
                 </span>
@@ -441,6 +444,7 @@ export default function CetakTab({
                       value={kelRekEfektif}
                       onChange={(v) => setKelRekPilih(String(v))}
                       minWidth={200}
+                      disabled={!kelompokRekeningBisa}
                       options={opsiKelRek}
                     />
                   </span>

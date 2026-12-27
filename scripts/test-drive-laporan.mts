@@ -534,7 +534,7 @@ if (c) {
       && /buatWorkbookRekap\(\{/.test(pKin) && /buatWorkbookRekapIndikator\(\{/.test(pKin) && /buatWorkbookRealisasi\(\{/.test(pKin) && /buatWorkbookSsk\(\{/.test(pKin)
       && /downloadWorkbook\(await buatWorkbookRekap\(params\)/.test(xKin) && /downloadWorkbook\(await buatWorkbookRekapIndikator\(params\)/.test(xKin) && /= await buatWorkbookRealisasi\(params\)/.test(xKin) && /downloadWorkbook\(await buatWorkbookSsk\(params\)/.test(xKin)
       && /bacaRealisasiKinerja\(tahun, sumber,/.test(sumber('app/api/kinerja/realisasi/route.ts')) && /bacaVersiListSsk\(tahun, sumber\)/.test(sumber('app/api/kinerja/ssk/versi-list/route.ts'))
-      && /hitungRekap\(rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth, LABEL_TOTAL_REKAP\)/.test(sumber('app/(dashboard)/kinerja/_tabs/CetakTab.tsx')))
+      && /hitungRekap\(rowsKelompok, itemsKelompok, bulanRekapPilih, rekapDepth, LABEL_TOTAL_REKAP, kelompokRekAktif\)/.test(sumber('app/(dashboard)/kinerja/_tabs/CetakTab.tsx')))
     ok('E10 bulan rekap: tahun berjalan s.d. bulan ini, tahun lain s.d. Desember', LK2.bulanRekapKinerja(2026, 2026, 5) === 5 && LK2.bulanRekapKinerja(2025, 2026, 5) === 12 && LK2.bulanRekapKinerja(2027, 2026, 5) === 12)
     await LD.aturModul('kinerja', false)
 

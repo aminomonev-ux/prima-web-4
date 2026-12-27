@@ -11,6 +11,7 @@ import {
   angkaAman, jumlahDariVolume, hitungJumlah,   normalAngkaRekening, totalJumlah, bersihkanKelompokRekening,
   kelompokkanRekening, saranSatuan, opsiKelompokRekening, saringItemKelompokRekening,
   angkaPolosDariTempelan, ringkasKelompokRekening,
+  kedalamanDukungKelompokRekening, kelompokRekeningDitampilkan, namaKelompokRekeningFilter,
 } from '../lib/kinerja/angka-rekening';
 import { hitungRekap, type ItemSskAktif } from '../lib/kinerja/rekap';
 import { MIGRASI_WAJIB } from '../lib/admin/migrasi-wajib';
@@ -251,12 +252,14 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     { id: 3, nama: 'Belanja Pegawai', urut: 1 },
   ];
   const opsi = opsiKelompokRekening(kel);
-  cek('H1 opsi kelompok rekening: semua, lalu nama unik urut',
-    opsi.map(o => o.value).join('|') === ['', 'Belanja Pegawai', 'Belanja Barang'].join('|')
-    && opsi[1].label === 'Belanja Pegawai' && opsi.length === 3);
-  cek('H1b daftar kelompok kosong/belum termuat: hanya pilihan Semua',
+  cek('H1 opsi kelompok rekening: tanpa pengelompokan (bawaan), semua, lalu nama unik urut',
+    opsi.map(o => o.value).join('|') === ['', '__semua__', 'Belanja Pegawai', 'Belanja Barang'].join('|')
+    && opsi[0].label === 'Tanpa Pengelompokan Rekening'
+    && opsi[1].label === 'Semua Kelompok Rekening'
+    && opsi[2].label === 'Belanja Pegawai' && opsi.length === 4);
+  cek('H1b daftar kelompok kosong/belum termuat: hanya pilihan tanpa pengelompokan',
     opsiKelompokRekening([]).length === 1 && opsiKelompokRekening([])[0].value === ''
-    && opsiKelompokRekening([])[0].label === 'Semua Kelompok Rekening');
+    && opsiKelompokRekening([])[0].label === 'Tanpa Pengelompokan Rekening');
 
   const items: ItemSskAktif[] = [
     { canonical_id: 'a', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK A', uraian: 'Rek A', pagu: 100, months: null,
@@ -266,23 +269,60 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     { canonical_id: 'c', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK C', uraian: 'Rek C', pagu: 25, months: null,
       kelompok_rekening_nama: null, kelompok_rekening_urut: null },
   ];
-  cek('H2 saring item per nama kelompok rekening; kosong = semua',
+  cek('H2 saring item per nama kelompok rekening; kosong & semua = semua item',
     saringItemKelompokRekening(items, 'Belanja Pegawai').map(i => i.canonical_id).join() === 'b'
     && saringItemKelompokRekening(items, 'Tidak Ada').length === 0
-    && saringItemKelompokRekening(items, '').length === 3);
+    && saringItemKelompokRekening(items, '').length === 3
+    && saringItemKelompokRekening(items, '__semua__').length === 3
+    && namaKelompokRekeningFilter('') === null && namaKelompokRekeningFilter('__semua__') === null
+    && namaKelompokRekeningFilter('Belanja Pegawai') === 'Belanja Pegawai');
+  cek('H2b baris kelompok hanya aktif di kedalaman ssk/full',
+    kedalamanDukungKelompokRekening('ssk') && kedalamanDukungKelompokRekening('full')
+    && !kedalamanDukungKelompokRekening('program') && !kedalamanDukungKelompokRekening('kegiatan')
+    && !kedalamanDukungKelompokRekening('subkegiatan')
+    && kelompokRekeningDitampilkan('__semua__', 'ssk') && !kelompokRekeningDitampilkan('', 'full')
+    && !kelompokRekeningDitampilkan('__semua__', 'program'));
 
-  const h = hitungRekap([], items, 12, 'full', 'TOTAL');
-  const judulKel = h.baris.filter(b => b.indent === 1).map(b => `${b.label}:${b.pagu}`).join('|');
-  cek('H4 Rekap: kelompok rekening jadi judul + total, urut urut/nama, tanpa kelompok terakhir',
-    judulKel === 'Belanja Pegawai:50|Belanja Barang:100|Tanpa kelompok:25', judulKel);
-  cek('H5 Termasuk Rekening Belanja tetap memuat baris rekening di bawah judul kelompok',
-    h.baris.some(b => b.indent === 6 && b.label === 'Rek B')
-    && h.baris.some(b => b.indent === 2 && b.label === 'Program A' && b.pagu === 50));
+  const itemsGrup: ItemSskAktif[] = [
+    { canonical_id: 'a', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK A', uraian: 'Rek A', pagu: 100, months: null,
+      kelompok_rekening_nama: 'Belanja Barang', kelompok_rekening_urut: 2 },
+    { canonical_id: 'b', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK A', uraian: 'Rek B', pagu: 50, months: null,
+      kelompok_rekening_nama: 'Belanja Pegawai', kelompok_rekening_urut: 1 },
+    { canonical_id: 'c', program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', uraian_ssk: 'SSK A', uraian: 'Rek C', pagu: 25, months: null,
+      kelompok_rekening_nama: null, kelompok_rekening_urut: null },
+  ];
+  const hDefault = hitungRekap([], itemsGrup, 12, 'full', 'TOTAL');
+  cek('H4 bawaan tanpa pengelompokan: bentuk lama, tanpa baris kelompok, rekening di takuk 5',
+    hDefault.baris.filter(b => b.indent === 1).length === 1 && hDefault.baris[1].label === 'Program A'
+    && !hDefault.baris.some(b => b.label === 'Belanja Pegawai' || b.label === 'Rekening Lainnya')
+    && hDefault.baris.some(b => b.indent === 5 && b.label === 'Rek A'));
+  const hSsk = hitungRekap([], itemsGrup, 12, 'ssk', 'TOTAL', true);
+  cek('H5 pengelompokan di S/D Uraian SSK: hierarki satu kali, baris kelompok di bawah SSK, tanpa baris rekening',
+    hSsk.baris.filter(b => b.label === 'Program A').length === 1
+    && hSsk.baris.filter(b => b.label === 'Kegiatan A').length === 1
+    && hSsk.baris.filter(b => b.label === '** Sub A').length === 1
+    && hSsk.baris.filter(b => b.label === 'SSK A').length === 1
+    && hSsk.baris.filter(b => b.indent === 5).map(b => `${b.label}:${b.pagu}`).join('|') === 'Belanja Pegawai:50|Belanja Barang:100|Rekening Lainnya:25'
+    && !hSsk.baris.some(b => b.indent === 6));
+  const hFullKel = hitungRekap([], itemsGrup, 12, 'full', 'TOTAL', true);
+  const idxGrupPegawai = hFullKel.baris.findIndex(b => b.label === 'Belanja Pegawai');
+  cek('H5b pengelompokan di Termasuk Rekening Belanja: rekening di bawah kelompoknya (takuk 6)',
+    hFullKel.baris.filter(b => b.indent === 5).map(b => `${b.label}:${b.pagu}`).join('|') === 'Belanja Pegawai:50|Belanja Barang:100|Rekening Lainnya:25'
+    && hFullKel.baris.findIndex(b => b.label === 'Rek B') === idxGrupPegawai + 1
+    && hFullKel.baris.findIndex(b => b.label === 'Rek C') === hFullKel.baris.findIndex(b => b.label === 'Rekening Lainnya') + 1);
+  const hProgram = hitungRekap([], itemsGrup, 12, 'program', 'TOTAL', true);
+  cek('H5c di luar S/D Uraian SSK & Termasuk Rekening Belanja, baris kelompok tidak tampil',
+    !hProgram.baris.some(b => b.label === 'Belanja Pegawai' || b.label === 'Rekening Lainnya')
+    && hProgram.baris[1].label === 'Program A');
   const tanpaNama = items.map(it => ({ ...it, kelompok_rekening_nama: null, kelompok_rekening_urut: null }));
   const hLama = hitungRekap([], tanpaNama, 12, 'ssk', 'TOTAL');
-  cek('H6 tanpa nama kelompok, bentuk lama dipertahankan (program di takuk 1)',
+  cek('H6 tanpa nama kelompok & tanpa pengelompokan, bentuk lama dipertahankan (program di takuk 1)',
     hLama.baris[1].indent === 1 && hLama.baris[1].label === 'Program A'
-    && !hLama.baris.some(b => b.label === 'Belanja Pegawai'));
+    && !hLama.baris.some(b => b.label === 'Belanja Pegawai' || b.label === 'Rekening Lainnya'));
+  const hTanpaNama = hitungRekap([], tanpaNama, 12, 'ssk', 'TOTAL', true);
+  cek('H6b pengelompokan dengan semua item tanpa kelompok: "Rekening Lainnya" di takuk 5',
+    hTanpaNama.baris.some(b => b.indent === 5 && b.label === 'Rekening Lainnya')
+    && hTanpaNama.baris.filter(b => b.indent === 5).every(b => b.label === 'Rekening Lainnya'));
 
   const ctH = baca('app/(dashboard)/kinerja/_tabs/CetakTab.tsx');
   cek('H7 Rekap: filter Kelompok Belanja dan Kelompok Rekening berdampingan & jelas',
@@ -294,6 +334,11 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     && ctH.indexOf('setKelompokRekMap({})') < ctH.indexOf('/api/kinerja/kelompok-rekening')
     && ctH.includes('opsiKelRek.some(o => o.value === kelRekPilih)')
     && ctH.includes('opsiKelRek.length > 1'));
+  cek('H7c dropdown Kelompok Rekening nonaktif di luar ssk/full & Kelompok Belanja nonaktif di luar full',
+    ctH.includes("disabled={rekapDepth !== 'full'}")
+    && ctH.includes('disabled={!kelompokRekeningBisa}')
+    && ctH.includes('kelompokRekeningBisa = kedalamanDukungKelompokRekening(rekapDepth)')
+    && ctH.includes('const adaFilterKelompok = kelompokPilih !== 0 || labelKelRek !== null;'));
   const muatH = baca('lib/kinerja/muat-rekap.ts');
   const bacaH = baca('lib/data/kinerja-baca.ts');
   cek('H8 Drive/LKJIP ikut membawa nama Kelompok Rekening (muat-rekap + pembaca server)',
@@ -342,6 +387,39 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     tarikAda.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099 · Kelompok Rekening: Belanja Pegawai'
     && tarikTanpa.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099'
     && tarikAsing.judul === 'Rekap Realisasi Anggaran s/d Desember Tahun 2099');
+  const itemBerGrup: ItemSskAktif = { ...itemTanpaKel,
+    kelompok_rekening_nama: 'Belanja Pegawai', kelompok_rekening_urut: 1 };
+  const ambilBerGrup: AmbilJson = async (url) => {
+    if (url.includes('/kelompok-rekening')) {
+      return { ok: true, rows: [{ id: 1, nama: 'Belanja Pegawai', urut: 1 }] };
+    }
+    if (url.includes('/realisasi')) {
+      const sumber = new URL(url, 'http://x').searchParams.get('sumber');
+      return { ok: true, rows: [], itemSsk: sumber === 'GAJI' ? [itemBerGrup] : [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+    }
+    return { ok: true, rows: [], itemSsk: [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+  };
+  const sKelSemua = setelanKinerjaRekap({ tahun: 2099, sdBulan: 12, versi: 'berlaku', kedalaman: 'ssk',
+    kelompokRekening: '__semua__' }, 2099);
+  const tarikKelSemua = await tarikKinerjaRekap(sKelSemua, ambilBerGrup);
+  const tarikKelDefault = await tarikKinerjaRekap({ ...sKelSemua, kelompokRekening: undefined }, ambilBerGrup);
+  const tarikKelProgram = await tarikKinerjaRekap({ ...sKelSemua, kedalaman: 'program' }, ambilBerGrup);
+  cek('H10e tarik LKJIP: pengelompokan rekening hanya aktif saat diminta & di ssk/full',
+    tarikKelSemua.baris.some(b => b.indent === 5 && b.label === 'Belanja Pegawai')
+    && !tarikKelDefault.baris.some(b => b.label === 'Belanja Pegawai')
+    && !tarikKelProgram.baris.some(b => b.label === 'Belanja Pegawai')
+    && !tarikKelSemua.catatan.some(c => c.includes('tidak diterapkan')));
+  const ambilYatim: AmbilJson = async (url) => {
+    if (url.includes('/realisasi') && new URL(url, 'http://x').searchParams.get('sumber') === 'GAJI') {
+      return { ok: true, rows: [{ bulan: 1, ssk_canonical_id: 'YATIM', keterangan: 'Rek Yatim', real_fisik: 1, real_keuangan: 1000 }],
+        itemSsk: [itemBerGrup], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+    }
+    if (url.includes('/kelompok-rekening')) return { ok: true, rows: [{ id: 1, nama: 'Belanja Pegawai', urut: 1 }] };
+    return { ok: true, rows: [], itemSsk: [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };
+  };
+  const tarikKelYatim = await tarikKinerjaRekap(sKelSemua, ambilYatim);
+  cek('H10f LKJIP "Semua Kelompok Rekening" tidak menyaring baris, catatan rekening yatim tetap muncul',
+    tarikKelYatim.catatan.some(c => c.includes('TIDAK ikut dihitung')));
   cek('H11 judul salinan LKJIP mencantumkan Kelompok Rekening hanya bila filternya ikut disalin',
     salinanKinerjaRekap(sKelRek).judul.includes(' · Kelompok Rekening: Belanja Pegawai')
     && !salinanKinerjaRekap(setelanKinerjaRekap({ tahun: 2099 }, 2099)).judul.includes('Kelompok Rekening'));

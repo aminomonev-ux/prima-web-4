@@ -162,7 +162,31 @@ export function ringkasKelompokRekening(
   return ringkas;
 }
 
+export const KELOMPOK_REKENING_TANPA = '';
+export const KELOMPOK_REKENING_SEMUA = '__semua__';
+export const LABEL_TANPA_PENGELOMPOKAN_REKENING = 'Tanpa Pengelompokan Rekening';
+export const LABEL_SEMUA_KELOMPOK_REKENING = 'Semua Kelompok Rekening';
+export const LABEL_REKENING_LAINNYA = 'Rekening Lainnya';
+
+export type KedalamanKelompokRekening = 'program' | 'kegiatan' | 'subkegiatan' | 'ssk' | 'full';
+
+/** Kedalaman yang bisa memakai Kelompok Rekening: S/D Uraian SSK dan Termasuk Rekening Belanja. */
+export function kedalamanDukungKelompokRekening(kedalaman: KedalamanKelompokRekening): boolean {
+  return kedalaman === 'ssk' || kedalaman === 'full';
+}
+
+/** Baris kelompok rekening hanya tampil bila pilihannya bukan "Tanpa" dan kedalamannya mendukung. */
+export function kelompokRekeningDitampilkan(pilih: string, kedalaman: KedalamanKelompokRekening): boolean {
+  return pilih !== KELOMPOK_REKENING_TANPA && kedalamanDukungKelompokRekening(kedalaman);
+}
+
+/** Nama kelompok yang dipakai sebagai filter; "Semua Kelompok Rekening" bukan filter. */
+export function namaKelompokRekeningFilter(pilih: string): string | null {
+  return pilih && pilih !== KELOMPOK_REKENING_SEMUA ? pilih : null;
+}
+
 // Rekap menjumlah semua sumber, jadi pilihan Kelompok Rekening digabung per nama.
+// Pilihan bawaan = tanpa pengelompokan (bentuk lama, sebelum fitur kelompok rekening).
 export function opsiKelompokRekening(
   kelompok: readonly KelompokRekeningRingkas[],
 ): { value: string; label: string }[] {
@@ -172,8 +196,10 @@ export function opsiKelompokRekening(
       .map(k => k.nama)
       .filter(Boolean),
   )];
+  if (namaUnik.length === 0) return [{ value: KELOMPOK_REKENING_TANPA, label: LABEL_TANPA_PENGELOMPOKAN_REKENING }];
   return [
-    { value: '', label: 'Semua Kelompok Rekening' },
+    { value: KELOMPOK_REKENING_TANPA, label: LABEL_TANPA_PENGELOMPOKAN_REKENING },
+    { value: KELOMPOK_REKENING_SEMUA, label: LABEL_SEMUA_KELOMPOK_REKENING },
     ...namaUnik.map(nama => ({ value: nama, label: nama })),
   ];
 }
@@ -182,7 +208,8 @@ export function saringItemKelompokRekening<T extends { kelompok_rekening_nama?: 
   items: readonly T[],
   pilih: string,
 ): T[] {
-  return pilih ? items.filter(it => it.kelompok_rekening_nama === pilih) : [...items];
+  const nama = namaKelompokRekeningFilter(pilih);
+  return nama ? items.filter(it => it.kelompok_rekening_nama === nama) : [...items];
 }
 
 export interface BarisCariRekening {

@@ -24,6 +24,7 @@
 //     Konsep: docs/konsep/kinerja/CONCEPT-kinerja-penyebut-rekap.md
 
 import type { RealRow, SskMonths } from '@/app/(dashboard)/kinerja/_types';
+import { LABEL_REKENING_LAINNYA, kedalamanDukungKelompokRekening } from '@/lib/kinerja/angka-rekening';
 
 export type KedalamanRekap = 'program' | 'kegiatan' | 'subkegiatan' | 'ssk' | 'full';
 
@@ -370,6 +371,7 @@ export function hitungRekap(
   sdBulan: number,
   kedalaman: KedalamanRekap,
   labelGrandTotal: string,
+  kelompokkan = false,
 ): HasilRekap {
   const tersedia = bulanTersedia(rows);
   const { items, yatim, dobel } = kumpulkanItem(rows, itemSsk, sdBulan);
@@ -390,60 +392,21 @@ export function hitungRekap(
 
   dorong(labelGrandTotal, total, 0, true, ['T']);
 
-  // `dasar` = takuk & awalan jalur baris teratas di bawah kelompok ini: tanpa
-  // kelompok rekening, program di takuk 1 (jalur ['P', ...]); dengan kelompok
-  // rekening, kelompok di takuk 1 dan seluruh pohon turun satu takuk.
-  const dorongPohon = (daftar: ItemRekap[], dasar: number, jalur: string[]) => {
-    const pohon = new Map<string, Map<string, Map<string, Map<string, ItemRekap[]>>>>();
-    for (const it of daftar) {
-      if (!pohon.has(it.program)) pohon.set(it.program, new Map());
-      const keg = pohon.get(it.program)!;
-      if (!keg.has(it.kegiatan)) keg.set(it.kegiatan, new Map());
-      const sub = keg.get(it.kegiatan)!;
-      if (!sub.has(it.subkegiatan)) sub.set(it.subkegiatan, new Map());
-      const ssk = sub.get(it.subkegiatan)!;
-      if (!ssk.has(it.uraianSsk)) ssk.set(it.uraianSsk, []);
-      ssk.get(it.uraianSsk)!.push(it);
+  // Baris kelompok rekening hanya ditambahkan di bawah Uraian SSK pada kedalaman
+  // ssk/full; hierarki Program..Uraian SSK tetap satu pohon (tidak digandakan per kelompok).
+  const grupRekening = kelompokkan && kedalamanDukungKelompokRekening(kedalaman);
+  const dorongItem = (it: ItemRekap, indent: number, jalur: string[]) =>
+    dorong(it.keterangan, hitungAngka(it.pagu, it.targetRp, it.realFisik, it.realKeu, it.realKeuBulanIni), indent, false,
+      [...jalur, it.cid]);
+
+  const dorongRekening = (isi: ItemRekap[], jalurSsk: string[]) => {
+    if (!grupRekening) {
+      if (kedalaman === 'full') for (const it of isi) dorongItem(it, 5, jalurSsk);
+      return;
     }
 
-    for (const [program, kegMap] of pohon) {
-      const itemProgram = Array.from(kegMap.values())
-        .flatMap(sm => Array.from(sm.values()).flatMap(sk => Array.from(sk.values()).flat()));
-      dorong(program, jumlahkan(itemProgram), dasar + 1, true, [...jalur, 'P', program]);
-      if (kedalaman === 'program') continue;
-
-      for (const [kegiatan, subMap] of kegMap) {
-        const itemKegiatan = Array.from(subMap.values()).flatMap(sk => Array.from(sk.values()).flat());
-        dorong(kegiatan, jumlahkan(itemKegiatan), dasar + 2, false, [...jalur, 'P', program, kegiatan]);
-        if (kedalaman === 'kegiatan') continue;
-
-        for (const [subkegiatan, sskMap] of subMap) {
-          const itemSub = Array.from(sskMap.values()).flat();
-          dorong(`** ${subkegiatan}`, jumlahkan(itemSub), dasar + 3, false, [...jalur, 'P', program, kegiatan, subkegiatan]);
-          if (kedalaman === 'subkegiatan') continue;
-
-          for (const [uraianSsk, isi] of sskMap) {
-            dorong(uraianSsk, jumlahkan(isi), dasar + 4, false, [...jalur, 'P', program, kegiatan, subkegiatan, uraianSsk]);
-            if (kedalaman !== 'full') continue;
-            for (const it of isi) {
-              dorong(it.keterangan, hitungAngka(it.pagu, it.targetRp, it.realFisik, it.realKeu, it.realKeuBulanIni), dasar + 5, false,
-                [...jalur, 'P', program, kegiatan, subkegiatan, uraianSsk, it.cid]);
-            }
-          }
-        }
-      }
-    }
-  };
-
-  // Bila item membawa nama Kelompok Rekening, Rekap dikelompokkan per kelompok
-  // rekening di tingkat teratas; "Tanpa kelompok" paling bawah. Tanpa nama
-  // kelompok, bentuk lama dipertahankan.
-  const adaKelompokRekening = items.some(it => (it.kelompokRekening ?? null) !== null);
-  if (!adaKelompokRekening) {
-    dorongPohon(items, 0, []);
-  } else {
     const grup = new Map<string, { urut: number; items: ItemRekap[] }>();
-    for (const it of items) {
+    for (const it of isi) {
       const nama = it.kelompokRekening ?? '';
       const urut = it.kelompokRekeningUrut ?? Number.MAX_SAFE_INTEGER;
       const g = grup.get(nama) ?? { urut, items: [] };
@@ -455,9 +418,47 @@ export function hitungRekap(
       if ((na === '') !== (nb === '')) return na === '' ? 1 : -1;
       return (a.urut - b.urut) || na.localeCompare(nb);
     });
-    for (const [nama, { items: isi }] of daftarGrup) {
-      dorong(nama || 'Tanpa kelompok', jumlahkan(isi), 1, true, ['K', nama]);
-      dorongPohon(isi, 1, ['K', nama]);
+    for (const [nama, { items: isiGrup }] of daftarGrup) {
+      const jalurGrup = [...jalurSsk, 'K', nama];
+      dorong(nama || LABEL_REKENING_LAINNYA, jumlahkan(isiGrup), 5, true, jalurGrup);
+      if (kedalaman === 'full') for (const it of isiGrup) dorongItem(it, 6, jalurGrup);
+    }
+  };
+
+  const pohon = new Map<string, Map<string, Map<string, Map<string, ItemRekap[]>>>>();
+  for (const it of items) {
+    if (!pohon.has(it.program)) pohon.set(it.program, new Map());
+    const keg = pohon.get(it.program)!;
+    if (!keg.has(it.kegiatan)) keg.set(it.kegiatan, new Map());
+    const sub = keg.get(it.kegiatan)!;
+    if (!sub.has(it.subkegiatan)) sub.set(it.subkegiatan, new Map());
+    const ssk = sub.get(it.subkegiatan)!;
+    if (!ssk.has(it.uraianSsk)) ssk.set(it.uraianSsk, []);
+    ssk.get(it.uraianSsk)!.push(it);
+  }
+
+  for (const [program, kegMap] of pohon) {
+    const itemProgram = Array.from(kegMap.values())
+      .flatMap(sm => Array.from(sm.values()).flatMap(sk => Array.from(sk.values()).flat()));
+    dorong(program, jumlahkan(itemProgram), 1, true, ['P', program]);
+    if (kedalaman === 'program') continue;
+
+    for (const [kegiatan, subMap] of kegMap) {
+      const itemKegiatan = Array.from(subMap.values()).flatMap(sk => Array.from(sk.values()).flat());
+      dorong(kegiatan, jumlahkan(itemKegiatan), 2, false, ['P', program, kegiatan]);
+      if (kedalaman === 'kegiatan') continue;
+
+      for (const [subkegiatan, sskMap] of subMap) {
+        const itemSub = Array.from(sskMap.values()).flat();
+        dorong(`** ${subkegiatan}`, jumlahkan(itemSub), 3, false, ['P', program, kegiatan, subkegiatan]);
+        if (kedalaman === 'subkegiatan') continue;
+
+        for (const [uraianSsk, isi] of sskMap) {
+          const jalurSsk = ['P', program, kegiatan, subkegiatan, uraianSsk];
+          dorong(uraianSsk, jumlahkan(isi), 4, false, jalurSsk);
+          dorongRekening(isi, jalurSsk);
+        }
+      }
     }
   }
 
