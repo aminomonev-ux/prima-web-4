@@ -289,11 +289,11 @@ export default function RekeningTab({
     : pilihKelompok === 'tanpa' ? null : pilihKelompok;
   const bagianAktif = bagian.find(b => b.id === pilihAktif);
   const ringkasanKelompok = useMemo(() => ringkasKelompokRekening(bagian), [bagian]);
-  const kunciSubRekening = useMemo(
-    () => new Set(rekeningRows
+  const kunciSubKelompok = useMemo(
+    () => new Set((bagianAktif?.anak ?? [])
       .filter(r => (r.subkegiatan ?? '').trim() !== '')
       .map(r => kunciSub(r.program, r.kegiatan, r.subkegiatan))),
-    [rekeningRows],
+    [bagianAktif],
   );
   const bahanPagu = useBahanPaguRenaksi(tahun, paguMuatUlang);
   const tampilBagian = useMemo(() => saringBagianRekening(bagian, cari), [bagian, cari]);
@@ -643,9 +643,9 @@ export default function RekeningTab({
         ))}
       </PillTabGroup>
 
-      {!loadingData && kunciSubRekening.size > 0 && (
+      {!loadingData && (
         <PaguRenaksiPita tahun={tahun} tab={activeSumber} rows={sskRows} bahan={bahanPagu}
-          versiTipe="PERUBAHAN" layarTerbaru={false} kunciTampil={kunciSubRekening} isLight={isLight} />
+          versiTipe="PERUBAHAN" layarTerbaru={false} kunciTampil={kunciSubKelompok} isLight={isLight} />
       )}
 
       <div className="rek-layout">

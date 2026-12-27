@@ -197,12 +197,18 @@ const SCROLL = "scrollIntoView({ behavior: 'smooth', block: 'start' })";
     r.includes('useBahanPaguRenaksi(tahun, paguMuatUlang)')
     && r.includes('<PaguRenaksiPita') && r.includes('rows={sskRows}')
     && r.includes('versiTipe="PERUBAHAN" layarTerbaru={false}')
-    && r.includes('kunciTampil={kunciSubRekening}'));
-  cek('G3 Rekening membatasi pita ke sub kegiatan yang ada di rekening aktif',
-    r.includes('kunciSub(r.program, r.kegiatan, r.subkegiatan)') && r.includes('kunciSubRekening.size > 0'));
-  cek('G4 pita menerima dan memakai kunciTampil',
+    && r.includes('kunciTampil={kunciSubKelompok}'));
+  const kunciKelompok = r.slice(
+    r.indexOf('const kunciSubKelompok = useMemo('),
+    r.indexOf('const bahanPagu = useBahanPaguRenaksi('),
+  );
+  cek('G3 pita mengikuti sub kegiatan kelompok yang sedang dipilih',
+    urut(kunciKelompok, '(bagianAktif?.anak ?? [])', 'kunciSub(r.program, r.kegiatan, r.subkegiatan)', '[bagianAktif],')
+    && !r.includes('kunciSubRekening') && !r.includes('kunciSubKelompok.size'));
+  cek('G4 pita menerima kunciTampil dan tidak tampil bila tidak ada sub yang cocok',
     pita.includes('kunciTampil?: ReadonlySet<string>')
-    && pita.includes('const kunciLayar = kunciTampil ?? new Set(rows.map('));
+    && pita.includes('const kunciLayar = kunciTampil ?? new Set(rows.map(')
+    && pita.includes('if (!hasil || (hasil.sub.length === 0 && hasil.diLuar.length === 0)) return null;'));
   cek('G5 pita dimuat ulang sesudah simpan rekening berhasil',
     urut(badan(r, 'async function saveRekening('), 'if (d.ok) {', 'setPaguMuatUlang(n => n + 1)'));
 }
