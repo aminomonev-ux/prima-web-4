@@ -10,7 +10,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import {
   angkaAman, jumlahDariVolume, hitungJumlah,   normalAngkaRekening, totalJumlah, bersihkanKelompokRekening,
   kelompokkanRekening, saranSatuan, opsiKelompokRekening, saringItemKelompokRekening,
-  angkaPolosDariTempelan,
+  angkaPolosDariTempelan, ringkasKelompokRekening,
 } from '../lib/kinerja/angka-rekening';
 import { hitungRekap, type ItemSskAktif } from '../lib/kinerja/rekap';
 import { MIGRASI_WAJIB } from '../lib/admin/migrasi-wajib';
@@ -96,6 +96,18 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
   cek('C7 uraian_ssk kelompok terbawa', bagian[0].uraian_ssk === 'Pelayanan Kesehatan');
   cek('C8 totalJumlah menjumlahkan manual + hitungan', totalJumlah(rows) === 15_600_000 + 800_000 + 10_000 + 5_000);
   cek('C9 kelompokkan tidak mengubah larik masukan', rows.length === 5 && rows[0].uraian === 'A');
+  const ringkas = ringkasKelompokRekening(bagian);
+  cek('C10 ringkasan: 3 kelompok, 3 rekening berkelompok, total 16.400.000',
+    ringkas.jumlahKelompok === 3 && ringkas.jumlahRekeningBerkelompok === 3 && ringkas.totalBerkelompok === 16_400_000,
+    JSON.stringify(ringkas));
+  cek('C11 ringkasan: tanpa kelompok 2 rekening, total 15.000',
+    ringkas.jumlahTanpaKelompok === 2 && ringkas.totalTanpaKelompok === 15_000);
+  cek('C12 ringkasan: total semua 5 rekening, 16.415.000',
+    ringkas.jumlahSemuaRekening === 5 && ringkas.totalSemua === 16_415_000);
+  const tanpaBucket = ringkasKelompokRekening(bagian.filter(b => b.id !== null));
+  cek('C13 ringkasan tanpa bagian "Tanpa kelompok": hitungannya nol',
+    tanpaBucket.jumlahTanpaKelompok === 0 && tanpaBucket.totalTanpaKelompok === 0
+    && tanpaBucket.jumlahSemuaRekening === 3 && tanpaBucket.totalSemua === 16_400_000);
 }
 
 // ── D. saranSatuan ───────────────────────────────────────────────────────────

@@ -129,6 +129,39 @@ export function kelompokkanRekening<T extends BarisAngkaRekening>(
   return out;
 }
 
+export interface RingkasanKelompokRekening {
+  jumlahKelompok: number;
+  jumlahRekeningBerkelompok: number;
+  totalBerkelompok: number;
+  jumlahTanpaKelompok: number;
+  totalTanpaKelompok: number;
+  jumlahSemuaRekening: number;
+  totalSemua: number;
+}
+
+/** Jumlah kelompok, rekening berkelompok, dan rekening "Tanpa kelompok" untuk keterangan panel kiri. */
+export function ringkasKelompokRekening(
+  bagian: readonly { id: number | null; anak: readonly unknown[]; total: number }[],
+): RingkasanKelompokRekening {
+  const ringkas: RingkasanKelompokRekening = {
+    jumlahKelompok: 0, jumlahRekeningBerkelompok: 0, totalBerkelompok: 0,
+    jumlahTanpaKelompok: 0, totalTanpaKelompok: 0, jumlahSemuaRekening: 0, totalSemua: 0,
+  };
+  for (const b of bagian) {
+    if (b.id === null) {
+      ringkas.jumlahTanpaKelompok += b.anak.length;
+      ringkas.totalTanpaKelompok += b.total;
+    } else {
+      ringkas.jumlahKelompok++;
+      ringkas.jumlahRekeningBerkelompok += b.anak.length;
+      ringkas.totalBerkelompok += b.total;
+    }
+  }
+  ringkas.jumlahSemuaRekening = ringkas.jumlahRekeningBerkelompok + ringkas.jumlahTanpaKelompok;
+  ringkas.totalSemua = ringkas.totalBerkelompok + ringkas.totalTanpaKelompok;
+  return ringkas;
+}
+
 // Rekap menjumlah semua sumber, jadi pilihan Kelompok Rekening digabung per nama.
 export function opsiKelompokRekening(
   kelompok: readonly KelompokRekeningRingkas[],

@@ -40,8 +40,10 @@ import { petaKelompokSsk, kelompokUntukRekening } from '@/lib/kinerja/kelompok-b
 import type { SskRow } from '../_types';
 import {
   normalAngkaRekening, hitungJumlah, kelompokkanRekening, saranSatuan, bersihkanKelompokRekening,
-  angkaPolosDariTempelan, saringBagianRekening,
+  angkaPolosDariTempelan, saringBagianRekening, ringkasKelompokRekening,
 } from '@/lib/kinerja/angka-rekening';
+import PaguRenaksiPita, { useBahanPaguRenaksi } from '@/components/kinerja/PaguRenaksiPita';
+import { kunciSub } from '@/lib/kinerja/pagu-renaksi';
 
 const KOLOM_REKENING: KolomTabel[] = [
   { id: 'no', label: 'No', wajib: true },
@@ -148,6 +150,7 @@ export default function RekeningTab({
   const [kelEdit, setKelEdit] = useState<KelEdit | null>(null);
   const [simpanKel, setSimpanKel] = useState(false);
   const [cari, setCari] = useState('');
+  const [paguMuatUlang, setPaguMuatUlang] = useState(0);
   const formRekRef = useRef<HTMLDivElement>(null);
   const formKelRef = useRef<HTMLDivElement>(null);
   const modalIndRef = useRef<HTMLDivElement>(null);
@@ -285,6 +288,14 @@ export default function RekeningTab({
   const pilihAktif: number | null = pilihKelompok === '' ? (kelompok[0]?.id ?? null)
     : pilihKelompok === 'tanpa' ? null : pilihKelompok;
   const bagianAktif = bagian.find(b => b.id === pilihAktif);
+  const ringkasanKelompok = useMemo(() => ringkasKelompokRekening(bagian), [bagian]);
+  const kunciSubRekening = useMemo(
+    () => new Set(rekeningRows
+      .filter(r => (r.subkegiatan ?? '').trim() !== '')
+      .map(r => kunciSub(r.program, r.kegiatan, r.subkegiatan))),
+    [rekeningRows],
+  );
+  const bahanPagu = useBahanPaguRenaksi(tahun, paguMuatUlang);
   const tampilBagian = useMemo(() => saringBagianRekening(bagian, cari), [bagian, cari]);
   const bagianAktifTampil = tampilBagian.find(b => b.id === pilihAktif);
   const barisTampil = useMemo(() => {
@@ -525,6 +536,7 @@ export default function RekeningTab({
         // id lama sudah tidak ada sesudah Simpan; suntingan berikutnya dipasangkan lewat id baru.
         if (isi.rows) setRekeningRows(isi.rows);
         setRekeningDasar(isi.rows ?? rekeningRows);
+        setPaguMuatUlang(n => n + 1);
         // Sudah tercatat di audit simpan ini; simpan berikutnya bukan lagi pulihan.
         asalPulihkanRef.current = null;
       }
@@ -631,6 +643,11 @@ export default function RekeningTab({
         ))}
       </PillTabGroup>
 
+      {!loadingData && kunciSubRekening.size > 0 && (
+        <PaguRenaksiPita tahun={tahun} tab={activeSumber} rows={sskRows} bahan={bahanPagu}
+          versiTipe="PERUBAHAN" layarTerbaru={false} kunciTampil={kunciSubRekening} isLight={isLight} />
+      )}
+
       <div className="rek-layout">
         {/* ─── Panel kiri: daftar kelompok ─────────────────────────────────── */}
         {/* Panel kiri ikut tinggi form kanan saat mode ubah; daftarnya yang bergulir. */}
@@ -649,6 +666,21 @@ export default function RekeningTab({
                 Kelompok
               </PrimaButton>
             )}
+          </div>
+          <div style={{ padding:'8px 10px', borderRadius:'8px', border:`1px solid ${cBorderHair}`, background: isLight?'rgba(139,92,246,.06)':'rgba(12,68,124,.35)', marginBottom:'10px', fontSize:'11px', color:cTextSub, lineHeight:1.55 }}>
+            <div>
+              Semua kelompok: <b style={{ color:cTextPrimary }}>{ringkasanKelompok.jumlahKelompok} kelompok</b>
+              {' · '}{ringkasanKelompok.jumlahRekeningBerkelompok} rekening ·{' '}
+              <span className="mono" style={{ color:cGold, fontWeight:700 }}>Rp {rp(ringkasanKelompok.totalBerkelompok)}</span>
+            </div>
+            <div>
+              Tanpa kelompok: <b style={{ color:cTextPrimary }}>{ringkasanKelompok.jumlahTanpaKelompok} rekening</b>
+              {' · '}<span className="mono" style={{ color:cGold, fontWeight:700 }}>Rp {rp(ringkasanKelompok.totalTanpaKelompok)}</span>
+            </div>
+            <div>
+              Total: <b style={{ color:cTextPrimary }}>{ringkasanKelompok.jumlahSemuaRekening} rekening</b>
+              {' · '}<span className="mono" style={{ color:cGold, fontWeight:700 }}>Rp {rp(ringkasanKelompok.totalSemua)}</span>
+            </div>
           </div>
           <div style={{ position:'relative', marginBottom:'10px' }}>
             <Search size={13} style={{ position:'absolute', left:'10px', top:'50%', transform:'translateY(-50%)', color:cTextSub, display:'inline' }} />

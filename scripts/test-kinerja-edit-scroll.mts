@@ -186,6 +186,27 @@ const SCROLL = "scrollIntoView({ behavior: 'smooth', block: 'start' })";
     && r.includes('.rek-grid-rincian > :last-child{grid-column:1/-1;}'));
 }
 
+// ── G. Ringkasan kelompok & pita Pagu Renaksi di layar Rekening ───────────────
+{
+  const r = kode('app/(dashboard)/kinerja/_tabs/RekeningTab.tsx');
+  const pita = kode('components/kinerja/PaguRenaksiPita.tsx');
+  cek('G1 panel kiri menampilkan keterangan semua kelompok, tanpa kelompok, dan total',
+    r.includes('ringkasKelompokRekening(bagian)')
+    && r.includes('Semua kelompok:') && r.includes('Tanpa kelompok:') && r.includes('Total:'));
+  cek('G2 Rekening memakai pita Pagu Renaksi dengan data server yang sama dengan RKO',
+    r.includes('useBahanPaguRenaksi(tahun, paguMuatUlang)')
+    && r.includes('<PaguRenaksiPita') && r.includes('rows={sskRows}')
+    && r.includes('versiTipe="PERUBAHAN" layarTerbaru={false}')
+    && r.includes('kunciTampil={kunciSubRekening}'));
+  cek('G3 Rekening membatasi pita ke sub kegiatan yang ada di rekening aktif',
+    r.includes('kunciSub(r.program, r.kegiatan, r.subkegiatan)') && r.includes('kunciSubRekening.size > 0'));
+  cek('G4 pita menerima dan memakai kunciTampil',
+    pita.includes('kunciTampil?: ReadonlySet<string>')
+    && pita.includes('const kunciLayar = kunciTampil ?? new Set(rows.map('));
+  cek('G5 pita dimuat ulang sesudah simpan rekening berhasil',
+    urut(badan(r, 'async function saveRekening('), 'if (d.ok) {', 'setPaguMuatUlang(n => n + 1)'));
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 for (const g of gagal) console.log(`  GAGAL ${g}`);
 process.exit(gagal.length ? 1 : 0);

@@ -42,13 +42,15 @@ interface Props {
   versiTipe: 'MURNI' | 'PERUBAHAN';
   /** Layar membuka versi TERBARU tab ini — hanya saat itu isi layar menggantikan angka server. */
   layarTerbaru: boolean;
+  /** Batasi kartu ke sub kegiatan ini (mis. layar Rekening); default semua sub di layar RKO. */
+  kunciTampil?: ReadonlySet<string>;
   isLight: boolean;
 }
 
 const rp = (n: number | null | undefined) => (n == null ? '—' : `Rp ${n.toLocaleString('id-ID')}`);
 const ganti = (xs: AgregatRko[], tab: string, layar: AgregatRko[]) => [...xs.filter(a => a.tab !== tab), ...layar];
 
-export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, layarTerbaru, isLight }: Props) {
+export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, layarTerbaru, kunciTampil, isLight }: Props) {
   const t = uiTheme(isLight);
 
   const hasil = useMemo(() => {
@@ -63,7 +65,7 @@ export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, la
     });
     const satu = seragam(h);
     const utama = versiTipe === 'MURNI' && !satu ? h.murni : h.perubahan;
-    const kunciLayar = new Set(rows.map(r => kunciSub(r.program, r.kegiatan, r.subkegiatan)));
+    const kunciLayar = kunciTampil ?? new Set(rows.map(r => kunciSub(r.program, r.kegiatan, r.subkegiatan)));
     // Versi murni yang masih terbaru, sesudah Renaksi memasuki anggaran perubahan: pembanding
     // perubahan hanya diberitahukan (tidak menahan Simpan).
     const infoPerubahan = versiTipe === 'MURNI' && layarTerbaru && h.renaksiPerubahan
@@ -74,7 +76,7 @@ export default function PaguRenaksiPita({ tahun, tab, rows, bahan, versiTipe, la
       diLuar: utama.diLuarRenaksi.filter(d => kunciLayar.has(kunciSub(d.program, d.kegiatan, d.sub_kegiatan))),
       infoPerubahan,
     };
-  }, [bahan, rows, tab, layarTerbaru, versiTipe]);
+  }, [bahan, rows, tab, layarTerbaru, versiTipe, kunciTampil]);
 
   if (!hasil || (hasil.sub.length === 0 && hasil.diLuar.length === 0)) return null;
   const lewat = hasil.sub.filter(melampaui).length;
