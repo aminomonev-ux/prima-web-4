@@ -11,7 +11,8 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, RealRow, SskRow, RealInputField, KelompokRekeningRow } from '../_types';
-import { kelompokkanRekening, totalJumlah } from '@/lib/kinerja/angka-rekening';
+import { kelompokkanRekening } from '@/lib/kinerja/angka-rekening';
+import { hitungJumlahBulan } from '@/lib/kinerja/cetak-detail';
 import { SUMBER_LIST, SSK_THEME, MONTH_SHORT, MONTH_LABELS, recalcAllRealisasi } from '../_utils';
 import { exportRealisasiExcel, exportRealisasiPdf } from '../_exports';
 import { versiCetak } from '@/lib/kinerja/versi';
@@ -247,7 +248,6 @@ export default function RealisasiTab({
   const cAutoBg      = isLight ? 'rgba(139,92,246,.05)' : 'rgba(12,68,124,.2)';
   const theme = SSK_THEME[realisasiSumber];
   const cTableSubBg = isLight ? 'rgba(139,92,246,.06)' : 'rgba(12,68,124,.5)';
-  const cGold = isLight ? '#854F0B' : '#FAC775';
 
   // ─── Handlers ────────────────────────────────────────────────────────────
   function updateRealInput(idx: number, field: RealInputField, val: string | number) {
@@ -589,8 +589,7 @@ export default function RealisasiTab({
     kelompokRek,
   ).map(g => ({
     ...g,
-    total: totalJumlah(g.anak),
-    real: g.anak.reduce((s, a) => s + (a.real_keuangan || 0), 0),
+    ringkas: hitungJumlahBulan(g.anak),
   })).filter(g => g.anak.length > 0);
 
   // Rekening yatim dilaporkan, bukan didiamkan: uangnya nyata tapi tidak punya
@@ -645,6 +644,7 @@ export default function RealisasiTab({
     textAlign:'right', color:cTextSub, background:cAutoBg, fontSize:'11px',
   };
   const jumlahKolomTampil = KOLOM_REALISASI.filter(k => k.id !== 'aksi' && kontrolKolom.tampil(k.id)).length + (canEdit ? 1 : 0);
+  const kolomJudulTampil = ['no', 'keterangan'].filter(kontrolKolom.tampil).length;
 
   return (
     <div style={{ padding:'20px' }}>
@@ -879,25 +879,36 @@ export default function RealisasiTab({
               {grupBulan.map(g => {
                 const kunciGrup = String(g.id ?? 'tanpa');
                 const tertutup = !grupTerbuka.has(kunciGrup);
+                const j = g.ringkas;
+                const tdGrup: React.CSSProperties = { padding:'6px 10px', borderBottom:cBorderHair, borderTop:`2px solid ${theme.color}`, textAlign:'right', fontWeight:800, color:cTextPrimary, background:cTableSubBg };
                 return (
                 <Fragment key={kunciGrup}>
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
-                  <td colSpan={jumlahKolomTampil} style={{ padding:'6px 10px' }}>
-                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
-                      <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
-                        aria-expanded={!tertutup}
-                        aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
-                        <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
-                        <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
-                          {g.nama}
-                          {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
-                        </span>
-                      </button>
-                      <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
-                        {g.anak.length} rekening · Pagu Rp {fmtNum(g.total)} · Real Rp {fmtNum(g.real)}
+                  <td colSpan={kolomJudulTampil} style={{ padding:'6px 10px', borderBottom:cBorderHair, borderTop:`2px solid ${theme.color}`, background:cTableSubBg }}>
+                    <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
+                      aria-expanded={!tertutup}
+                      aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
+                      <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
+                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                        {g.nama}
+                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
                       </span>
-                    </div>
+                    </button>
                   </td>
+                  {kontrolKolom.tampil('pagu') && <td style={tdGrup}>{fmtNum(j.pagu)}</td>}
+                  {kontrolKolom.tampil('target_fisik') && <td style={tdGrup}>{tulisPersen(j.targetPct)}</td>}
+                  {kontrolKolom.tampil('real_fisik') && <td style={tdGrup}>{fmtNum(j.realFisik)}</td>}
+                  {kontrolKolom.tampil('real_keu') && <td style={tdGrup}>{fmtNum(j.realKeu)}</td>}
+                  {kontrolKolom.tampil('pct_fisik') && <td style={{ ...tdGrup, fontWeight:700, color: j.pctFisik>=100?'#16a34a':j.pctFisik>=50?'#f59e0b':'#dc2626' }}>{tulisPersen(j.pctFisik)}</td>}
+                  {kontrolKolom.tampil('akum_tgt_fisik') && <td style={{ ...tdGrup, fontWeight:700, color:cTextSub }}>{tulisPersen(j.akumTgtPct)}</td>}
+                  {kontrolKolom.tampil('akum_real_fisik') && <td style={{ ...tdGrup, fontWeight:700, color:cTextSub }}>{fmtNum(j.akumFisik)}</td>}
+                  {kontrolKolom.tampil('akum_pct_fisik') && <td style={{ ...tdGrup, fontWeight:700, color: j.akumPctF>=100?'#16a34a':j.akumPctF>=50?'#f59e0b':'#dc2626' }}>{tulisPersen(j.akumPctF)}</td>}
+                  {kontrolKolom.tampil('pct_keu') && <td style={{ ...tdGrup, fontWeight:700, color: j.pctKeu>=100?'#16a34a':j.pctKeu>=50?'#f59e0b':'#dc2626' }}>{tulisPersen(j.pctKeu)}</td>}
+                  {kontrolKolom.tampil('akum_keu') && <td style={{ ...tdGrup, fontWeight:700, color:cTextSub }}>{fmtNum(j.akumKeu)}</td>}
+                  {kontrolKolom.tampil('akum_pct_keu') && <td style={{ ...tdGrup, fontWeight:700, color: j.akumPctKeu>=100?'#16a34a':j.akumPctKeu>=50?'#f59e0b':'#dc2626' }}>{tulisPersen(j.akumPctKeu)}</td>}
+                  {kontrolKolom.tampil('dev_fisik') && <td style={{ ...tdGrup, fontWeight:600, color: j.devFisik>=0?'#16a34a':'#dc2626' }}>{tulisPersen(j.devFisik)}</td>}
+                  {kontrolKolom.tampil('dev_keu') && <td style={{ ...tdGrup, fontWeight:600, color: j.devKeu>=0?'#16a34a':'#dc2626' }}>{tulisPersen(j.devKeu)}</td>}
+                  {canEdit && <td style={{ ...tdGrup, position:'sticky', right:0, zIndex:1 }} />}
                 </tr>
                 {!tertutup && g.anak.map(row => {
                 const idx = row.idx;

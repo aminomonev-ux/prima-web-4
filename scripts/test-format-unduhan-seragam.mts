@@ -129,9 +129,10 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
         kelompok_rekening_id: 7, volume: 2, satuan: 'Rim', harga_satuan: 600_000 },
     ], 'BLUD', '2099', undefined, undefined, kelRek)
     const jenisRko = new Map(dokRkoKel.kolom.map(k => [k.judul, k.jenis]))
-    ok('C4b dokSsk: Harga Satuan rupiah, Volume desimal, Kelompok Rekening tampil',
+    ok('C4b dokSsk: Harga Satuan rupiah, Volume desimal, Kelompok Rekening & baris total kelompok tampil',
       jenisRko.get('Harga Satuan') === 'rupiah' && jenisRko.get('Volume') === 'desimal'
-      && dokRkoKel.baris[0].sel.includes('Kelompok ATK'))
+      && dokRkoKel.baris.some(b => b.sel.includes('Subtotal kelompok: Kelompok ATK'))
+      && dokRkoKel.baris.some(b => b.sel.includes('Kelompok ATK')))
   }
 
   const opts = {

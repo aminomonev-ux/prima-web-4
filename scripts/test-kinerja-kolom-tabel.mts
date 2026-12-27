@@ -83,10 +83,12 @@ ok('C5 unduhan Excel/PDF tetap memakai seluruh baris (tidak ikut kolom tersembun
   reken.includes('exportRekeningExcel({') && !/exportRekeningExcel\(\{[^}]*kontrolKolom/.test(reken)
   && rko.includes('exportSskExcel({ rows: sskRows') && !/exportSskExcel\(\{[^}]*kontrolKolom/.test(rko)
   && real.includes('exportRealisasiExcel({ rows: rowsExport') && !/exportRealisasiExcel\(\{[^}]*kontrolKolom/.test(real));
-ok('C6 colspan baris kosong/judul mengikuti jumlah kolom tampil',
+ok('C6 colspan baris kosong mengikuti jumlah kolom tampil; judul kelompok mengikuti kolom kiri',
   reken.includes('colSpan={jumlahKolomTampil}')
   && rko.includes('colSpan={kolomTotal}') && rko.includes('const kolomTotal = KOLOM_RKO')
-  && (real.match(/colSpan=\{jumlahKolomTampil\}/g) ?? []).length >= 2);
+  && rko.includes('colSpan={kolomKiriTampil}') && rko.includes('const kolomKiriTampil =')
+  && real.includes('colSpan={jumlahKolomTampil}') && real.includes('colSpan={kolomJudulTampil}')
+  && real.includes('const kolomJudulTampil ='));
 
 console.log('\n── D. Pemasangan di Master Rekening & Pendapatan/CRR ─────────');
 const master = baca('app/(dashboard)/kinerja/_tabs/MasterTab.tsx');

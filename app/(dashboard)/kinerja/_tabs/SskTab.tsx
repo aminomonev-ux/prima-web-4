@@ -11,7 +11,8 @@ import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, SskRow, RekeningRow, MonthKey, KelompokRekeningRow } from '../_types';
-import { kelompokkanRekening, normalAngkaRekening, totalJumlah, saranSatuan, bersihkanKelompokRekening, angkaPolosDariTempelan } from '@/lib/kinerja/angka-rekening';
+import { kelompokkanRekening, normalAngkaRekening, saranSatuan, bersihkanKelompokRekening, angkaPolosDariTempelan } from '@/lib/kinerja/angka-rekening';
+import { totalKelompokRko } from '@/lib/kinerja/total-kelompok';
 import { SUMBER_LIST, SSK_THEME, MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
 import { exportSskExcel, exportSskPdf } from '../_exports';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
@@ -574,7 +575,7 @@ export default function SskTab({
   const barisGrup = kelompokkanRekening(sskRows.map((row, idx) => ({ ...row, idx })), kelompokRek)
     .map(g => {
       const anak = g.anak.filter(a => !hanyaBelum || a.kelompok_belanja_id == null);
-      return { ...g, anak, total: totalJumlah(anak) };
+      return { ...g, anak, ringkas: totalKelompokRko(anak) };
     })
     .filter(g => g.anak.length > 0);
   const kolomTotal = KOLOM_RKO
@@ -763,24 +764,37 @@ export default function SskTab({
                 const tertutup = !grupTerbuka.has(kunciGrup);
                 return (
                 <Fragment key={kunciGrup}>
-                {/* Baris judul kelompok (Opsi UI 1): judul + total Jumlah anak-anaknya. */}
+                {/* Baris judul kelompok: judul di kolom kiri, angka sejajar kolom masing-masing. */}
                 <tr style={{ background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
-                  <td colSpan={kolomTotal} style={{ padding:'7px 10px' }}>
-                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:'12px', flexWrap:'wrap' }}>
-                      <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
-                        aria-expanded={!tertutup}
-                        aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
-                        <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
-                        <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
-                          {g.nama}
-                          {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
-                        </span>
-                      </button>
-                      <span style={{ fontSize:'11px', fontWeight:700, color:cGold }}>
-                        {g.anak.length} rekening · Rp {fmtNum(g.total)}
+                  <td colSpan={kolomKiriTampil} style={{ ...tdBase, padding:'6px 10px', background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>
+                    <button type="button" className="kn-lipat-grup" onClick={() => toggleGrup(kunciGrup)}
+                      aria-expanded={!tertutup}
+                      aria-label={`${tertutup ? 'Buka' : 'Lipat'} ${g.nama}`}>
+                      <ChevronDown size={15} strokeWidth={2.5} className="kn-lipat-chevron" style={{ color:theme.color }} aria-hidden="true" />
+                      <span style={{ fontSize:'12px', fontWeight:800, color:cTextPrimary }}>
+                        {g.nama}
+                        {g.uraian_ssk && <span style={{ marginLeft:'8px', fontSize:'10px', fontWeight:500, color:cTextSub }}>Uraian SSK: {g.uraian_ssk}</span>}
                       </span>
-                    </div>
+                    </button>
                   </td>
+                  {kontrolKolom.tampil('jumlah') && (
+                    <td style={{ ...tdRight, fontWeight:800, color:cTextPrimary, background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>{fmtNum(g.ringkas.pagu)}</td>
+                  )}
+                  {MONTHS_KEYS.map((m, i) => !kontrolKolom.tampil(`b${i + 1}`) ? null : [
+                    <td key={`g-${kunciGrup}-${m}-f`} style={{ ...tdRight, fontWeight:700, background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>{fmtNum(g.ringkas.months[m] || 0)}</td>,
+                    <td key={`g-${kunciGrup}-${m}-p`} style={{ ...tdRight, fontWeight:600, color:cTextSub, background:cPctBg, borderTop:`2px solid ${theme.color}`, fontSize:'11px' }}>{tulisPersen(g.ringkas.months_pct[m] || 0)}</td>,
+                  ])}
+                  {kontrolKolom.tampil('total') && (
+                    <td style={{ ...tdRight, fontWeight:800, color:cTextPrimary, background:cTableSubBg, borderTop:`2px solid ${theme.color}` }}>{fmtNum(g.ringkas.total)}</td>
+                  )}
+                  {kontrolKolom.tampil('total_pct') && (
+                    <td style={{ ...tdRight, fontWeight:800, background:cTableSubBg, borderTop:`2px solid ${theme.color}`, color: g.ringkas.total_pct >= 100 ? '#16a34a' : g.ringkas.total_pct >= 50 ? '#f59e0b' : '#dc3545' }}>
+                      {tulisPersen(g.ringkas.total_pct)}
+                    </td>
+                  )}
+                  {canEdit && (
+                    <td style={{ ...tdCenter, background:cTableSubBg, borderTop:`2px solid ${theme.color}`, position:'sticky', right:0, zIndex:1 }} />
+                  )}
                 </tr>
                 {!tertutup && g.anak.map(rowWrapped => {
                 const row = rowWrapped;

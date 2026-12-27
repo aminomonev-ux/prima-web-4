@@ -8,7 +8,7 @@
 //
 // MURNI & aman-klien.
 
-export type JenisHiasan = 'judul' | 'nomor' | 'jumlah' | 'penutup'
+export type JenisHiasan = 'judul' | 'nomor' | 'jumlah' | 'kelompok' | 'penutup'
 
 const teks = (v: unknown): string => {
   if (v == null) return ''
@@ -26,6 +26,7 @@ const NOMOR = /^\(?\s*(\d{1,2})\s*\)?$/
 const ANGKA = /^[-+(]?\s*(rp\.?\s*)?[\d.,]+\s*%?\)?$/i
 // Sengaja sempit: "Jumlah pasien dilayani" (indikator) BUKAN baris jumlah.
 const JUMLAH = /^(jumlah|total|grand total|sub ?total|subjumlah)(\s+(belanja|anggaran|pendapatan|keseluruhan|seluruhnya|semua))?\s*:?$/i
+const KELOMPOK = /^subtotal kelompok\s*:/i
 const PENUTUP = [
   /^semarang\s*,/i,
   /^nip\.?(\s|$)/i,
@@ -41,6 +42,7 @@ const PENUTUP = [
  * - `judul`  : ≥ 2 sel berisi teks yang SAMA persis (sel gabung kop/catatan/tanda tangan:
  *              exceljs memulangkan nilai sel induk di tiap sel anak gabungan).
  * - `jumlah` : sel teks pertama "JUMLAH"/"TOTAL"…, sisanya hanya angka.
+ * - `kelompok`: sel teks pertama "Subtotal kelompok: …", sisanya hanya angka.
  * - `penutup`: catatan atau tanda tangan ("Semarang, …", "NIP. …", "Mengetahui,").
  */
 export function jenisBarisHiasan(sel: readonly unknown[]): JenisHiasan | null {
@@ -58,6 +60,7 @@ export function jenisBarisHiasan(sel: readonly unknown[]): JenisHiasan | null {
   }
 
   const teksSaja = isi.filter(t => !ANGKA.test(t))
+  if (teksSaja.length === 1 && KELOMPOK.test(teksSaja[0])) return 'kelompok'
   if (teksSaja.length === 1 && JUMLAH.test(teksSaja[0])) return 'jumlah'
 
   if (teksSaja.length <= 2 && teksSaja.length > 0 && PENUTUP.some(p => p.test(teksSaja[0])) && isi.length === teksSaja.length) {

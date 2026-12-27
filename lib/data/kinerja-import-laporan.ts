@@ -15,7 +15,7 @@
 import ExcelJS from 'exceljs';
 import { nilaiSelExcel } from '@/lib/shared/excel-sel';
 import { sanitizeImportText } from './kinerja-import';
-import { adalahBarisHiasan, adalahBarisJudul } from '@/lib/shared/impor-tabel';
+import { adalahBarisHiasan, adalahBarisJudul, jenisBarisHiasan } from '@/lib/shared/impor-tabel';
 
 export interface LaporanLeaf {
   keterangan: string;
@@ -142,6 +142,9 @@ function bacaSheet(grid: string[][], mentah: unknown[][], sheetName: string, war
     if (!keterangan) continue;
     if (petaKolomLaporan(grid[r])) continue;                  // echo baris judul
     if (adalahBarisHiasan(grid[r])) continue;                 // (1)(2)…, JUMLAH, catatan, tanda tangan
+    // Baris subtotal kelompok/JUMLAH pada laporan berkolom Bulan punya dua sel teks
+    // (Bulan + label), jadi periksa labelnya sendiri sebelum baris dianggap data.
+    if (jenisBarisHiasan([keterangan])) continue;
     if (out.length >= MAX_ROWS) break;
 
     const bulan_ke = bulanKeDariTeks(grid[r][peta.bulan] ?? '');

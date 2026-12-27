@@ -24,7 +24,8 @@ import { sumberTanpaVersi, namaBerkasRekap, imbuhanBerkasVersi, imbuhanBerkasVer
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
 import { adaTargetPerubahan, targetBerlaku, capaianPendapatan } from '@/lib/kinerja/pendapatan-perubahan';
 import { petaKelompokSsk, kelompokUntukRekening, kelompokUntukSsk, type BarisKelompokSsk, type KelompokBelanjaRingkas } from '@/lib/kinerja/kelompok-belanja';
-import type { KelompokRekeningRingkas } from '@/lib/kinerja/angka-rekening';
+import { kelompokkanRekening, type KelompokRekeningRingkas } from '@/lib/kinerja/angka-rekening';
+import { totalKelompokRko, labelSubtotalKelompok, adalahLabelSubtotalKelompok } from '@/lib/kinerja/total-kelompok';
 
 /** Teks kaki halaman tiap berkas ("PRIMA - E-ANGGARAN"). */
 export const MODUL_KINERJA = 'E-ANGGARAN';
@@ -103,22 +104,41 @@ export function dokSsk(
   kolomDasar.push(kolom('Pagu (Rp)', 'rupiah', 16),
     ...MONTHS_KEYS.flatMap((_, i) => [kolom(`Target ${MONTH_SHORT[i]}`, 'rupiah', 14), kolom(`% ${MONTH_SHORT[i]}`, 'persen', 8)]),
     kolom('Total (Rp)', 'rupiah', 16), kolom('Total %', 'persen', 9));
+  const barisSatu = (r: SskRow, no: number): BarisDok => {
+    const sel: (string | number)[] = [no, r.uraian_ssk, r.uraian];
+    if (master) { const k = kelompokUntukSsk(r, master); sel.push(k.jenis, k.sub); }
+    if (pakaiKel) {
+      const namaKel = r.kelompok_rekening_id != null ? (petaKel.get(r.kelompok_rekening_id) ?? '') : '';
+      sel.push(namaKel, r.volume ?? '', r.satuan ?? '', r.harga_satuan ?? '');
+    }
+    sel.push(r.pagu,
+      ...MONTHS_KEYS.flatMap(m => [r.months[m] || 0, r.months_pct[m] || 0]),
+      r.total, r.total_pct);
+    return { sel };
+  };
+  const barisIsi: BarisDok[] = [];
+  if (pakaiKel) {
+    const nomorAsli = new Map(rows.map((r, i) => [r, i + 1]));
+    for (const g of kelompokkanRekening(rows, kelompokRekening ?? [])) {
+      if (g.anak.length === 0) continue;
+      const tot = totalKelompokRko(g.anak);
+      const sel: (string | number)[] = ['', labelSubtotalKelompok(g.nama), ''];
+      if (master) sel.push('', '');
+      sel.push('', '', '', '');
+      sel.push(tot.pagu,
+        ...MONTHS_KEYS.flatMap(m => [tot.months[m] || 0, tot.months_pct[m] || 0]),
+        tot.total, tot.total_pct);
+      barisIsi.push({ sel, tebal: true });
+      for (const r of g.anak) barisIsi.push(barisSatu(r, nomorAsli.get(r) ?? 0));
+    }
+  } else {
+    rows.forEach((r, i) => barisIsi.push(barisSatu(r, i + 1)));
+  }
   return {
     kop: kop(`RKO ${sumber}`, periodeTahun(tahun), versi ? `SSK ${versi}` : null),
     kolom: kolomDasar,
     baris: [
-      ...rows.map((r, i): BarisDok => {
-        const sel: (string | number)[] = [i + 1, r.uraian_ssk, r.uraian];
-        if (master) { const k = kelompokUntukSsk(r, master); sel.push(k.jenis, k.sub); }
-        if (pakaiKel) {
-          const namaKel = r.kelompok_rekening_id != null ? (petaKel.get(r.kelompok_rekening_id) ?? '') : '';
-          sel.push(namaKel, r.volume ?? '', r.satuan ?? '', r.harga_satuan ?? '');
-        }
-        sel.push(r.pagu,
-          ...MONTHS_KEYS.flatMap(m => [r.months[m] || 0, r.months_pct[m] || 0]),
-          r.total, r.total_pct);
-        return { sel };
-      }),
+      ...barisIsi,
       ...(rows.length ? [{ total: true, sel: [
         '', '', 'JUMLAH', ...(master ? ['', ''] : []), ...(pakaiKel ? ['', '', '', ''] : []), paguTotal,
         ...MONTHS_KEYS.flatMap(m => { const v = jumlah(r => r.months[m]); return [v, persenDari(v)]; }),
@@ -584,8 +604,8 @@ export function barisBulanDetail(
   const pakaiKel = Array.isArray(kelompokRekening);
   const petaKel = new Map((kelompokRekening ?? []).map(k => [k.id, k.nama]));
   const namaKel = (r: RealRow) => (r.kelompok_rekening_id != null ? (petaKel.get(r.kelompok_rekening_id) ?? '') : '');
-  const isi: (string | number)[][] = rows.map((r, i) => [
-    i + 1, `${r.keterangan || '-'}${r.yatim ? ` (${tandaYatim(versi)})` : ''}`,
+  const barisSatu = (r: RealRow, no: number): (string | number)[] => [
+    no, `${r.keterangan || '-'}${r.yatim ? ` (${tandaYatim(versi)})` : ''}`,
     ...(pakaiKel ? [namaKel(r)] : []),
     n(r.pagu_awal),
     p(r.target_fisik), n(r.real_fisik), p(r.pct_fisik),
@@ -593,7 +613,25 @@ export function barisBulanDetail(
     n(r.real_keuangan), p(r.pct_keuangan),
     n(r.akum_keuangan), p(r.akum_pct_keuangan),
     p(r.deviasi_fisik), p(r.deviasi_keuangan),
-  ]);
+  ];
+  const isi: (string | number)[][] = [];
+  if (pakaiKel) {
+    const nomorAsli = new Map(rows.map((r, i) => [r, i + 1]));
+    for (const g of kelompokkanRekening(rows, kelompokRekening ?? [])) {
+      if (g.anak.length === 0) continue;
+      const jg = hitungJumlahBulan(g.anak);
+      isi.push([
+        '', labelSubtotalKelompok(g.nama), '',
+        n(jg.pagu), p(jg.targetPct), n(jg.realFisik), p(jg.pctFisik),
+        p(jg.akumTgtPct), n(jg.akumFisik), p(jg.akumPctF),
+        n(jg.realKeu), p(jg.pctKeu), n(jg.akumKeu), p(jg.akumPctKeu),
+        p(jg.devFisik), p(jg.devKeu),
+      ]);
+      for (const r of g.anak) isi.push(barisSatu(r, nomorAsli.get(r) ?? 0));
+    }
+  } else {
+    rows.forEach((r, i) => isi.push(barisSatu(r, i + 1)));
+  }
   // Baris JUMLAH dari lib yang sama dengan layar — bukan dijumlah ulang di sini.
   const j = hitungJumlahBulan(rows);
   isi.push([
@@ -623,7 +661,9 @@ export function dokDetailBulan(rows: RealRow[], sumber: SumberSSK, bulan: number
   return {
     kop: kopDetail(sumber, bulan, tahun, versi, kelompok),
     kolom: header.map((j, i) => kolom(j, jenis[i], lebar[i])),
-    baris: isi.map((sel, i) => (i === isi.length - 1 ? { sel, total: true } : { sel })),
+    baris: isi.map((sel, i) => (i === isi.length - 1
+      ? { sel, total: true }
+      : { sel, ...(adalahLabelSubtotalKelompok(sel[1]) ? { tebal: true } : {}) })),
     catatan: [catatanYatimBulan(hitungJumlahBulan(rows), versi)].filter((c): c is string => c !== null),
     ...(ttd ? { ttd: ttdKinerja(CRR_BULAN_LABELS[bulan - 1] ?? '', tahun) } : {}),
     mendatar: true,
