@@ -116,11 +116,11 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
   }
 
   const th: CSSProperties = {
-    padding: '8px 10px', fontSize: '10px', fontWeight: 700, textTransform: 'uppercase',
+    padding: '8px 8px', fontSize: '10px', fontWeight: 700, textTransform: 'uppercase',
     letterSpacing: '.05em', color: t.textSub, textAlign: 'left',
   };
   const td: CSSProperties = {
-    padding: '8px 10px', fontSize: '12px', color: t.text,
+    padding: '7px 8px', fontSize: '12px', color: t.text,
     borderTop: `1px solid ${cBorder}`, verticalAlign: 'middle',
   };
   const label: CSSProperties = {
@@ -133,7 +133,7 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
   };
 
   return (
-    <div style={{ background: cSurface, border: `1px solid ${cBorder}`, borderRadius: '14px', padding: '24px', boxShadow: t.shadow, maxWidth: '720px', marginBottom: '16px' }}>
+    <div style={{ background: cSurface, border: `1px solid ${cBorder}`, borderRadius: '14px', padding: '24px', boxShadow: t.shadow, maxWidth: '920px', marginBottom: '16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '6px' }}>
         <div style={{ fontSize: '15px', fontWeight: 800, color: t.text }}>Sumber E-Anggaran</div>
         <PrimaButton variant="primary" size="sm" iconLeft={<Plus size={14} />}
@@ -212,22 +212,24 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
                     {s.aktif ? 'Aktif' : 'Nonaktif'}
                   </span>
                 </td>
-                <td style={{ ...td, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  <PrimaButton variant="ghost" size="sm" iconLeft={<Pencil size={13} />}
-                    onClick={() => bukaUbah(s)} disabled={!bolehUbah || sibuk}
-                    data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
-                    Ubah
-                  </PrimaButton>
-                  <PrimaButton variant={s.aktif ? 'warning' : 'success'} size="sm" iconLeft={<Power size={13} />}
-                    onClick={() => ubahAktif(s)} disabled={!bolehUbah || sibuk}
-                    data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
-                    {s.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                  </PrimaButton>
-                  <PrimaButton variant="danger" size="sm" iconLeft={<DeleteIcon size={13} />}
-                    onClick={() => hapus(s)} disabled={!bolehUbah || sibuk}
-                    data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
-                    Hapus
-                  </PrimaButton>
+                <td style={td}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
+                    <PrimaButton variant="ghost" size="sm" iconLeft={<Pencil size={13} />}
+                      onClick={() => bukaUbah(s)} disabled={!bolehUbah || sibuk}
+                      data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
+                      Ubah
+                    </PrimaButton>
+                    <PrimaButton variant={s.aktif ? 'warning' : 'success'} size="sm" iconLeft={<Power size={13} />}
+                      onClick={() => ubahAktif(s)} disabled={!bolehUbah || sibuk}
+                      data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
+                      {s.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                    </PrimaButton>
+                    <PrimaButton variant="danger" size="sm" iconLeft={<DeleteIcon size={13} />}
+                      onClick={() => hapus(s)} disabled={!bolehUbah || sibuk}
+                      data-tooltip={!bolehUbah ? ALASAN_TULIS : undefined}>
+                      Hapus
+                    </PrimaButton>
+                  </div>
                 </td>
               </tr>
             ))}
