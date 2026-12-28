@@ -339,7 +339,7 @@ ok('P11b catatan yatim dipakai PDF dan Excel',
 ok('P12 halaman detail PDF memanggil kop DAN tanda tangan',
    /kop: kopDetail\(sumber, bulan, tahun, versi, kelompok\)/.test(exP) &&
    /ttd: ttdKinerja\(CRR_BULAN_LABELS\[bulan - 1\] \?\? '', tahun\)/.test(exP) &&
-   /gambarTabelPdf\(doc, autoTable, dokDetailBulan\(/.test(exP));
+   /const dok = dokDetailBulan\(barisBulan, sumber, b, tahun, versi, ttd, kelompok(?:, kelompokRekening)?\);\s*gambarTabelPdf\(doc, autoTable, dok, \{ halamanBaru: perluHalaman, \.\.\.opsiTabelPdfMuat\(doc, dok\) \}\)/.test(exP));
 // Teks kopnya hidup di SATU tempat (`kopDetail`) dan dipakai dua penulis —
 // PDF dan Excel. Dulu kop rekap & kop detail dua salinan yang beda perlakuan.
 eq('P12b kopDetail dipakai PDF dan Excel (lewat dokDetailBulan)', (exP.match(/kopDetail\(/g) || []).length, 2);
@@ -382,7 +382,8 @@ const exQ = readFileSync('app/(dashboard)/kinerja/_exports.ts', 'utf8');
 // ulang di tiap tempat. Rekap & detail sama-sama memasoknya lewat KopBaris[].
 // Gaya resmi bersama: kop PDF ditulis kopDokPdf (lib/shared/gaya-dokumen.ts) lewat gambarTabelPdf.
 ok('Q1 kop PDF ditulis satu fungsi untuk rekap DAN detail',
-   (exQ.match(/gambarTabelPdf\(doc, autoTable, dok(Rekap|DetailBulan)\(/g) || []).length === 2
+   /gambarTabelPdf\(doc, autoTable, dokRekap\(params\), \{ huruf: 7 \}\)/.test(exQ)
+   && /gambarTabelPdf\(doc, autoTable, dok, \{ halamanBaru: perluHalaman, \.\.\.opsiTabelPdfMuat\(doc, dok\) \}\)/.test(exQ)
    && !/tulisKopPdf/.test(exQ));
 ok('Q2 kop PDF rekap rata tengah, bukan lagi di pojok kiri',
    /export function kopDokPdf[\s\S]{0,900}align: 'center'/.test(readFileSync('lib/shared/gaya-dokumen.ts', 'utf8')) &&

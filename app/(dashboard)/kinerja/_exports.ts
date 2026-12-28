@@ -166,8 +166,8 @@ export function barisSskPdf(rows: SskRow[], kelompokBelanja?: KelompokBelanjaRin
   return teksBarisPdf(dokSsk(rows, 'GAJI', '', undefined, kelompokBelanja)).slice(0, rows.length);
 }
 
-/** Opsi PDF RKO (36 kolom di A3): pakai pasangan huruf/pad terbesar yang masih muat. */
-export function opsiTabelPdfSsk<D extends object>(doc: D, dok: DokTabel): OpsiPdf {
+/** Opsi PDF tabel lebar (RKO 36 kolom, Realisasi ber-Kelompok Rekening): pakai pasangan huruf/pad terbesar yang masih muat. */
+export function opsiTabelPdfMuat<D extends object>(doc: D, dok: DokTabel): OpsiPdf {
   for (const [huruf, pad] of [[7, 0.8], [6.5, 0.6], [6, 0.6], [5.5, 0.6], [5, 0.5], [4.5, 0.5], [4, 0.4]]) {
     const lebarKolom = lebarPdfMuat(doc, dok, huruf, pad);
     if (lebarKolom) return { huruf, pad, lebarKolom };
@@ -178,7 +178,7 @@ export function opsiTabelPdfSsk<D extends object>(doc: D, dok: DokTabel): OpsiPd
 export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
   const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
   const dok = dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening);
-  await unduhPdf(dok, `SSK-${sumber}-${tahun}.pdf`, 'a3', d => opsiTabelPdfSsk(d, dok));
+  await unduhPdf(dok, `SSK-${sumber}-${tahun}.pdf`, 'a3', d => opsiTabelPdfMuat(d, dok));
 }
 
 // ─── Kop dokumen ──────────────────────────────────────────────────────────────
@@ -693,7 +693,8 @@ export function gambarDetailPdf(
   for (const b of bulanDipakai) {
     const barisBulan = rows.filter(r => r.bulan === b);
     if (barisBulan.length === 0) continue;
-    gambarTabelPdf(doc, autoTable, dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok, kelompokRekening), { halamanBaru: perluHalaman, huruf: 7 });
+    const dok = dokDetailBulan(barisBulan, sumber, b, tahun, versi, ttd, kelompok, kelompokRekening);
+    gambarTabelPdf(doc, autoTable, dok, { halamanBaru: perluHalaman, ...opsiTabelPdfMuat(doc, dok) });
     perluHalaman = true;
   }
 }

@@ -142,7 +142,7 @@ console.log('\n── E. PDF unduhan berkelompok: baris subtotal utuh ───�
   const { kakiDokPdf } = await import('../lib/shared/gaya-dokumen');
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   type Pdf = Awaited<ReturnType<typeof X.loadPdf>>;
-  // Gambar lewat jalur yang sama dengan unduhan: RKO memakai opsiTabelPdfSsk, Realisasi gambarDetailPdf.
+  // Gambar lewat jalur yang sama dengan unduhan: RKO dan Realisasi memakai opsiTabelPdfMuat lewat gambarDetailPdf.
   const barisPdf = async (gambar: (doc: InstanceType<Pdf['jsPDF']>, autoTable: Pdf['autoTable']) => void) => {
     const { jsPDF, autoTable } = await X.loadPdf();
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
@@ -168,7 +168,7 @@ console.log('\n── E. PDF unduhan berkelompok: baris subtotal utuh ───�
   };
   const rowsRko = await barisPdf((doc, at) => {
     const dok = X.dokSsk(rkoRows, 'BLUD', '2099', undefined, undefined, kel);
-    gambarTabelPdf(doc, at, dok, X.opsiTabelPdfSsk(doc, dok));
+    gambarTabelPdf(doc, at, dok, X.opsiTabelPdfMuat(doc, dok));
   });
   const gRko = rowsRko.find(r => r.join(' ').includes('Subtotal kelompok: Belanja Pegawai'));
   ok('E1 PDF RKO: label subtotal kelompok utuh satu baris, angka sebaris dan tidak patah',
@@ -189,6 +189,20 @@ console.log('\n── E. PDF unduhan berkelompok: baris subtotal utuh ───�
     && gRl.includes('5,00%') && gRl.includes('500') && gRl.includes('25,00%')
     && gRl.includes('-5,00%') && gRl.includes('15,00%'),
     JSON.stringify(gRl));
+  const realBesar: RealRow[] = [
+    real({ keterangan: 'Rek A', kelompok_rekening_id: 1, pagu_awal: 400_000_000_000,
+      real_keuangan: 20_000_000_000, akum_keuangan: 20_000_000_000, deviasi_keuangan: -15 }),
+    real({ keterangan: 'Rek B', kelompok_rekening_id: 1, pagu_awal: 150_000_000_000,
+      real_keuangan: 112_500_000_000, akum_keuangan: 112_500_000_000, deviasi_keuangan: -25 }),
+  ];
+  const rowsRlBesar = await barisPdf((doc, at) =>
+    X.gambarDetailPdf(doc, at, realBesar, 'GAJI', '2099', [1], false, 'MURNI', false, null, kel));
+  const utuh = ['400.000.000.000', '150.000.000.000', '20.000.000.000', '112.500.000.000',
+    '550.000.000.000', '132.500.000.000'];
+  const pecah = rowsRlBesar.flat().filter(s => /^[\d.,]+[.,]$/.test(s));
+  ok('E4 PDF Realisasi 16 kolom (Kelompok Rekening): angka ratusan miliar utuh tidak patah',
+    utuh.every(t => rowsRlBesar.some(r => r.includes(t))) && pecah.length === 0,
+    JSON.stringify(rowsRlBesar.filter(r => r.some(s => s.includes('00.000')))));
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
