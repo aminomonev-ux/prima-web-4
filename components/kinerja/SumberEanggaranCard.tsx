@@ -67,7 +67,7 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
   }
 
   async function simpan() {
-    const kodeBersih = kode.trim();
+    const kodeBersih = kode.trim().toUpperCase();
     const namaBersih = nama.trim();
     const warnaBersih = warna.trim();
     const angkaUrut = Number(urut);
@@ -154,7 +154,7 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px', marginBottom: '12px' }}>
             <div>
               <label style={label} htmlFor="sumber-kode">Kode</label>
-              <input id="sumber-kode" value={kode} onChange={e => setKode(e.target.value)}
+              <input id="sumber-kode" value={kode} onChange={e => setKode(e.target.value.toUpperCase())}
                 disabled={mode !== 'tambah'} placeholder="GAJI_NEW"
                 style={{ ...input, fontFamily: MONO, textTransform: 'uppercase', opacity: mode !== 'tambah' ? .7 : 1 }} />
             </div>
