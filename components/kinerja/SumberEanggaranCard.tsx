@@ -106,8 +106,9 @@ export default function SumberEanggaranCard({ daftar, bolehUbah, onBerubah, isLi
     const kodeHapus = s.kode;
     if (!(await confirmDialog({
       title: `Hapus sumber ${kodeHapus}?`,
-      message: 'Hanya bisa dihapus bila belum ada data.',
+      message: 'Sumber hanya bisa dihapus bila semua datanya di menu Rekening sampai Realisasi sudah dihapus. Bila masih ada data, penghapusan ditolak — hapus dulu semua datanya, atau pakai Nonaktifkan.',
       variant: 'danger',
+      konfirmasiTeks: kodeHapus,
     }))) return;
     const ok = await kirim(alamatSumber(kodeHapus), { method: 'DELETE' }, 'Gagal menghapus sumber.');
     if (!ok) return;

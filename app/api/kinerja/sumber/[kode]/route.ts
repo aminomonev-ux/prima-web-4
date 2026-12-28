@@ -63,7 +63,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({
         ok: false,
         code: 'SUMBER_BERISI',
-        message: `Sumber ${err.kode} masih punya ${err.jumlah} baris data. Nonaktifkan saja supaya datanya tetap ada.`,
+        message: err.message,
       }, { status: 409 });
     }
     throw err;

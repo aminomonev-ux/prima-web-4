@@ -17,6 +17,8 @@ export interface ConfirmOpts {
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: Variant;
+  /** Bila diisi, tombol utama baru hidup setelah nilai ini diketik persis (identitas sasaran, L76). */
+  konfirmasiTeks?: string;
 }
 
 /** Balasan `pilihDialog`: tombol utama, tombol ketiga, atau dibatalkan (Esc/klik luar/Batal). */
@@ -27,10 +29,15 @@ function ConfirmUI({ opts, onDone }: {
   onDone: (v: HasilPilih) => void;
 }) {
   const kotakRef = useRef<HTMLDivElement>(null);
+  const [teks, setTeks] = useState('');
+  const perluKetik = opts.konfirmasiTeks ?? null;
+  const cocok = !perluKetik || teks.trim().toUpperCase() === perluKetik.toUpperCase();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onDone(null);
       if (e.key !== 'Enter') return;
+      // Dialog ber-ketik: Enter di kotak isian tidak boleh langsung menyetujui.
+      if (perluKetik) return;
       // Enter pada tombol dialog yang sedang difokus = tombol ITU (klik bawaan peramban).
       // Dulu Enter selalu tombol utama: Tab ke Batal lalu Enter malah menyetujui.
       const t = e.target;
@@ -42,7 +49,7 @@ function ConfirmUI({ opts, onDone }: {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onDone]);
+  }, [onDone, perluKetik]);
 
   const isLight = document.documentElement.getAttribute('data-theme') === 'light';
   const c = {
@@ -59,12 +66,23 @@ function ConfirmUI({ opts, onDone }: {
         style={{ background: c.card, color: c.text, border: `1px solid ${c.border}`, borderRadius: 14, padding: 22, width: 'min(420px,94vw)', boxShadow: isLight ? '0 24px 60px rgba(0,0,0,.18)' : '0 24px 60px rgba(0,0,0,.6)' }}>
         {opts.title && <h2 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 8px' }}>{opts.title}</h2>}
         <div style={{ fontSize: 13.5, lineHeight: 1.5, color: c.sub, whiteSpace: 'pre-line', marginBottom: 18 }}>{opts.message}</div>
+        {perluKetik && (
+          <div style={{ marginBottom: 18 }}>
+            <label htmlFor="konfirmasi-teks-dialog" style={{ display: 'block', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: c.sub, marginBottom: 6 }}>
+              Ketik {perluKetik} untuk melanjutkan
+            </label>
+            <input id="konfirmasi-teks-dialog" autoFocus value={teks} onChange={e => setTeks(e.target.value)}
+              placeholder={perluKetik} autoComplete="off" spellCheck={false}
+              style={{ width: '100%', boxSizing: 'border-box', background: isLight ? '#FFFFFF' : '#020F1C', color: c.text, border: `1px solid ${c.border}`, borderRadius: 6, padding: '9px 11px', fontSize: 13, outline: 'none', fontFamily: "'JetBrains Mono', monospace" }} />
+          </div>
+        )}
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
           <PrimaButton variant="ghost" onClick={() => onDone(null)}>{opts.cancelLabel ?? 'Batal'}</PrimaButton>
           {opts.altLabel && (
             <PrimaButton variant={opts.altVariant ?? 'warning'} onClick={() => onDone('lain')}>{opts.altLabel}</PrimaButton>
           )}
-          <PrimaButton variant={opts.variant ?? 'danger'} onClick={() => onDone('utama')}>{opts.confirmLabel ?? 'Hapus'}</PrimaButton>
+          <PrimaButton variant={opts.variant ?? 'danger'} disabled={!cocok} onClick={() => onDone('utama')}
+            data-tooltip={!cocok ? `Ketik ${perluKetik} dulu.` : undefined}>{opts.confirmLabel ?? 'Hapus'}</PrimaButton>
         </div>
       </div>
     </div>

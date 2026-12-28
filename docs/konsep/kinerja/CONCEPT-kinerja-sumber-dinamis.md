@@ -285,7 +285,10 @@ Tidak ada menu izin baru: kelola sumber masuk menu `pengaturan` yang sudah ada
   dikunci di dalam transaksi. `POST /api/kinerja/master` dengan `sumber` sengaja
   memakai `sumberAda` (master data acuan, bukan data transaksi).
 - **Hapus**: hanya sumber kosong (mis. salah ketik sebelum ada data); nonaktif
-  bukan alasan hapus (409 `SUMBER_BERISI` bila ada data).
+  bukan alasan hapus (409 `SUMBER_BERISI` bila ada data di 11 tabel — pesannya
+  menyebut "Rekening sampai Realisasi" dan menyuruh hapus semua data dulu).
+  Dialog hapus minta mengetik kode sumber persis sebelum tombol Hapus hidup
+  (`konfirmasiTeks` di `ConfirmDialog`; yang diketik = identitas sasaran, L76).
 - Reset data (`/api/kinerja/reset`) tetap per `(tahun, sumber)` dan tidak
   menyentuh baris `kinerja_sumber`.
 - Loop lock Master memakai `sumberTerdaftar()` (termasuk nonaktif), urutan tetap:

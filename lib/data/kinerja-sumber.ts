@@ -20,7 +20,7 @@ export class SumberNonaktifError extends Error {
 
 export class SumberBerisiError extends Error {
   constructor(public readonly kode: string, public readonly jumlah: number) {
-    super(`Sumber ${kode} masih punya ${jumlah} baris data. Nonaktifkan saja supaya datanya tetap ada.`);
+    super(`Sumber ${kode} masih punya ${jumlah} baris data di Rekening sampai Realisasi. Hapus dulu semua datanya, atau nonaktifkan sumber ini.`);
     this.name = 'SumberBerisiError';
   }
 }

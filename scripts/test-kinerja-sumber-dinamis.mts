@@ -96,6 +96,8 @@ console.log('\n── A. Modul sumber, skema, migrasi, audit ──────�
     new SumberNonaktifError('BLUD').kode === 'BLUD'
     && new SumberNonaktifError('BLUD').message.includes('Aktifkan dulu di Pengaturan.')
     && new SumberBerisiError('BLUD', 7).jumlah === 7
+    && new SumberBerisiError('BLUD', 7).message.includes('Rekening sampai Realisasi')
+    && new SumberBerisiError('BLUD', 7).message.includes('Hapus dulu semua datanya')
     && new SumberSudahAdaError('GAJI').kode === 'GAJI');
 }
 {
@@ -316,6 +318,12 @@ console.log('\n── F. Kartu Sumber E-Anggaran di Pengaturan ─────�
   ok('F4 Pengaturan memasang kartu', peng.includes('<SumberEanggaranCard') && peng.includes('daftarSumber'));
   ok('F5 validasi kartu memakai modul murni', kartu.includes('alasanKodeTidakSah') && kartu.includes('alasanWarnaTidakSah'));
   ok('F6 kartu memuat ulang daftar sesudah sukses', kartu.includes('await onBerubah()'));
+  const dialog = tanpaKomentar(baca('components/ui/ConfirmDialog.tsx'));
+  ok('F7 hapus sumber minta ketik kode + pesan hapus data dulu',
+    kartu.includes('konfirmasiTeks: kodeHapus')
+    && kartu.includes('Rekening sampai Realisasi')
+    && dialog.includes('konfirmasiTeks')
+    && dialog.includes('disabled={!cocok}'));
 }
 
 console.log('\n── G. Uji penutup: tak ada daftar tetap tersisa ────────────────────');
