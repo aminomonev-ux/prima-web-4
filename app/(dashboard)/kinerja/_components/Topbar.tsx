@@ -9,6 +9,7 @@ import ThemeToggle from '@/components/ui/ThemeToggle';
 import type { Role } from '@/types';
 import type { KTab, SumberSSK } from '../_types';
 import { useSumberKinerja } from './SumberContext';
+import { labelSumber } from '@/lib/kinerja/sumber';
 
 interface Props {
   username: string;
@@ -32,7 +33,7 @@ export default function Topbar({
   onSetSidebarOpen, onSetCurrentTheme, onGuardPending, onLogout,
 }: Props) {
   const router = useRouter();
-  const { tema } = useSumberKinerja();
+  const { aktif, tema } = useSumberKinerja();
   const [dropOpen, setDropOpen] = useState(false);
   const dropRef = useRef<HTMLDivElement>(null);
 
@@ -49,8 +50,8 @@ export default function Topbar({
   const breadMap: Record<KTab, string> = {
     dashboard:'Dashboard', master:'Master Rekening', rekening:'Rekening',
     ssk:`RKO / ${tema(activeSumber).label}`,
-    realisasi:`Realisasi / ${realisasiSumber}`,
-    cetak:`Cetak Realisasi / ${realisasiSumber}`, 'pend-crr':'Pendapatan & CRR',
+    realisasi:`Realisasi / ${labelSumber(realisasiSumber, aktif)}`,
+    cetak:`Cetak Realisasi / ${labelSumber(realisasiSumber, aktif)}`, 'pend-crr':'Pendapatan & CRR',
     laporan:'Laporan Konsolidasi',
     pengaturan:'Pengaturan',
   };

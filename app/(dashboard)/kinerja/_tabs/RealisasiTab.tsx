@@ -33,6 +33,7 @@ import { laporanYatim } from '@/lib/kinerja/rekap';
 import { hidrasiDariSsk, hidrasiUlang, petaHidrasi } from '@/lib/kinerja/hidrasi-ssk';
 import { bisaSamakan, ringkasSamakan, samakanSatu, samakanSebulan } from '@/lib/kinerja/samakan-target';
 import { konfirmasiPenurunan, type JawabanPagar } from '@/lib/kinerja/konfirmasi-simpan';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import {
   gabungBentrok, terapkanPilihanBentrok, kalimatRingkasan, kalimatBelumTersimpan, NAMA_BULAN,
   type HasilBanding, type RingkasBulan, type PelanggaranTertutup,
@@ -652,9 +653,9 @@ export default function RealisasiTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber selector */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'14px' }}>
-        {aktif.map(({ kode: s }) => (
-          <PillTab key={s} active={realisasiSumber === s} isLight={isLight} onClick={() => setRealisasiSumber(s)}>
-            {s}
+        {aktif.map(s => (
+          <PillTab key={s.kode} active={realisasiSumber === s.kode} isLight={isLight} onClick={() => setRealisasiSumber(s.kode)}>
+            {s.nama || s.kode}
           </PillTab>
         ))}
       </PillTabGroup>
@@ -665,7 +666,7 @@ export default function RealisasiTab({
           <div style={{ fontSize:'13px', fontWeight:700, color:cTextPrimary, display:'flex', flexWrap:'wrap', alignItems:'center', gap:'12px' }}>
             <span>
               <BarChart3 size="1em" style={{ marginRight:'6px', color:theme.color, display:'inline', verticalAlign:'-0.125em' }} />
-              Realisasi {realisasiSumber} — {tahun}
+              Realisasi {labelSumber(realisasiSumber, aktif)} — {tahun}
             </span>
             <VersiPickerKinerja
               value={sskVersi}

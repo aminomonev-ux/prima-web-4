@@ -15,6 +15,7 @@ import { fmtRp } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import type { KpiData } from '../_types';
 import { useSumberKinerja } from '../_components/SumberContext';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import BerandaCharts from '@/components/kinerja/BerandaCharts';
 import { uiTheme } from '@/lib/theme';
 
@@ -358,7 +359,7 @@ export default function DashboardTab({ tahun, isLight = false }: Props) {
             return (
               <div key={s} style={{ marginBottom:'10px' }}>
                 <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', marginBottom:'3px' }}>
-                  <span style={{ fontWeight:700, color:tema(s).color }}>{s}</span>
+                  <span style={{ fontWeight:700, color:tema(s).color }}>{labelSumber(s, aktif)}</span>
                   <span style={{ fontWeight:600, color:cTextSub }}>{fmtRp(pagu)}</span>
                 </div>
                 <div style={{ height:'7px', background: isLight ? 'rgba(139,92,246,.10)' : 'rgba(12,68,124,.3)', borderRadius:'99px', overflow:'hidden' }}>

@@ -16,6 +16,7 @@ import { ChevronDown, Printer, BarChart3, GitBranch } from 'lucide-react';
 import type { SumberSSK, RealRow, MasterOpts, KelompokRekeningRow } from '../_types';
 import { CRR_BULAN_LABELS } from '../_utils';
 import { useSumberKinerja } from '../_components/SumberContext';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import { hitungRekap, bulanTersedia, type ItemSskAktif } from '@/lib/kinerja/rekap';
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
 import { exportRealisasiExcel, exportRealisasiPdf, exportRekapExcel, exportRekapPdf,
@@ -348,11 +349,11 @@ export default function CetakTab({
       {/* Sumber selector + Tab Rekap dalam 1 baris — selalu tampil */}
       <div className="no-print" style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'14px', alignItems:'center' }}>
         <PillTabGroup isLight={isLight} ariaLabel="Sumber data">
-          {kodeAktif.map(s => (
-            <PillTab key={s} active={cetakView === 'detail' && realisasiSumber === s} isLight={isLight}
-              onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
+          {aktif.map(s => (
+            <PillTab key={s.kode} active={cetakView === 'detail' && realisasiSumber === s.kode} isLight={isLight}
+              onClick={() => { setRealisasiSumber(s.kode); setCetakView('detail'); }}
               style={cetakView !== 'detail' ? { opacity: .55 } : undefined}>
-              {s}
+              {s.nama || s.kode}
             </PillTab>
           ))}
         </PillTabGroup>
@@ -480,7 +481,7 @@ export default function CetakTab({
                             fontSize:'11px', color: kosong ? cTextSub : cTextPrimary, cursor:'pointer' }}>
                             <input type="checkbox" checked={bundelSumber.includes(sm)}
                               onChange={e => setBundelSumber(p => e.target.checked ? [...p, sm] : p.filter(x => x !== sm))} />
-                            {sm}{kosong && <span style={{ fontSize:'10px' }}>(belum ada data)</span>}
+                            {labelSumber(sm, aktif)}{kosong && <span style={{ fontSize:'10px' }}>(belum ada data)</span>}
                           </label>
                         );
                       })}
@@ -537,7 +538,7 @@ export default function CetakTab({
             <div style={{ fontSize:'13px', fontWeight:700, color:cTextPrimary, display:'flex', flexWrap:'wrap', alignItems:'center', gap:'10px' }}>
               <span>
                 <Printer size="1em" style={{ marginRight:'6px', color:theme.color, display:'inline', verticalAlign:'-0.125em' }} />
-                Cetak Realisasi {realisasiSumber} — {tahun}
+                Cetak Realisasi {labelSumber(realisasiSumber, aktif)} — {tahun}
               </span>
               {/* Pemilih yang sama dengan tab Realisasi, tanpa "Buat Perubahan" — versi baru lahir di RKO. */}
               <VersiPickerKinerja
@@ -875,8 +876,8 @@ export default function CetakTab({
       })() : rowsDetail.length === 0 ? (
         <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>
           {loadingData ? 'Memuat data realisasi...' : labelKelompok && realisasiRows.length > 0
-            ? <>Tidak ada realisasi {realisasiSumber} untuk kelompok belanja <strong>{labelKelompok}</strong> di tahun {tahun}.</>
-            : <>Belum ada data realisasi untuk {realisasiSumber} tahun {tahun}.</>}
+            ? <>Tidak ada realisasi {labelSumber(realisasiSumber, aktif)} untuk kelompok belanja <strong>{labelKelompok}</strong> di tahun {tahun}.</>
+            : <>Belum ada data realisasi untuk {labelSumber(realisasiSumber, aktif)} tahun {tahun}.</>}
         </div>
       ) : (
         <div>
@@ -901,7 +902,7 @@ export default function CetakTab({
                     PROVINSI JAWA TENGAH
                   </div>
                   <div style={{ fontSize:'14px', fontWeight:800, color:theme.color, marginTop:'10px', textTransform:'uppercase' }}>
-                    LAPORAN REALISASI KINERJA {realisasiSumber}
+                    LAPORAN REALISASI KINERJA {labelSumber(realisasiSumber, aktif)}
                   </div>
                   <div style={{ fontSize:'12px', fontWeight:600, color:cTextSubAlt, marginTop:'2px' }}>
                     BULAN {CRR_BULAN_LABELS[b-1].toUpperCase()} TAHUN {tahun} · SSK {versiLabel}

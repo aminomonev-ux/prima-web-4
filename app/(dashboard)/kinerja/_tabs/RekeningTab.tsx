@@ -636,10 +636,10 @@ export default function RekeningTab({
       `}</style>
       {/* Sumber tabs — style sama dengan Master */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
-        {aktif.map(({ kode: s }) => (
-          <PillTab key={s} active={activeSumber === s} isLight={isLight}
-            onClick={() => setActiveSumber(s)}>
-            {s}
+        {aktif.map(s => (
+          <PillTab key={s.kode} active={activeSumber === s.kode} isLight={isLight}
+            onClick={() => setActiveSumber(s.kode)}>
+            {s.nama || s.kode}
           </PillTab>
         ))}
       </PillTabGroup>

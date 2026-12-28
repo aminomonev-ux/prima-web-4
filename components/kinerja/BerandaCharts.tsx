@@ -168,11 +168,11 @@ export default function BerandaCharts({ tahun, isLight, daftarSumber }: Props) {
             <div key={kode} style={cardSx}>
               <div style={titleSx}>
                 <BarChart3 size="1em" style={{ marginRight: '8px', color: warnaTarget, display: 'inline', verticalAlign: '-0.125em' }} />
-                {kode} — Target vs Realisasi per Bulan
+                {s.nama || kode} — Target vs Realisasi per Bulan
               </div>
               {!hasData ? (
                 <div style={{ color: cTextSub, fontSize: '12px', padding: '24px', textAlign: 'center' }}>
-                  Belum ada data untuk {kode} tahun {tahun}.
+                  Belum ada data untuk {s.nama || kode} tahun {tahun}.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>

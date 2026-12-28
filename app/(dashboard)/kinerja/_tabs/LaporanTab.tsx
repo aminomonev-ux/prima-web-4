@@ -15,6 +15,7 @@ import { useSumberKinerja } from '../_components/SumberContext';
 import { exportLaporanExcel, exportLaporanPdf, exportLaporanIndikatorExcel, exportLaporanIndikatorPdf } from '../_exports';
 import { hitungRekapIndikator, type HasilRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
@@ -160,9 +161,9 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
       {/* Sumber tabs */}
       {laporanView === 'sumber' && (
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
-        {kodeAktif.map(s => (
-          <PillTab key={s} active={laporanSumber === s} isLight={isLight} onClick={() => setLaporanSumber(s)}>
-            {s}
+        {aktif.map(s => (
+          <PillTab key={s.kode} active={laporanSumber === s.kode} isLight={isLight} onClick={() => setLaporanSumber(s.kode)}>
+            {s.nama || s.kode}
           </PillTab>
         ))}
       </PillTabGroup>
@@ -172,7 +173,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
       <div style={{ background:cToolbarBg, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'12px 16px', marginBottom:'16px', display:'flex', flexWrap:'wrap', gap:'8px', alignItems:'center', justifyContent:'space-between' }}>
         <div style={{ fontSize:'13px', fontWeight:700, color:cTextPrimary }}>
           <LineChart size="1em" style={{ marginRight:'6px', color:cAccent, display:'inline', verticalAlign:'-0.125em' }} />
-          {laporanView === 'indikator' ? `Laporan per Indikator Renaksi — ${tahun}` : `Laporan Konsolidasi ${laporanSumber} — ${tahun}`}
+          {laporanView === 'indikator' ? `Laporan per Indikator Renaksi — ${tahun}` : `Laporan Konsolidasi ${labelSumber(laporanSumber, aktif)} — ${tahun}`}
         </div>
         <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', alignItems:'center' }}>
           {laporanView === 'indikator' && (
@@ -272,7 +273,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
         <div style={{ padding:'40px', textAlign:'center', color:cTextSub }}><Loader2 size="1em" className="animate-spin" style={{ marginRight:'8px', display:'inline', verticalAlign:'-0.125em' }} />Memuat laporan...</div>
       ) : !d ? (
         <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>
-          Belum ada data untuk {laporanSumber} tahun {tahun}.
+          Belum ada data untuk {labelSumber(laporanSumber, aktif)} tahun {tahun}.
         </div>
       ) : (
         <>
@@ -405,7 +406,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
                   return (
                     <div key={s} style={{ marginBottom:'10px' }}>
                       <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', marginBottom:'3px' }}>
-                        <span style={{ fontWeight:700, color:tema(s).color }}>{s}</span>
+                        <span style={{ fontWeight:700, color:tema(s).color }}>{labelSumber(s, aktif)}</span>
                         <span style={{ fontWeight:600, color:cTextSub }}>{tulisPersen(pct, 1)}</span>
                       </div>
                       <div style={{ height:'7px', background:cTrackBg, borderRadius:'99px', overflow:'hidden' }}>
@@ -424,7 +425,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
             <div style={{ padding:'12px 16px', borderBottom:`1px solid ${cBorder}`, fontWeight:700, fontSize:'13px', color:cTextPrimary, display:'flex', alignItems:'center', justifyContent:'space-between', gap:'8px', flexWrap:'wrap' }}>
               <span>
                 <Table size="1em" style={{ marginRight:'6px', color:cTextSubAlt, display:'inline', verticalAlign:'-0.125em' }} />
-                Detail Trend Bulanan — {laporanSumber}
+                Detail Trend Bulanan — {labelSumber(laporanSumber, aktif)}
               </span>
               <SalinKeLkjip salinan={salinanKinerjaLaporan({ tahun: Number(tahun), tampilan: 'bulanan', sumber: laporanSumber })}
                 tabel={() => document.querySelector<HTMLTableElement>('table[data-salin-lkjip="kinerja-laporan"]')} />

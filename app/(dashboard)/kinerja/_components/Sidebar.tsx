@@ -6,6 +6,7 @@
 import type { KTab, SumberSSK } from '../_types';
 import { TAHUN_OPTIONS } from '../_utils';
 import { useSumberKinerja } from './SumberContext';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import Tip from '@/components/ui/Tip';
 import type { PetaIzinKinerja } from '@/lib/kinerja/peran';
 import {
@@ -238,7 +239,7 @@ export default function Sidebar({
                     boxShadow: active ? `0 2px 8px ${ts.color}44` : 'none',
                   }}>
                     <div style={{ width:'8px', height:'8px', borderRadius:'50%', background: active ? 'white' : ts.color, flexShrink:0 }} />
-                    Real. {s}
+                    Real. {labelSumber(s, aktif)}
                   </button>
                 );
               })}

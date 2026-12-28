@@ -45,6 +45,12 @@ export function kodeSumberAktif(daftar: unknown): string[] {
     .map(s => s.kode);
 }
 
+/** Nama tampilan sumber: `nama` bila terisi, kalau tidak kodenya. */
+export function labelSumber(kode: string, daftar: readonly (Pick<Sumber, 'kode'> & { nama?: string })[]): string {
+  const nama = daftar.find(s => s.kode === kode)?.nama?.trim();
+  return nama || kode;
+}
+
 /** Opsi pemilih sumber: sumber aktif dulu, lalu kode tersimpan yang sudah nonaktif (tetap tampil). */
 export function opsiSumberTersimpan(aktif: readonly string[], tersimpan: readonly string[] = []): string[] {
   return [...new Set([...aktif, ...tersimpan])].filter(s => s !== '');
@@ -77,11 +83,12 @@ export function gelapkanHex(hex: string, faktor = 0.75): string {
 /** Tema tab sumber: cocokkan `kode` ke daftar; kode tak dikenal pakai warna abu netral. */
 export function temaSumber(
   kode: string,
-  daftar: readonly Pick<Sumber, 'kode' | 'warna'>[] = [],
+  daftar: readonly (Pick<Sumber, 'kode' | 'warna'> & { nama?: string })[] = [],
 ): TemaSumber {
-  const warna = daftar.find(s => s.kode === kode)?.warna ?? WARNA_SUMBER_BAWAAN;
+  const baris = daftar.find(s => s.kode === kode);
+  const warna = baris?.warna ?? WARNA_SUMBER_BAWAAN;
   return {
-    label: `SSK ${kode}`,
+    label: `SSK ${baris?.nama?.trim() || kode}`,
     color: warna,
     grad: `linear-gradient(135deg, ${warna}, ${gelapkanHex(warna)})`,
     gradActive: `linear-gradient(135deg, ${gelapkanHex(warna)}, ${gelapkanHex(warna, 0.55)})`,
