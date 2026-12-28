@@ -3,14 +3,15 @@
 // O2: extract dari kinerja-client.tsx renderLaporanPanel (line 2000-2212).
 // View-only tab: state laporan + fetcher hanya dipakai panel ini → dipindah lokal.
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 import { fetchJson } from '@/lib/shared/api';
 import { useAbortableEffect } from '@/lib/shared/hooks';
 import { fmtRp, fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import type { SumberSSK, LaporanSumber, MasterOpts } from '../_types';
-import { SUMBER_LIST, SSK_THEME, CRR_BULAN_LABELS, MONTH_SHORT } from '../_utils';
+import { CRR_BULAN_LABELS, MONTH_SHORT } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import { exportLaporanExcel, exportLaporanPdf, exportLaporanIndikatorExcel, exportLaporanIndikatorPdf } from '../_exports';
 import { hitungRekapIndikator, type HasilRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
@@ -31,6 +32,8 @@ interface Props {
 }
 
 export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props) {
+  const { aktif, tema } = useSumberKinerja();
+  const kodeAktif = aktif.map(s => s.kode);
   // Surface/teks dari lib/theme; aksen ungu/pink Kinerja tetap lokal.
   const t = uiTheme(isLight);
   const cSurface     = t.card;
@@ -47,7 +50,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
   const cTotalRowBg  = isLight ? 'rgba(139,92,246,.10)' : 'rgba(12,68,124,.4)';
   const cAccentSoft  = isLight ? 'rgba(124,92,252,.10)' : 'rgba(124,92,252,.1)';
   const cBoxShadow   = t.shadow;
-  const [laporanSumber, setLaporanSumber] = useState<SumberSSK>('GAJI');
+  const [laporanSumber, setLaporanSumber] = useState<SumberSSK>(aktif[0]?.kode ?? '');
   const [laporanData,   setLaporanData]   = useState<LaporanSumber | null>(null);
   const [laporanAll,    setLaporanAll]    = useState<LaporanSumber[]>([]);
   const [loadingData,   setLoadingData]   = useState(false);
@@ -59,7 +62,15 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
   const [indikatorTingkat, setIndikatorTingkat] = useState<TingkatIndikator[]>([]);
   const [indikatorReload, setIndikatorReload] = useState(0);
 
+  // Pilihan sumber mengikuti daftar aktif: pindah ke aktif pertama bila kode hilang.
+  useEffect(() => {
+    if (aktif.some(s => s.kode === laporanSumber)) return;
+    const kode = aktif[0]?.kode ?? '';
+    queueMicrotask(() => setLaporanSumber(kode));
+  }, [aktif, laporanSumber]);
+
   const fetchLaporan = useCallback(async (sumber: SumberSSK) => {
+    if (!sumber) return;
     setLoadingData(true);
     try {
       const d = await fetchJson<LaporanSumber>(`/api/kinerja/laporan?tahun=${tahun}&sumber=${sumber}`);
@@ -80,6 +91,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
   // O8: useAbortableEffect cegah stale data saat user ganti laporanSumber cepat.
   // fetchLaporan + fetchLaporanSemua callback tetap untuk tombol Refresh manual.
   useAbortableEffect(async (signal) => {
+    if (!laporanSumber) return;
     setLoadingData(true);
     try {
       const [d1, d2] = await Promise.all([
@@ -148,7 +160,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
       {/* Sumber tabs */}
       {laporanView === 'sumber' && (
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => (
+        {kodeAktif.map(s => (
           <PillTab key={s} active={laporanSumber === s} isLight={isLight} onClick={() => setLaporanSumber(s)}>
             {s}
           </PillTab>
@@ -349,7 +361,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
             {/* Trend Bar Chart */}
             <div style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'16px 18px', boxShadow:cBoxShadow }}>
               <div style={{ fontWeight:700, fontSize:'13px', color:cTextPrimary, marginBottom:'14px' }}>
-                <BarChart3 size="1em" style={{ marginRight:'6px', color:SSK_THEME[laporanSumber].color, display:'inline', verticalAlign:'-0.125em' }} />
+                <BarChart3 size="1em" style={{ marginRight:'6px', color:tema(laporanSumber).color, display:'inline', verticalAlign:'-0.125em' }} />
                 Trend Realisasi Keuangan per Bulan
               </div>
               {d.trend.length === 0 ? (
@@ -364,7 +376,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
                     return (
                       <div key={i} style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', gap:'3px' }}>
                         <div style={{ fontSize:'9px', color:cTextSub, fontWeight:600 }}>{val>0?fmtNum(Math.round(val/1e6))+'jt':''}</div>
-                        <div style={{ width:'100%', height:`${Math.max(pct,2)}%`, background: val>0 ? SSK_THEME[laporanSumber].grad : cTrackBg, borderRadius:'4px 4px 0 0', transition:'height .4s' }} />
+                        <div style={{ width:'100%', height:`${Math.max(pct,2)}%`, background: val>0 ? tema(laporanSumber).grad : cTrackBg, borderRadius:'4px 4px 0 0', transition:'height .4s' }} />
                         <div style={{ fontSize:'9px', color:cTextSub, fontWeight:600 }}>{MONTH_SHORT[i]}</div>
                       </div>
                     );
@@ -387,17 +399,17 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
               {laporanAll.length === 0 ? (
                 <div style={{ fontSize:'12px', color:cTextSub }}>Memuat...</div>
               ) : (
-                SUMBER_LIST.map(s => {
+                kodeAktif.map(s => {
                   const ld = laporanAll.find(x => x.sumber === s);
                   const pct = ld?.pct_serapan ?? 0;
                   return (
                     <div key={s} style={{ marginBottom:'10px' }}>
                       <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', marginBottom:'3px' }}>
-                        <span style={{ fontWeight:700, color:SSK_THEME[s].color }}>{s}</span>
+                        <span style={{ fontWeight:700, color:tema(s).color }}>{s}</span>
                         <span style={{ fontWeight:600, color:cTextSub }}>{tulisPersen(pct, 1)}</span>
                       </div>
                       <div style={{ height:'7px', background:cTrackBg, borderRadius:'99px', overflow:'hidden' }}>
-                        <div style={{ height:'100%', width:`${Math.min(pct,100)}%`, background:SSK_THEME[s].grad, borderRadius:'99px', transition:'width .5s' }} />
+                        <div style={{ height:'100%', width:`${Math.min(pct,100)}%`, background:tema(s).grad, borderRadius:'99px', transition:'width .5s' }} />
                       </div>
                       <div style={{ fontSize:'10px', color:cTextSub, marginTop:'2px' }}>{fmtRp(ld?.total_real_keuangan??0)} / {fmtRp(ld?.total_pagu??0)}</div>
                     </div>
@@ -433,7 +445,7 @@ export default function LaporanTab({ tahun, isLight = false, masterOpts }: Props
                     return (
                       <tr key={i} style={{ background: isEmpty ? (isLight?'rgba(139,92,246,.03)':'rgba(4,44,83,.3)') : i%2===0?cRowEven:cRowOdd, opacity: isEmpty?.6:1 }}>
                         <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', textAlign:'center', color:cTextSub }}>{i+1}</td>
-                        <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', fontWeight:700, color: isEmpty ? (isLight?'#6B7280':'#94a3b8') : SSK_THEME[laporanSumber].color }}>{bulanLabel}</td>
+                        <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', fontWeight:700, color: isEmpty ? (isLight?'#6B7280':'#94a3b8') : tema(laporanSumber).color }}>{bulanLabel}</td>
                         <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', textAlign:'right', color:cTextPrimary, fontWeight:600 }}>{isEmpty?'-':fmtRp(t.real_keuangan)}</td>
                         <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', textAlign:'right', color:cTextSub }}>{isEmpty?'-':fmtRp(t.akum_keuangan)}</td>
                         <td style={{ padding:'7px 12px', borderBottom: isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)', textAlign:'right' }}>

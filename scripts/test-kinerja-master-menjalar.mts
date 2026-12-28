@@ -208,8 +208,10 @@ ok('F9 stempel "terakhir diubah" tidak ikut berganti (3 tabel + tanda warisan)',
 const gembok = badan(mu, 'async function naikkanGembok(')
 ok('F10 angka kunci RKO per versi & Realisasi per sumber dinaikkan', /bumpBludVersion\(tx, 'kinerja_ssk'/.test(gembok) && /bumpBludVersion\(tx, REALISASI_LOCK_ENTITY/.test(gembok))
 const kunci = badan(mu, 'async function kunciTahun(')
-ok('F11 gembok RKO lewat kunciVersiSsk (urutan sama dgn Simpan RKO) untuk SEMUA sumber',
-  /for \(const s of SUMBER_LIST\) await kunciVersiSsk\(tx, tahun, s\)/.test(kunci) && kunci.indexOf('kunciVersiSsk') < kunci.indexOf('REALISASI_LOCK_ENTITY'))
+ok('F11 gembok RKO lewat kunciVersiSsk (urutan sama dgn Simpan RKO) untuk SEMUA sumber terdaftar',
+  kunci.includes('sumberTerdaftar(tx)')
+  && kunci.includes('for (const s of semua) await kunciVersiSsk(tx, tahun, s)')
+  && kunci.indexOf('kunciVersiSsk') < kunci.indexOf('REALISASI_LOCK_ENTITY'))
 const rtUbah = sumber('app/api/kinerja/master/[id]/route.ts')
 const rtRapi = sumber('app/api/kinerja/master/rapikan/route.ts')
 const rtLeng = sumber('app/api/kinerja/master/lengkapi/route.ts')

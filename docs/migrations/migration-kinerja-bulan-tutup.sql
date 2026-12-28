@@ -23,8 +23,7 @@
 
 CREATE TABLE IF NOT EXISTS kinerja_bulan_tutup (
   tahun         VARCHAR(10)  NOT NULL COMMENT 'Ikut kinerja_* — VARCHAR, bukan SMALLINT',
-  sumber        ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                     'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber        VARCHAR(30) NOT NULL,
   bulan         TINYINT      NOT NULL COMMENT '1=Jan, 12=Des',
   ditutup_oleh  INT              NULL,
   ditutup_pada  DATETIME     NOT NULL COMMENT 'WIB, distempel server',

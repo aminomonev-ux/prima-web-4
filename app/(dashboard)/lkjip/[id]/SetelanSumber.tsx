@@ -15,10 +15,11 @@ import {
 } from '@/lib/lkjip/sumber/renaksi-cetak';
 import { KEDALAMAN_BLUD_MAKS } from '@/lib/lkjip/sumber/blud-realisasi';
 import { BATAS_FILTER_BARIS } from '@/lib/lkjip/sumber/umum';
+import { kodeSumberAktif, opsiSumberTersimpan } from '@/lib/kinerja/sumber';
 import { labelPilihanVersiDetail } from '@/lib/lkjip/sumber/kinerja-detail';
 import { LABEL_TAMPILAN_RAB } from '@/lib/lkjip/sumber/renaksi-rab';
 import type { HasilTarik } from '@/lib/lkjip/tautan';
-import { CRR_BULAN_LABELS, SUMBER_LIST } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
 import { ALL_LEVELS } from '@/app/(dashboard)/rencana-aksi/_lib/cetak-filter';
 import type { RaLevel } from '@/app/(dashboard)/rencana-aksi/_lib/types';
 
@@ -99,6 +100,19 @@ export default function SetelanSumber({ sumberId, setelan, hasil, onSumber, onUb
   const [presetFilter, setPresetFilter] = useState<PresetFilter[]>([]);
   const [presetSumber, setPresetSumber] = useState('');
   const [presetId, setPresetId] = useState('');
+  const [daftarSumberAktif, setDaftarSumberAktif] = useState<string[]>([]);
+  const butuhSumber = sumberId === 'kinerja-rekap' || sumberId === 'kinerja-laporan' || sumberId === 'kinerja-detail';
+  useEffect(() => {
+    if (!butuhSumber) return;
+    let batal = false;
+    fetchJson<unknown>('/api/kinerja/sumber')
+      .then(d => { if (!batal) setDaftarSumberAktif(d.ok ? kodeSumberAktif((d as { sumber?: unknown }).sumber) : []); })
+      .catch(() => { if (!batal) setDaftarSumberAktif([]); });
+    return () => { batal = true; };
+  }, [butuhSumber]);
+  const sumberTersimpan = typeof setelan.sumber === 'string' ? setelan.sumber : '';
+  const opsiSumber = opsiSumberTersimpan(daftarSumberAktif, sumberTersimpan ? [sumberTersimpan] : []);
+  const opsiSumberRekap = opsiSumberTersimpan(daftarSumberAktif, fSumber);
   useEffect(() => {
     if (!bolehPreset) return;
     let batal = false;
@@ -198,7 +212,7 @@ export default function SetelanSumber({ sumberId, setelan, hasil, onSumber, onUb
           </label>
           <div className="lk-taut-cek">Sumber dana realisasi
             <span>
-              {SUMBER_LIST.map(s => (
+              {opsiSumberRekap.map(s => (
                 <label key={s} className="lk-taut-inline">
                   <input type="checkbox" checked={fSumber.includes(s)} onChange={e => onUbah('fSumber', e.target.checked ? [...fSumber, s] : fSumber.filter(x => x !== s))} />
                   {s}
@@ -287,8 +301,9 @@ export default function SetelanSumber({ sumberId, setelan, hasil, onSumber, onUb
           </label>
           {setelan.tampilan === 'bulanan' && (
             <label>Sumber dana
-              <select value={String(setelan.sumber)} onChange={e => onUbah('sumber', e.target.value)}>
-                {SUMBER_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+              <select value={sumberTersimpan} onChange={e => onUbah('sumber', e.target.value)}>
+                {!sumberTersimpan && <option value="">Sumber aktif pertama</option>}
+                {opsiSumber.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
           )}
@@ -296,8 +311,9 @@ export default function SetelanSumber({ sumberId, setelan, hasil, onSumber, onUb
       ) : sumberId === 'kinerja-detail' ? (
         <>
           <label>Sumber dana
-            <select value={String(setelan.sumber)} onChange={e => onUbah('sumber', e.target.value)}>
-              {SUMBER_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+            <select value={sumberTersimpan} onChange={e => onUbah('sumber', e.target.value)}>
+              {!sumberTersimpan && <option value="">Sumber aktif pertama</option>}
+              {opsiSumber.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
           <label>Bulan

@@ -27,8 +27,9 @@ if (c) {
   const bersih = async () => {
     await k.query('DELETE FROM kinerja_master WHERE tahun = ?', [TAHUN]);
     await k.query('DELETE FROM rencana_aksi WHERE tahun = ?', [Number(TAHUN)]);
-    await k.query('DELETE FROM blud_locks WHERE entity = ? AND key_id = ?', ['kinerja_master', TAHUN]);
-    await k.query('DELETE FROM blud_locks WHERE entity = ? AND key_id = ?', ['RA_TAHUN', TAHUN]);
+    await k.query(`DELETE FROM blud_locks
+      WHERE (entity IN ('kinerja_master','RA_TAHUN') AND key_id = ?)
+         OR (entity IN ('kinerja_versi_ssk','kinerja_realisasi') AND key_id LIKE ?)`, [TAHUN, `${TAHUN}:%`]);
   };
   await bersih();
   try {
@@ -161,7 +162,8 @@ if (c) {
   } finally {
     await bersih();
     const sisa = await n(`SELECT (SELECT COUNT(*) FROM kinerja_master WHERE tahun = ?) + (SELECT COUNT(*) FROM rencana_aksi WHERE tahun = ?)
-      + (SELECT COUNT(*) FROM blud_locks WHERE entity IN ('kinerja_master','RA_TAHUN') AND key_id = ?) AS n`, [TAHUN, Number(TAHUN), TAHUN]);
+      + (SELECT COUNT(*) FROM blud_locks WHERE (entity IN ('kinerja_master','RA_TAHUN') AND key_id = ?)
+        OR (entity IN ('kinerja_versi_ssk','kinerja_realisasi') AND key_id LIKE ?)) AS n`, [TAHUN, Number(TAHUN), TAHUN, `${TAHUN}:%`]);
     ok('D12 kotak pasir 2098 bersih kembali', sisa === 0, String(sisa));
     await k.end();
   }

@@ -7,7 +7,8 @@
 // jumlah dan disebut di catatan. Kunci baris = identitas rekening (`ssk_canonical_id`), bukan
 // namanya: rekening yang diganti nama tetap menempel pada barisnya saat Perbarui.
 
-import { SUMBER_LIST, CRR_BULAN_LABELS, recalcAllRealisasi } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS, recalcAllRealisasi } from '@/app/(dashboard)/kinerja/_utils';
+import { POLA_KODE_SUMBER } from '@/lib/kinerja/sumber';
 import { DETAIL_BULAN_HEADER } from '@/app/(dashboard)/kinerja/_exports';
 import type { RealRow, SumberSSK } from '@/app/(dashboard)/kinerja/_types';
 import { hitungJumlahBulan, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
@@ -15,7 +16,7 @@ import { versiUntukPilihan, labelVersi, kalimatVersiLebihBaru, type SlotVersiSsk
 import { saringItemKelompok } from '@/lib/kinerja/kelompok-belanja';
 import type { ItemSskAktif } from '@/lib/kinerja/rekap';
 import type { BarisSumber, HasilTarik, JenisKolomSumber, KolomSumber } from '../tautan';
-import { GagalTarik, pesanDitolak, angkaDalam, type AmbilJson } from './umum';
+import { GagalTarik, pesanDitolak, angkaDalam, sumberAktifPertama, type AmbilJson } from './umum';
 import type { SalinanModul } from '../salinan-modul';
 
 /** 'berlaku' = versi paling belakang · 'murni' = Murni · 'PERUBAHAN:1' = versi tertentu (dari layar Cetak). */
@@ -46,7 +47,7 @@ export function setelanKinerjaDetail(raw: unknown, tahunDokumen: number): Setela
   const versi = typeof o.versi === 'string' && (o.versi === 'murni' || POLA_VERSI.test(o.versi)) ? o.versi : 'berlaku';
   return {
     tahun:  angkaDalam(o.tahun, 2000, 2100, tahunDokumen),
-    sumber: SUMBER_LIST.includes(o.sumber as SumberSSK) ? o.sumber as SumberSSK : 'GAJI',
+    sumber: typeof o.sumber === 'string' && POLA_KODE_SUMBER.test(o.sumber) ? o.sumber : '',
     bulan:  angkaDalam(o.bulan, 1, 12, 12),
     versi,
     kelompokBelanja: typeof o.kelompokBelanja === 'number' && Number.isInteger(o.kelompokBelanja)
@@ -64,7 +65,8 @@ export function labelPilihanVersiDetail(v: PilihanVersiDetail): string {
 }
 
 export async function tarikKinerjaDetail(s: SetelanKinerjaDetail, ambil: AmbilJson): Promise<HasilTarik> {
-  const dv = await ambil(`/api/kinerja/ssk/versi-list?tahun=${s.tahun}&sumber=${s.sumber}`);
+  const sumber = s.sumber || await sumberAktifPertama(ambil);
+  const dv = await ambil(`/api/kinerja/ssk/versi-list?tahun=${s.tahun}&sumber=${sumber}`);
   if (!dv.ok) throw new GagalTarik(pesanDitolak('E-Anggaran', dv.status, dv.message));
   const slot = (dv as { items?: SlotVersiSsk[] }).items ?? [];
   const terbaru = versiUntukPilihan(slot, 'berlaku');
@@ -73,11 +75,11 @@ export async function tarikKinerjaDetail(s: SetelanKinerjaDetail, ambil: AmbilJs
   if (!pakai || (m && !slot.some(x => x.versi_tipe === pakai.tipe && Number(x.versi_seq ?? 0) === pakai.seq))) {
     const sebut = m ? `versi ${labelVersi(m[1] as 'MURNI' | 'PERUBAHAN', Number(m[2]))}` : 'versi Murni';
     throw new GagalTarik(slot.length === 0
-      ? `${s.sumber} ${s.tahun} belum punya RKO/SSK di E-Anggaran.`
-      : `${s.sumber} ${s.tahun} tidak punya ${sebut} — pilih versi lain di setelan tabel.`);
+      ? `${sumber} ${s.tahun} belum punya RKO/SSK di E-Anggaran.`
+      : `${sumber} ${s.tahun} tidak punya ${sebut} — pilih versi lain di setelan tabel.`);
   }
   const label = labelVersi(pakai.tipe, pakai.seq);
-  const d = await ambil(`/api/kinerja/realisasi?tahun=${s.tahun}&sumber=${s.sumber}&versi_tipe=${pakai.tipe}&versi_seq=${pakai.seq}`);
+  const d = await ambil(`/api/kinerja/realisasi?tahun=${s.tahun}&sumber=${sumber}&versi_tipe=${pakai.tipe}&versi_seq=${pakai.seq}`);
   if (!d.ok) throw new GagalTarik(pesanDitolak('E-Anggaran', d.status, d.message));
   // Hitung ulang SETAHUN dulu, baru saring bulannya — kolom "Akum." menjumlah bulan-bulan sebelumnya (urutan layar Cetak).
   const semuaBulan = recalcAllRealisasi((d as { rows?: RealRow[] }).rows ?? []);
@@ -112,17 +114,17 @@ export async function tarikKinerjaDetail(s: SetelanKinerjaDetail, ambil: AmbilJs
   }
   const namaBulan = CRR_BULAN_LABELS[s.bulan - 1];
   const lebihBaru = terbaru && s.versi !== 'berlaku' && (terbaru.tipe !== pakai.tipe || terbaru.seq !== pakai.seq)
-    ? kalimatVersiLebihBaru([{ sumber: s.sumber, label: labelVersi(terbaru.tipe, terbaru.seq) }], `versi ${label}`)
+    ? kalimatVersiLebihBaru([{ sumber, label: labelVersi(terbaru.tipe, terbaru.seq) }], `versi ${label}`)
     : null;
   return {
     kolom: KOLOM_KINERJA_DETAIL,
     baris,
     catatan: [
-      rows.length ? null : `Belum ada realisasi ${s.sumber} bulan ${namaBulan} ${s.tahun}.`,
+      rows.length ? null : `Belum ada realisasi ${sumber} bulan ${namaBulan} ${s.tahun}.`,
       catatanYatimBulan(j, label),
       namaKelompok ? `Filter kelompok belanja: ${namaKelompok} — hanya rekening kelompok itu yang ditampilkan & dijumlah.` : null,
     ].filter((c): c is string => c !== null),
-    ringkas: `E-Anggaran · Cetak Detail ${s.sumber} ${namaBulan} ${s.tahun} · SSK ${label}${namaKelompok ? ` · kelompok ${namaKelompok}` : ''}`,
+    ringkas: `E-Anggaran · Cetak Detail ${sumber} ${namaBulan} ${s.tahun} · SSK ${label}${namaKelompok ? ` · kelompok ${namaKelompok}` : ''}`,
     info: lebihBaru ? [lebihBaru] : [],
   };
 }

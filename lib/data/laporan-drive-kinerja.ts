@@ -15,7 +15,8 @@ import { hitungRekap } from '@/lib/kinerja/rekap';
 import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { bulanBerdata } from '@/lib/kinerja/cetak-detail';
 import { labelVersi, pickVersiAktif, type PilihanVersiRekap } from '@/lib/kinerja/versi';
-import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { sumberTerdaftar } from '@/lib/data/kinerja-sumber';
 import { buatWorkbookRekap, buatWorkbookRekapIndikator, buatWorkbookRealisasi, buatWorkbookSsk, LABEL_TOTAL_REKAP } from '@/app/(dashboard)/kinerja/_exports';
 import type { SumberSSK } from '@/app/(dashboard)/kinerja/_types';
 import { tanggalHariIniWIB } from '@/lib/shared/waktu-wib';
@@ -66,25 +67,26 @@ async function ringkasTahun(tahunIni: number): Promise<Ringkas[]> {
 }
 
 /**
- * Satu putaran menyusun Rekap + 8 Detail dari bahan yang SAMA — dimuat sekali per (tahun, pilihan, jejak). Jejak ikut kunci:
+ * Satu putaran menyusun Rekap + Detail per sumber dari bahan yang SAMA — dimuat sekali per (tahun, pilihan, jejak). Jejak ikut kunci:
  * data yang berubah melahirkan jejak baru, jadi tembolok tidak pernah menyajikan bahan basi untuk berkas yang jejaknya baru.
  */
 const tembolok = new Map<string, { pada: number; bahan: Promise<BahanRekap> }>();
 const UMUR_TEMBOLOK_MS = 120_000;
-function bahan(tahun: number, pilihan: PilihanVersiRekap, jejak: string): Promise<BahanRekap> {
+function bahan(tahun: number, pilihan: PilihanVersiRekap, jejak: string, kodeSumber?: readonly string[]): Promise<BahanRekap> {
   const kini = Date.now();
   for (const [k, v] of tembolok) if (kini - v.pada > UMUR_TEMBOLOK_MS) tembolok.delete(k);
-  const kunci = `${tahun}:${pilihan}:${jejak}`;
+  const kunci = `${tahun}:${pilihan}:${jejak}:${kodeSumber ? kodeSumber.join(',') : 'aktif'}`;
   const ada = tembolok.get(kunci);
   if (ada) return ada.bahan;
-  const baru = muatBahanRekap(String(tahun), pilihan, ambilKinerjaServer);
+  const baru = muatBahanRekap(String(tahun), pilihan, ambilKinerjaServer, kodeSumber);
   tembolok.set(kunci, { pada: kini, bahan: baru });
   baru.catch(() => tembolok.delete(kunci));
   return baru;
 }
 
 function gagalSemua(b: BahanRekap): string | null {
-  if (b.gagal.length < SUMBER_LIST.length) return null;
+  if (b.jumlahSumber === 0) return null;
+  if (b.gagal.length < b.jumlahSumber) return null;
   return `E-Anggaran gagal dibaca: ${b.gagal[0]?.message ?? 'tanpa keterangan'}`;
 }
 
@@ -122,6 +124,7 @@ export const penyediaKinerja: PenyediaLaporan = {
   async daftar(tahunIni) {
     const daftar: BerkasLaporan[] = [];
     const indikator = await ringkasIndikator();
+    const terdaftar = await sumberTerdaftar();
     for (const t of await ringkasTahun(tahunIni)) {
       if (t.sumberSsk.size === 0 && t.sumberReal.size === 0) continue;
       const bln = bulanRekapKinerja(t.tahun, tahunIni);
@@ -138,7 +141,7 @@ export const penyediaKinerja: PenyediaLaporan = {
         daftar.push({ ...dasarInd, kunci: `kinerja:${t.tahun}:rekap-indikator`, jalur: [thn], nama: `Rekap Indikator E-Anggaran ${t.tahun}.xlsx` });
         if (t.berPerubahan.size > 0) daftar.push({ ...dasarInd, kunci: `kinerja:${t.tahun}:rekap-indikator-murni`, jalur: [thn], nama: `Rekap Indikator E-Anggaran ${t.tahun} - Murni.xlsx` });
       }
-      for (const s of SUMBER_LIST) {
+      for (const s of terdaftar) {
         if (t.sumberReal.has(s)) daftar.push({ ...dasar, kunci: `kinerja:${t.tahun}:realisasi:${s}`, jalur: [thn, folderReal], nama: `Realisasi ${s} ${t.tahun}.xlsx` });
         if (t.sumberSsk.has(s)) daftar.push({ ...dasar, kunci: `kinerja:${t.tahun}:rko:${s}`, jalur: [thn, folderRko], nama: `RKO ${s} ${t.tahun}.xlsx` });
         if (t.berPerubahan.has(s)) daftar.push({ ...dasar, kunci: `kinerja:${t.tahun}:rko-murni:${s}`, jalur: [thn, folderRko], nama: `RKO ${s} ${t.tahun} - Murni.xlsx` });
@@ -191,11 +194,12 @@ export const penyediaKinerja: PenyediaLaporan = {
     }
 
     const sumber = sumberTeks as SumberSSK;
-    if (!SUMBER_LIST.includes(sumber)) throw new Error(`Sumber E-Anggaran tidak dikenal: ${b.kunci}`);
+    const terdaftar = await sumberTerdaftar();
+    if (!terdaftar.includes(sumber)) throw new Error(`Sumber E-Anggaran tidak dikenal: ${b.kunci}`);
 
     if (jenis === 'realisasi') {
       // Detail = bagian sumber itu dari bahan Rekap versi berlaku — persis isi unduhan bundel layar Cetak.
-      const bh = await bahan(tahun, 'berlaku', b.jejak);
+      const bh = await bahan(tahun, 'berlaku', b.jejak, [sumber]);
       const gagal = bh.gagal.find(g => g.sumber === sumber);
       if (gagal) throw new Error(`Realisasi ${sumber} gagal dibaca: ${gagal.message}`);
       const rows = bh.rows.filter(r => r.sumber === sumber);

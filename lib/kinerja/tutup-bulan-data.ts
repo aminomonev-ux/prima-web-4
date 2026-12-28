@@ -8,6 +8,7 @@
 import { withTransaction } from '@/lib/data/db'
 import type { Penanya, TxSql } from '@/lib/data/db'
 import { acquireBludLock } from '@/lib/data/locks'
+import { kunciSumberAktif } from '@/lib/data/kinerja-sumber'
 import { waktuSekarangWIB } from '@/lib/shared/waktu-wib'
 import type { SumberSSK } from '@/lib/data/kinerja'
 import { pickVersiAktif } from './versi'
@@ -93,6 +94,7 @@ export async function buangTutupVersi(tx: TxSql, tahun: string, sumber: SumberSS
 
 /** Gembok realisasi PERTAMA (L84), lalu versinya harus versi terbaru. */
 async function kunciVersiTutup(tx: TxSql, tahun: string, sumber: SumberSSK, v: VersiSsk): Promise<void> {
+  await kunciSumberAktif(tx, sumber)
   await acquireBludLock(tx, REALISASI_LOCK_ENTITY, realisasiLockKey(tahun, sumber))
   const alasan = alasanTolakVersi(v, await versiTerbaruSsk(tx, tahun, sumber))
   if (alasan) throw new KinerjaAturanTutupError(alasan)

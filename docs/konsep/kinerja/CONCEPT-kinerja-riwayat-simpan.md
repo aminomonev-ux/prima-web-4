@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS kinerja_riwayat_simpan (
   COMMENT='Riwayat tiap klik Simpan SSK/Realisasi/Rekening — snapshot, tidak dirujuk siapa pun';
 ```
 
+Sejak `migration-044-kinerja-sumber-dinamis.sql`, kolom `sumber` menjadi `VARCHAR(30)` (daftar sumber dinamis).
+
 ### Beda dengan `blud_riwayat_simpan`, dan sebabnya
 
 | Kolom | BLUD | Di sini | Sebab |

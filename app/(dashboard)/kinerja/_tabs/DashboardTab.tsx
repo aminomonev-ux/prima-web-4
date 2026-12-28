@@ -14,7 +14,7 @@ import { KpiSkeleton } from '@/components/ui/table-skeleton';
 import { fmtRp } from '@/lib/shared/utils';
 import { tulisPersen } from '@/lib/shared/desimal';
 import type { KpiData } from '../_types';
-import { SUMBER_LIST, SSK_THEME } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import BerandaCharts from '@/components/kinerja/BerandaCharts';
 import { uiTheme } from '@/lib/theme';
 
@@ -24,6 +24,8 @@ interface Props {
 }
 
 export default function DashboardTab({ tahun, isLight = false }: Props) {
+  const { aktif, tema } = useSumberKinerja();
+  const kodeAktif = aktif.map(s => s.kode);
   // Surface/teks dari lib/theme; aksen ungu/pink Kinerja tetap lokal.
   const t = uiTheme(isLight);
   const cSurface     = t.card;
@@ -96,16 +98,16 @@ export default function DashboardTab({ tahun, isLight = false }: Props) {
       iconBg: isLight ? '#06B6D4' : 'rgba(6,182,212,.35)' },
   ];
 
-  const maxPagu = Math.max(...SUMBER_LIST.map(s => kpi?.pagu_per_sumber?.[s] ?? 0), 1);
+  const maxPagu = Math.max(...kodeAktif.map(s => kpi?.pagu_per_sumber?.[s] ?? 0), 1);
 
   // ─── Pie/Donut chart per Sumber Anggaran ───
-  const totalPaguAll = SUMBER_LIST.reduce((sum, s) => sum + (kpi?.pagu_per_sumber?.[s] ?? 0), 0);
-  const pieSegments = SUMBER_LIST
+  const totalPaguAll = kodeAktif.reduce((sum, s) => sum + (kpi?.pagu_per_sumber?.[s] ?? 0), 0);
+  const pieSegments = kodeAktif
     .map(s => ({
       sumber: s,
-      label:  SSK_THEME[s].label,
-      color:  SSK_THEME[s].color,
-      grad:   SSK_THEME[s].grad,
+      label:  tema(s).label,
+      color:  tema(s).color,
+      grad:   tema(s).grad,
       value:  kpi?.pagu_per_sumber?.[s] ?? 0,
       pct:    totalPaguAll > 0 ? ((kpi?.pagu_per_sumber?.[s] ?? 0) / totalPaguAll) * 100 : 0,
     }))
@@ -264,8 +266,8 @@ export default function DashboardTab({ tahun, isLight = false }: Props) {
 
           {/* Legend */}
           <div style={{ display:'flex', flexDirection:'column', gap:'8px' }}>
-            {(pieSegments.length > 0 ? pieSegments : SUMBER_LIST.map(s => ({
-              sumber: s, label: SSK_THEME[s].label, color: SSK_THEME[s].color, grad: SSK_THEME[s].grad, value: 0, pct: 0,
+            {(pieSegments.length > 0 ? pieSegments : kodeAktif.map(s => ({
+              sumber: s, label: tema(s).label, color: tema(s).color, grad: tema(s).grad, value: 0, pct: 0,
             }))).map(seg => (
               <div key={seg.sumber} style={{
                 display:'grid', gridTemplateColumns:'14px 1fr auto auto', gap:'10px', alignItems:'center',
@@ -342,7 +344,7 @@ export default function DashboardTab({ tahun, isLight = false }: Props) {
       </div>
 
       {/* ─── Charts Beranda — di bawah KPI + Donut ──────────────────────────── */}
-      <BerandaCharts tahun={tahun} isLight={isLight} />
+      <BerandaCharts tahun={tahun} isLight={isLight} daftarSumber={aktif} />
 
       {/* Pagu per Sumber + Ringkasan — selalu di paling bawah */}
       <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'14px', marginTop:'14px' }}>
@@ -350,17 +352,17 @@ export default function DashboardTab({ tahun, isLight = false }: Props) {
           <div style={{ fontWeight:700, fontSize:'13px', color:cTextPrimary, marginBottom:'14px' }}>
             <BarChart3 size="1em" style={{ marginRight:'6px', color:cTextSubAlt, display:'inline', verticalAlign:'-0.125em' }} />Pagu per Sumber
           </div>
-          {SUMBER_LIST.map(s => {
+          {kodeAktif.map(s => {
             const pagu = kpi?.pagu_per_sumber?.[s] ?? 0;
             const pct  = maxPagu ? (pagu / maxPagu) * 100 : 0;
             return (
               <div key={s} style={{ marginBottom:'10px' }}>
                 <div style={{ display:'flex', justifyContent:'space-between', fontSize:'11px', marginBottom:'3px' }}>
-                  <span style={{ fontWeight:700, color:SSK_THEME[s].color }}>{s}</span>
+                  <span style={{ fontWeight:700, color:tema(s).color }}>{s}</span>
                   <span style={{ fontWeight:600, color:cTextSub }}>{fmtRp(pagu)}</span>
                 </div>
                 <div style={{ height:'7px', background: isLight ? 'rgba(139,92,246,.10)' : 'rgba(12,68,124,.3)', borderRadius:'99px', overflow:'hidden' }}>
-                  <div style={{ height:'100%', width:`${pct}%`, background:SSK_THEME[s].grad, borderRadius:'99px', transition:'width .5s' }} />
+                  <div style={{ height:'100%', width:`${pct}%`, background:tema(s).grad, borderRadius:'99px', transition:'width .5s' }} />
                 </div>
               </div>
             );

@@ -7,7 +7,7 @@ import { jalurAdaDiRenaksiTahun } from '@/lib/data/kinerja-master-ubah';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, MasterCreateBodySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, sumberUntukBaca, jawabGalatSumber } from '../_guard';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -28,6 +28,10 @@ export async function GET(req: NextRequest) {
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
   const tipe   = q.data.tipe ?? 'program';
   const sumber = q.data.sumber ?? null;
+  if (sumber) {
+    const cek = await sumberUntukBaca(sumber);
+    if (cek instanceof NextResponse) return cek;
+  }
 
   const rows = await getMasterRows(tahun, tipe, sumber);
   return NextResponse.json({ ok: true, rows });
@@ -48,6 +52,10 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ ok: false, message: 'Data tidak valid: ' + parsed.error.issues[0].message }, { status: 400 });
   const { tahun, tipe, nama, sumber, program_ref, kegiatan_ref, subkegiatan_ref, asal } = parsed.data;
   let indikatorId = parsed.data.renaksi_indikator_id ?? null;
+  if (sumber) {
+    const cek = await sumberUntukBaca(sumber);
+    if (cek instanceof NextResponse) return cek;
+  }
 
   // Tanda Renaksi hanya untuk jalur yang memang ada di Renaksi tahun itu — klien tidak dipercaya (L68).
   if (asal === 'RENAKSI' && !(await jalurAdaDiRenaksiTahun(tahun, {
@@ -76,7 +84,14 @@ export async function POST(req: NextRequest) {
     indikatorId = null;
   }
 
-  const id = await createMasterRow(tahun, tipe, nama, sumber ?? null, session.userId, program_ref ?? null, kegiatan_ref ?? null, subkegiatan_ref ?? null, asal ?? 'MANUAL', indikatorId);
+  let id: number | undefined;
+  try {
+    id = await createMasterRow(tahun, tipe, nama, sumber ?? null, session.userId, program_ref ?? null, kegiatan_ref ?? null, subkegiatan_ref ?? null, asal ?? 'MANUAL', indikatorId);
+  } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
+    throw e;
+  }
 
   await writeAuditLog({
     req,

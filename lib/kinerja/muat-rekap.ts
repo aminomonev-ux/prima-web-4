@@ -7,7 +7,7 @@
 // Aman-klien: tidak menyentuh DB; `ambil` adalah fetchJson pemanggil.
 
 import type { RealRow, SumberSSK } from '@/app/(dashboard)/kinerja/_types';
-import { SUMBER_LIST, recalcAllRealisasi } from '@/app/(dashboard)/kinerja/_utils';
+import { recalcAllRealisasi } from '@/app/(dashboard)/kinerja/_utils';
 import type { ItemSskAktif } from './rekap';
 import { versiUntukPilihan, labelVersi, type PilihanVersiRekap, type SlotVersiSsk, type VersiSumberRekap, type VersiLebihBaru } from './versi';
 import type { ApiResult } from '@/lib/shared/api';
@@ -31,15 +31,36 @@ export interface BahanRekap {
   versiLebihBaru: VersiLebihBaru[];
   /** Nama Kelompok Rekening dari daftar master tahun ini (semua sumber) — pilihan filter yang sah, sejajar layar Cetak. */
   kelompokRekeningNama: string[];
+  /** Kode sumber yang benar-benar dimuat (aktif, atau daftar eksplisit pemanggil). */
+  daftarSumber: string[];
+  /** Jumlah sumber yang dimuat — pembanding `gagal` saat memutuskan semua gagal. */
+  jumlahSumber: number;
 }
 
-export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, ambil: AmbilJson): Promise<BahanRekap> {
+export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, ambil: AmbilJson, kodeSumber?: readonly string[]): Promise<BahanRekap> {
   const gagal: GagalMuat[] = [];
   const catatGagal = (sumber: SumberSSK, d: ApiResult<unknown>) => {
     if (!d.ok) gagal.push({ sumber, status: d.status, message: d.message });
   };
+  const bahanKosong = (gagalDs?: GagalMuat): BahanRekap => ({
+    rows: [], items: [], dinolkan: [], versiRekap: [],
+    gagal: gagalDs ? [gagalDs] : [],
+    versiLebihBaru: [], kelompokRekeningNama: [],
+    daftarSumber: [], jumlahSumber: 0,
+  });
+  let daftar: string[];
+  if (kodeSumber) {
+    daftar = [...kodeSumber];
+  } else {
+    const ds = await ambil('/api/kinerja/sumber');
+    if (!ds.ok) return bahanKosong({ sumber: '', status: ds.status, message: ds.message });
+    daftar = ((ds as { sumber?: { kode?: unknown; aktif?: unknown }[] }).sumber ?? [])
+      .filter(s => s.aktif === true && typeof s.kode === 'string')
+      .map(s => s.kode as string);
+  }
+  if (daftar.length === 0) return bahanKosong();
   const results = await Promise.all(
-    SUMBER_LIST.map(async s => {
+    daftar.map(async s => {
       // Daftar master diambil untuk SEMUA sumber, seperti layar Cetak: nama kelompok yang bisa
       // dipilih jadi filter tidak bergantung pada sudah ada item yang masuk kelompok.
       const dk = await ambil(`/api/kinerja/kelompok-rekening?tahun=${tahun}&sumber=${s}`);
@@ -118,7 +139,7 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
     rows: recalcAllRealisasi(results.flatMap(x => x.rows)),
     items: results.flatMap(x => x.itemSsk),
     dinolkan: results.filter(x => x.dinolkan).map(x => x.sumber),
-    // Hanya sumber yang punya isi yang dicatat versinya: kop yang menyebut 8 sumber padahal
+    // Hanya sumber yang punya isi yang dicatat versinya: kop yang menyebut semua sumber padahal
     // satu yang berdata cuma bising. Sumber ber-`tipe: null` TETAP masuk — ia punya SSK,
     // cuma tidak punya versi untuk pilihan ini. `x.dinolkan` WAJIB ikut jadi alasan masuk:
     // versi yang habis dinol-kan TIDAK punya item dan bisa belum punya realisasi, jadi tanpa
@@ -130,5 +151,7 @@ export async function muatBahanRekap(tahun: string, pilihan: PilihanVersiRekap, 
     gagal,
     versiLebihBaru: results.flatMap(x => (x.lebihBaru ? [x.lebihBaru] : [])),
     kelompokRekeningNama: [...new Set(results.flatMap(x => x.kelompokRekeningNama))],
+    daftarSumber: daftar,
+    jumlahSumber: daftar.length,
   };
 }

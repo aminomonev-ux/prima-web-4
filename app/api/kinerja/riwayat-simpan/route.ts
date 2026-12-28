@@ -21,7 +21,7 @@ import {
 import {
   isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, JenisRiwayatSchema,
 } from '@/lib/data/kinerja-schemas';
-import { kinerjaMati } from '../_guard';
+import { kinerjaMati, sumberUntukBaca } from '../_guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,13 +101,15 @@ export async function GET(req: NextRequest) {
     }
 
     const j: JenisRiwayatKinerja = jenis.data;
+    const sumber = await sumberUntukBaca(q.data.sumber);
+    if (sumber instanceof NextResponse) return sumber;
     // Versi hanya berlaku untuk SSK. Untuk jenis lain dipaksa null — kalau tidak,
     // klien yang mengirim `versi_tipe` nyasar akan mendapat daftar KOSONG
     // (`<=>` NULL vs 'MURNI' tidak cocok) dan mengira riwayatnya hilang.
     const data = await getRiwayatKinerja({
       jenis:     j,
       tahun:     q.data.tahun  ?? new Date().getFullYear().toString(),
-      sumber:    q.data.sumber ?? 'GAJI',
+      sumber,
       versiTipe: j === 'SSK' ? (q.data.versi_tipe ?? 'MURNI') : null,
       versiSeq:  j === 'SSK' ? (q.data.versi_seq  ?? 0)       : null,
     });

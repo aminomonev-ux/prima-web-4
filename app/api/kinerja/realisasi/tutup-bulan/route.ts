@@ -13,7 +13,8 @@ import { isKinerjaRole, kinerjaRateLimit, TutupBulanBodySchema } from '@/lib/dat
 import { tutupBulanRealisasi, bukaBulanRealisasi, KinerjaAturanTutupError } from '@/lib/kinerja/tutup-bulan-data';
 import { NAMA_BULAN } from '@/lib/kinerja/banding-realisasi';
 import { labelVersi } from '@/lib/kinerja/versi';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -32,10 +33,13 @@ export async function POST(req: NextRequest) {
 
   let tertutup;
   try {
+    await pastikanSumberAktif(sumber);
     tertutup = aksi === 'TUTUP'
       ? await tutupBulanRealisasi(tahun, sumber, v, bulan, session.userId)
       : await bukaBulanRealisasi(tahun, sumber, v, bulan);
   } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
     if (err instanceof KinerjaAturanTutupError) {
       return NextResponse.json({ ok: false, code: 'ATURAN_TUTUP', message: err.message }, { status: 409 });
     }

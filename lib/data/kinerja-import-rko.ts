@@ -48,8 +48,6 @@ const MAX_ROWS      = 5000;
 const MAXLEN_URAIAN = 500;   // kinerja_ssk.uraian VARCHAR(500)
 const BARIS_CARI    = 20;
 
-const SUMBER_VALID: SumberSSK[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
-
 const KUNCI_BULAN: { key: keyof SskMonths; pola: RegExp }[] = [
   { key: 'jan', pola: /\bjan(uari)?\b/ },
   { key: 'feb', pola: /\bfeb(ruari)?\b|\bpeb(ruari)?\b/ },
@@ -204,9 +202,13 @@ function sheetGrid(ws: ExcelJS.Worksheet): Grid {
 }
 
 /** "RKO BLUD" / "RKO_BLUD_2026-09-02" → 'BLUD'. Garis bawah dijadikan spasi dulu. */
-export function sumberRkoDariNama(teks: string): SumberSSK | null {
+export function sumberRkoDariNama(teks: string, daftarKode: readonly string[]): SumberSSK | null {
   const t = teks.toUpperCase().replace(/[^A-Z0-9]+/g, ' ');
-  return SUMBER_VALID.find(s => new RegExp(`\\b${s}\\b`).test(t)) ?? null;
+  const urut = [...daftarKode]
+    .map(kode => ({ kode, pola: kode.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim() }))
+    .filter(x => x.pola.length > 0)
+    .sort((a, b) => b.pola.length - a.pola.length);
+  return urut.find(x => new RegExp(`\\b${x.pola}\\b`).test(t))?.kode ?? null;
 }
 
 interface BarisMentah { uraian: string; kode: string; nilai: number; rumus: boolean }
@@ -252,10 +254,10 @@ function judulDi(teks: string[][], header: number, dua: boolean): string[] {
   return dua ? judulGabung(teks[header] ?? [], teks[header + 1] ?? []) : teks[header] ?? [];
 }
 
-function bacaSheet(grid: Grid, nama: string, paksa?: PetaRko): { hasil: ParseRkoResult; skor: number } {
+function bacaSheet(grid: Grid, nama: string, daftarKode: readonly string[], paksa?: PetaRko): { hasil: ParseRkoResult; skor: number } {
   const { teks, mentah } = grid;
   const source = `Sheet "${sanitizeImportText(nama)}"`;
-  const sumberSheet = sumberRkoDariNama(nama);
+  const sumberSheet = sumberRkoDariNama(nama, daftarKode);
   const warnings: string[] = [];
   const kosongPeta: PetaRko = { sheet: nama, header: 0, dua: false, uraian: 0, kode: null, pagu: null, bulan: KUNCI_BULAN.map(() => null) };
   const kosong = { hasil: { rows: [], warnings, sumberSheet, source, mapping: { uraian: '-', pagu: '-', bulan: [] }, peta: kosongPeta, kolom: [], kelompok: [] }, skor: 0 };
@@ -336,7 +338,7 @@ function bacaSheet(grid: Grid, nama: string, paksa?: PetaRko): { hasil: ParseRko
  * `paksa` = pemetaan yang dibetulkan pemakai di modal: sheet, baris judul, dan kolomnya
  * dipakai apa adanya, tanpa menebak lagi.
  */
-export async function parseRkoImport(buf: Buffer, paksa?: PetaRko): Promise<ParseRkoResult> {
+export async function parseRkoImport(buf: Buffer, daftarKode: readonly string[], paksa?: PetaRko): Promise<ParseRkoResult> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
   if ((wb.worksheets?.length ?? 0) > MAX_SHEETS) {
@@ -346,7 +348,7 @@ export async function parseRkoImport(buf: Buffer, paksa?: PetaRko): Promise<Pars
   if (paksa) {
     const ws = wb.worksheets.find(w => w.name === paksa.sheet);
     if (!ws) throw new Error(`Sheet "${sanitizeImportText(paksa.sheet)}" tidak ada di berkas ini.`);
-    const { hasil } = bacaSheet(sheetGrid(ws), ws.name, paksa);
+    const { hasil } = bacaSheet(sheetGrid(ws), ws.name, daftarKode, paksa);
     if (hasil.rows.length === 0) throw new Error('Dengan pemetaan ini tidak ada baris RKO terbaca — periksa kolom Nama rekening.');
     return hasil;
   }
@@ -355,7 +357,7 @@ export async function parseRkoImport(buf: Buffer, paksa?: PetaRko): Promise<Pars
   // yang barisnya banyak tidak boleh mengalahkan sheet RKO yang judulnya jelas.
   let terbaik: { hasil: ParseRkoResult; skor: number } | null = null;
   for (const ws of wb.worksheets) {
-    const b = bacaSheet(sheetGrid(ws), ws.name);
+    const b = bacaSheet(sheetGrid(ws), ws.name, daftarKode);
     if (b.hasil.rows.length === 0) continue;
     if (!terbaik || b.skor > terbaik.skor || (b.skor === terbaik.skor && b.hasil.rows.length > terbaik.hasil.rows.length)) terbaik = b;
   }

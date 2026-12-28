@@ -49,6 +49,7 @@ async function buatBerkas(sheet: string, header: string[], baris: string[][]): P
   return Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer);
 }
 
+const KODE = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
 const P = 'PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH PROVINSI';
 const K = 'Peningkatan Pelayanan BLUD';
 const S = 'Pelayanan dan Penunjang Pelayanan BLUD **';
@@ -62,7 +63,7 @@ bab('A. Berkas dengan judul "Sumber" (bukan "Sumber Anggaran")');
       ['1', P, K, S, 'Penyediaan Barang dan Jasa BLUD', 'Belanja Barang dan Jasa BLUD', 'BLUD'],
       ['2', P, K, S, 'Penyediaan Belanja Pegawai BLUD', 'Belanja Pegawai BLUD', 'BLUD'],
     ]);
-  const h = await parseRekeningImport(buf);
+  const h = await parseRekeningImport(buf, KODE);
   cek('jumlah baris', 2, h.rows.length);
   cek('sumber dari nama sheet', 'BLUD', h.sumberSheet);
   cek('baris 1 utuh',
@@ -79,7 +80,7 @@ bab('B. Berkas bergaya ekspor aplikasi ("Sumber Anggaran")');
   const buf = await buatBerkas('Rekening GAJI',
     ['No', 'Program', 'Kegiatan', 'Sub Kegiatan', 'Uraian SSK', 'Rekening Belanja', 'Sumber Anggaran'],
     [['1', P, 'Administrasi Keuangan Perangkat Daerah', 'Penyediaan Gaji dan Tunjangan ASN **', 'Penyediaan Gaji dan Tunjangan ASN', 'Belanja Gaji Pokok PNS', 'APBD']]);
-  const h = await parseRekeningImport(buf);
+  const h = await parseRekeningImport(buf, KODE);
   cek('jumlah baris', 1, h.rows.length);
   cek('sumber terbaca', 'GAJI', h.sumberSheet);
   cek('kolom Sumber Anggaran terbaca', 'APBD', h.rows[0].sumber_anggaran);
@@ -94,7 +95,7 @@ bab('B2. Unduhan dengan Jenis Belanja & Sub-jenis Belanja sebelum Rekening Belan
       ['1', P, 'Administrasi Keuangan Perangkat Daerah', 'Penyediaan Gaji dan Tunjangan ASN **', 'Penyediaan Gaji dan Tunjangan ASN', 'Pegawai', 'Gaji dan Tunjangan PNS', 'Belanja Gaji Pokok PNS', 'APBD'],
       ['2', P, 'Administrasi Keuangan Perangkat Daerah', 'Penyediaan Gaji dan Tunjangan ASN **', 'Penyediaan Gaji dan Tunjangan ASN', 'Pegawai', 'Gaji dan Tunjangan PNS', 'Belanja Tunjangan Keluarga PNS', 'APBD'],
     ]);
-  const h = await parseRekeningImport(buf);
+  const h = await parseRekeningImport(buf, KODE);
   cek('dua baris terbaca', 2, h.rows.length);
   cek('Rekening Belanja (bukan Jenis Belanja)', ['Belanja Gaji Pokok PNS', 'Belanja Tunjangan Keluarga PNS'], h.rows.map(r => r.uraian));
   cek('mapping uraian menunjuk kolom Rekening Belanja (H)', 'Kolom H', h.mapping.uraian);
@@ -108,7 +109,7 @@ bab('C. "Sub Kegiatan" tidak terbaca sebagai "Kegiatan"');
   const buf = await buatBerkas('Rekening',
     ['Program', 'Kegiatan', 'Sub Kegiatan', 'Uraian SSK', 'Rekening Belanja', 'Sumber'],
     [['PROG', 'KEG', 'SUB', 'SSK', 'REK', 'APBD']]);
-  const h = await parseRekeningImport(buf);
+  const h = await parseRekeningImport(buf, KODE);
   cek('tiap kolom mendarat di tempatnya',
     { program: 'PROG', kegiatan: 'KEG', subkegiatan: 'SUB', uraian_ssk: 'SSK', uraian: 'REK', sumber_anggaran: 'APBD' },
     h.rows[0]);
@@ -118,12 +119,14 @@ bab('C. "Sub Kegiatan" tidak terbaca sebagai "Kegiatan"');
   const buf = await buatBerkas('Rekening',
     ['Program', 'Kegiatan', 'Sub Kegiatan', 'Uraian SSK', 'Rekening Belanja', 'Sumber'],
     [['PROG', 'KEG', 'SUB', 'SSK', 'REK', 'APBD'], ['PROG', 'KEG', 'SUB', 'SSK-yatim', '', 'APBD']]);
-  const h = await parseRekeningImport(buf);
+  const h = await parseRekeningImport(buf, KODE);
   cek('baris tanpa Rekening Belanja dilewati', 1, h.rows.length);
   benar('dan dilaporkan, bukan hilang diam-diam', h.warnings.some(w => /Rekening Belanja kosong/.test(w)));
 }
-cek('sumberDariNama tahan nama panjang', 'PROMKES', sumberDariNama('REKENING_PROMKES_2026-09-02'));
-cek('sumberDariNama menolak yang bukan sumber', null, sumberDariNama('Sheet1'));
+cek('sumberDariNama tahan nama panjang', 'PROMKES', sumberDariNama('REKENING_PROMKES_2026-09-02', KODE));
+cek('sumberDariNama menolak yang bukan sumber', null, sumberDariNama('Sheet1', KODE));
+cek('sumberDariNama cocok dengan batas kata', 'BLUD', sumberDariNama('SSK BLUD 2026', KODE));
+cek('sumberDariNama membaca kode baru dari daftar terdaftar', 'KEGIATAN_X', sumberDariNama('SHEET KEGIATAN_X 2026', [...KODE, 'KEGIATAN_X']));
 
 // ── D. Pencocokan baru / sama / berubah / kembar ────────────────────────────
 bab('D. Pencocokan dengan tabel yang sedang dibuka');
@@ -332,7 +335,7 @@ bab('G. Berkas asli di folder Downloads (dilewati kalau tidak ada)');
   for (const [sumber, path, jml] of asli) {
     if (!fs.existsSync(path)) continue;
     ada++;
-    const h = await parseRekeningImport(fs.readFileSync(path));
+    const h = await parseRekeningImport(fs.readFileSync(path), KODE);
     cek(`${sumber}: jumlah baris`, jml, h.rows.length);
     cek(`${sumber}: sumber terbaca dari sheet`, sumber, h.sumberSheet);
     benar(`${sumber}: semua baris punya Rekening Belanja`, h.rows.every(r => !!r.uraian));

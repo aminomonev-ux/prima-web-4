@@ -3,6 +3,7 @@
 
 import { sql, withTransaction, type TxSql } from './db';
 import type { SumberSSK } from './kinerja';
+import { kunciSumberAktif } from './kinerja-sumber';
 
 export interface KelompokRekeningRow {
   id: number;
@@ -45,29 +46,34 @@ export async function createKelompokRekeningRow(
   tahun: string, sumber: SumberSSK, nama: string,
   uraianSsk: string | null, urut: number | null, userId: number,
 ): Promise<number> {
-  const [dup] = await sql`
-    SELECT id FROM kinerja_kelompok_rekening
-    WHERE tahun = ${tahun} AND sumber = ${sumber} AND nama = ${nama} LIMIT 1
-  ` as { id: unknown }[];
-  if (dup) throw new KinerjaKelompokRekeningDuplikatError(nama);
-  let urutPakai = urut;
-  if (urutPakai == null) {
-    const [mx] = await sql`
-      SELECT COALESCE(MAX(urut), 0) + 1 AS next
-      FROM kinerja_kelompok_rekening WHERE tahun = ${tahun} AND sumber = ${sumber}
-    ` as { next: unknown }[];
-    urutPakai = Number(mx?.next ?? 1);
-  }
+  let id = 0;
   try {
-    const [r] = await sql`
-      INSERT INTO kinerja_kelompok_rekening (tahun, sumber, nama, uraian_ssk, urut, created_by, updated_by)
-      VALUES (${tahun}, ${sumber}, ${nama}, ${uraianSsk}, ${urutPakai}, ${userId}, ${userId})
-    ` as { insertId: number }[];
-    return Number(r?.insertId ?? 0);
+    await withTransaction(async ({ tx }) => {
+      await kunciSumberAktif(tx, sumber);
+      const [dup] = await tx`
+        SELECT id FROM kinerja_kelompok_rekening
+        WHERE tahun = ${tahun} AND sumber = ${sumber} AND nama = ${nama} LIMIT 1
+      ` as { id: unknown }[];
+      if (dup) throw new KinerjaKelompokRekeningDuplikatError(nama);
+      let urutPakai = urut;
+      if (urutPakai == null) {
+        const [mx] = await tx`
+          SELECT COALESCE(MAX(urut), 0) + 1 AS next
+          FROM kinerja_kelompok_rekening WHERE tahun = ${tahun} AND sumber = ${sumber}
+        ` as { next: unknown }[];
+        urutPakai = Number(mx?.next ?? 1);
+      }
+      const [r] = await tx`
+        INSERT INTO kinerja_kelompok_rekening (tahun, sumber, nama, uraian_ssk, urut, created_by, updated_by)
+        VALUES (${tahun}, ${sumber}, ${nama}, ${uraianSsk}, ${urutPakai}, ${userId}, ${userId})
+      ` as { insertId: number }[];
+      id = Number(r?.insertId ?? 0);
+    });
   } catch (e) {
     if ((e as { code?: string }).code === 'ER_DUP_ENTRY') throw new KinerjaKelompokRekeningDuplikatError(nama);
     throw e;
   }
+  return id;
 }
 
 export async function updateKelompokRekeningRow(
@@ -81,6 +87,7 @@ export async function updateKelompokRekeningRow(
         SELECT nama, tahun, sumber, urut FROM kinerja_kelompok_rekening WHERE id = ${id} FOR UPDATE
       ` as { nama: unknown; tahun: unknown; sumber: unknown; urut: unknown }[];
       if (!row) throw new KinerjaKelompokRekeningTidakAdaError();
+      await kunciSumberAktif(tx, String(row.sumber));
       const [dup] = await tx`
         SELECT id FROM kinerja_kelompok_rekening
         WHERE tahun = ${String(row.tahun)} AND sumber = ${String(row.sumber)} AND nama = ${nama} AND id <> ${id} LIMIT 1
@@ -106,9 +113,10 @@ export async function deleteKelompokRekeningRow(id: number): Promise<{ nama: str
   let hasil: { nama: string } | null = null;
   await withTransaction(async ({ tx }) => {
     const [row] = await tx`
-      SELECT nama FROM kinerja_kelompok_rekening WHERE id = ${id} FOR UPDATE
-    ` as { nama: unknown }[];
+      SELECT nama, sumber FROM kinerja_kelompok_rekening WHERE id = ${id} FOR UPDATE
+    ` as { nama: unknown; sumber: unknown }[];
     if (!row) throw new KinerjaKelompokRekeningTidakAdaError();
+    await kunciSumberAktif(tx, String(row.sumber));
     await tx`DELETE FROM kinerja_kelompok_rekening WHERE id = ${id}`;
     hasil = { nama: String(row.nama) };
   });

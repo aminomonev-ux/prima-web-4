@@ -13,7 +13,8 @@ import { barisRenaksiPembanding } from './renaksi-pagu';
 import { acquireBludLock, bumpBludVersion } from './locks';
 import { daftarIndikatorRenaksi } from './kinerja-indikator';
 import { idIndikatorTunggal, indikatorSubKegiatanUntukJalur, indikatorSahUntukJalur } from '@/lib/kinerja/indikator-renaksi';
-import { SUMBER_LIST, kunciVersiSsk, KinerjaMasterTidakAdaError, type MasterTipe, type SumberSSK } from './kinerja';
+import { kunciVersiSsk, KinerjaMasterTidakAdaError, type MasterTipe, type SumberSSK } from './kinerja';
+import { kunciSumber, sumberTerdaftar } from './kinerja-sumber';
 import { REALISASI_LOCK_ENTITY, realisasiLockKey } from '@/lib/kinerja/tutup-bulan';
 import {
   rencanaUbahMaster, jalarkanKeBaris, kelompokkanNilai, rencanaRapikanBintang, rapikanBarisNama,
@@ -103,8 +104,10 @@ async function wariskanTanda(
  */
 async function kunciTahun(tx: TxSql, tahun: string): Promise<void> {
   await acquireBludLock(tx, MASTER_LOCK_ENTITY, tahun);
-  for (const s of SUMBER_LIST) await kunciVersiSsk(tx, tahun, s);
-  for (const s of SUMBER_LIST) await acquireBludLock(tx, REALISASI_LOCK_ENTITY, realisasiLockKey(tahun, s));
+  const semua = await sumberTerdaftar(tx);
+  for (const s of semua) await kunciSumber(tx, s);
+  for (const s of semua) await kunciVersiSsk(tx, tahun, s);
+  for (const s of semua) await acquireBludLock(tx, REALISASI_LOCK_ENTITY, realisasiLockKey(tahun, s));
 }
 
 async function tulisMaster(tx: TxSql, tulis: readonly EntriMaster[], hapus: readonly number[]): Promise<void> {

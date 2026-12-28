@@ -17,6 +17,8 @@ import { kunciTahunRenaksi } from './rencana-aksi';
 import { pagarPaguRekening, pagarPaguRenaksi, potretPaguRekening, potretPaguRenaksi } from './pagu-renaksi-rko';
 import type { PelanggaranPagu } from '@/lib/kinerja/pagu-renaksi';
 import { pilihVersiAgregat } from '@/lib/kinerja/versi';
+import { daftarSumber, kunciSumber, kunciSumberAktif } from './kinerja-sumber';
+import type { SumberSSK } from '@/app/(dashboard)/kinerja/_types';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
 import { isiDefaultIndikatorRenaksi } from './kinerja-indikator';
 import { bandingRealisasi, pelanggaranBulanTertutup, type BarisBanding, type RingkasBulan } from '@/lib/kinerja/banding-realisasi';
@@ -35,10 +37,8 @@ import { pastikanKelompokRekeningSah } from './kinerja-kelompok-rekening';
 export { KinerjaKelompokRekeningTidakAdaError, KinerjaKelompokRekeningDuplikatError } from './kinerja-kelompok-rekening';
 export type { JenisKelompokBelanja, KelompokBelanjaRingkas };
 
-export type SumberSSK = 'GAJI' | 'BLUD' | 'HARLEP' | 'PROMKES' | 'SARPRAS' | 'OBAT' | 'PEMELIHARAAN' | 'PEMBANGUNAN';
+export type { SumberSSK };
 export type MasterTipe = 'program' | 'kegiatan' | 'subkegiatan' | 'uraian_ssk' | 'sumber_anggaran';
-
-export const SUMBER_LIST: SumberSSK[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
 export const MONTHS_KEYS = ['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'] as const;
 export type MonthKey = typeof MONTHS_KEYS[number];
 
@@ -130,20 +130,23 @@ export async function createMasterRow(
   programRef?: string | null, kegiatanRef?: string | null, subkegiatanRef?: string | null,
   asal: AsalMaster = 'MANUAL', renaksiIndikatorId: number | null = null,
 ) {
-  const [mx] = await sql`
-    SELECT COALESCE(MAX(urut), 0) + 1 AS next
-    FROM kinerja_master WHERE tahun = ${tahun} AND tipe = ${tipe}
-  ` as { next: number }[];
-  const urut = Number(mx?.next ?? 1);
   const pRef = (['kegiatan','subkegiatan','uraian_ssk'].includes(tipe) && programRef) ? programRef : null;
   const kRef = (['subkegiatan','uraian_ssk'].includes(tipe) && kegiatanRef) ? kegiatanRef : null;
   const sRef = (tipe === 'uraian_ssk' && subkegiatanRef) ? subkegiatanRef : null;
   const indikatorId = tipe === 'uraian_ssk' ? renaksiIndikatorId : null;
-  const [r] = await sql`
-    INSERT INTO kinerja_master (tahun, tipe, sumber, nama, program_ref, kegiatan_ref, subkegiatan_ref, urut, created_by, asal, renaksi_indikator_id)
-    VALUES (${tahun}, ${tipe}, ${sumber}, ${nama}, ${pRef}, ${kRef}, ${sRef}, ${urut}, ${userId}, ${asal}, ${indikatorId})
-  ` as { insertId: number }[];
-  return r?.insertId;
+  return await withTransaction(async ({ tx }) => {
+    if (sumber) await kunciSumber(tx, sumber);
+    const [mx] = await tx`
+      SELECT COALESCE(MAX(urut), 0) + 1 AS next
+      FROM kinerja_master WHERE tahun = ${tahun} AND tipe = ${tipe}
+    ` as { next: number }[];
+    const urut = Number(mx?.next ?? 1);
+    const [r] = await tx`
+      INSERT INTO kinerja_master (tahun, tipe, sumber, nama, program_ref, kegiatan_ref, subkegiatan_ref, urut, created_by, asal, renaksi_indikator_id)
+      VALUES (${tahun}, ${tipe}, ${sumber}, ${nama}, ${pRef}, ${kRef}, ${sRef}, ${urut}, ${userId}, ${asal}, ${indikatorId})
+    ` as { insertId: number }[];
+    return r?.insertId;
+  });
 }
 
 // T12: baris master yang tidak ada dulu dijawab "berhasil" — UPDATE 0 baris tidak
@@ -504,6 +507,7 @@ export async function saveRekeningBatch(
   let paguDitembus: PelanggaranPagu[] = [];
   // PERF-C1: DELETE + bulk INSERT dalam transaction (atomicity + 1 round-trip)
   await withTransaction(async ({ tx, conn }) => {
+    await kunciSumberAktif(tx, sumber);
     // L84: kunci tahun Renaksi (pagar pagu Rencana Aksi, urutan sama dengan Simpan RKO), lalu
     // gembok RKO & Realisasi sumber ini, urutan sama dengan Simpan RKO dan Master menjalar.
     // Rekening sendiri tetap tanpa angka kunci optimistik.
@@ -745,6 +749,7 @@ export async function buatVersiPerubahan(
   let difoto: number | null = null;
   try {
     await withTransaction(async ({ tx, conn }) => {
+      await kunciSumberAktif(tx, sumber);
       // L84: snapshot baca-konsisten lahir di SELECT biasa yang pertama, jadi kunci
       // yang diambil sesudah `MAX(versi_seq)` cuma menjaga angka yang sudah basi.
       // Gembok realisasi ikut (urutan sama dengan Simpan Rekening & Master menjalar):
@@ -1022,6 +1027,7 @@ export async function saveSskBatch(
   const lockKey = `${tahun}:${sumber}:${versiTipe}:${versiSeq}`;
 
   return await withTransaction(async ({ tx, conn }) => {
+    await kunciSumberAktif(tx, sumber);
     // Kunci tahun Renaksi PERTAMA: pagar pagu Rencana Aksi menilai SEMUA tab RKO setahun + pagu
     // Renaksi, jadi simpanan tab lain & Simpan pagu Renaksi harus antre di belakangnya (pagu-renaksi-rko.ts).
     // Lalu kunci (tahun, sumber) — sama dengan "Buat Perubahan" — supaya pagar MURNI di bawah
@@ -1208,6 +1214,7 @@ export async function saveNomenBatch(
   force = false,
 ) {
   await withTransaction(async ({ tx, conn }) => {
+    await kunciSumberAktif(tx, sumber);
     const [ada] = await tx`
       SELECT COUNT(*) AS n FROM kinerja_realisasi_nomen WHERE tahun = ${tahun} AND sumber = ${sumber}
     ` as { n: unknown }[];
@@ -1463,6 +1470,7 @@ export async function saveRealisasiBatch(
   const lockKey = realisasiLockKey(tahun, sumber);
   let hasil: HasilSimpanRealisasi = { tidakBerubah: true, perBulan: [] };
   await withTransaction(async ({ tx, conn }) => {
+    await kunciSumberAktif(tx, sumber);
     // Gembok SELALU diambil, bukan hanya saat `expected_version` dikirim: Tutup Bulan
     // memakai gembok yang sama, dan pagar bulan tertutup di bawah hanya berarti kalau
     // tidak ada yang bisa menutup bulan di sela pembacaannya. INSERT IGNORE dulu (L69-a).
@@ -1888,7 +1896,7 @@ export async function getLaporanData(tahun: string, sumber: SumberSSK): Promise<
 /**
  * C-PERF-1 (audit Tahap 12): getLaporanSemua N+1 fix.
  *
- * Sebelumnya: Promise.all(SUMBER_LIST.map(s => getLaporanData(tahun, s)))
+ * Sebelumnya: Promise.all(daftar sumber tetap.map(s => getLaporanData(tahun, s)))
  *   → 5 sumber × 4 query = 20 round-trip ke DB.
  * Sekarang: 4 aggregate query dengan GROUP BY sumber → 4 round-trip total,
  *   independen jumlah sumber. ~5× lebih cepat untuk endpoint /api/kinerja/laporan
@@ -1902,6 +1910,8 @@ interface AgregatSskSumber {
 }
 
 export async function getLaporanSemua(tahun: string): Promise<LaporanSumber[]> {
+  const kodeAktif = (await daftarSumber()).map(s => s.kode);
+  if (kodeAktif.length === 0) return [];
   // Query 1: agregat SSK per sumber+versi → pilih versi aktif per sumber (#1)
   // A9: calonnya TANPA saringan, angkanya yang disaring — lihat `pilihVersiAgregat`.
   const sskRows = await sql`
@@ -1960,7 +1970,7 @@ export async function getLaporanSemua(tahun: string): Promise<LaporanSumber[]> {
   const bulanBySumber = new Map<string, Map<number, { keu: number; fis: number }>>();
   const yatimBySumber = new Map<string, LaporanYatim>();
 
-  for (const sumber of SUMBER_LIST) {
+  for (const sumber of kodeAktif) {
     const penyaring = buatPenyaringYatim(aktifSemua);
     const perBulan  = new Map<number, { keu: number; fis: number }>();
     let keuTotal = 0, fisTotal = 0, bulanTerakhir = 0;
@@ -2010,8 +2020,8 @@ export async function getLaporanSemua(tahun: string): Promise<LaporanSumber[]> {
 
   const target = await targetBulanan(tahun, new Map([...sskBySumber].map(([s, a]) => [s, a.versi_aktif])));
 
-  // Assemble per sumber — pastikan urutan sama dengan SUMBER_LIST (deterministic)
-  return SUMBER_LIST.map(sumber => {
+  // Assemble per sumber — pastikan urutan sama dengan daftar aktif (deterministic)
+  return kodeAktif.map(sumber => {
     const ssk: AgregatSskSumber = sskBySumber.get(sumber)
       ?? { total_pagu: 0, total_target_fisik: 0, versi_aktif: null, versi_dinolkan: false };
     const real = realBySumber.get(sumber) ?? { total_real_keuangan: 0, total_real_fisik: 0, bulan_terakhir: 0 };
@@ -2042,6 +2052,13 @@ export async function getLaporanSemua(tahun: string): Promise<LaporanSumber[]> {
 // ─── Dashboard KPI ────────────────────────────────────────────────────────────
 
 export async function getKinerjaKpi(tahun: string) {
+  const aktif = await daftarSumber();
+  const kodeAktif = aktif.map(s => s.kode);
+  const himpunanAktif = new Set(kodeAktif);
+  if (kodeAktif.length === 0) return {
+    total_pagu: 0, total_ssk_rows: 0, total_rekening: 0, total_real_keuangan: 0,
+    sumber_dinolkan: [], pct_serapan: 0, pagu_per_sumber: {}, yatim: yatimKosong(),
+  };
   // #1: agregat per sumber+versi → pilih versi aktif per sumber, baru dijumlah.
   // Tanpa ini pagu & jumlah baris terhitung ganda begitu ada versi PERUBAHAN.
   // A9: calonnya TANPA saringan, angkanya yang disaring — lihat `pilihVersiAgregat`.
@@ -2063,10 +2080,12 @@ export async function getKinerjaKpi(tahun: string) {
     kpiVersiBySumber.get(key)!.push(r);
   }
   const perSumber: { sumber: SumberSSK; pagu: number; rows: number; dinolkan: boolean }[] = [];
-  for (const [key, list] of kpiVersiBySumber) {
+  for (const kode of kodeAktif) {
+    const list = kpiVersiBySumber.get(kode);
+    if (!list) continue;
     const { agregat, dinolkan } = pilihVersiAgregat(list);
     perSumber.push({
-      sumber:   key as SumberSSK,
+      sumber:   kode as SumberSSK,
       pagu:     Number(agregat?.pagu ?? 0),
       rows:     Number(agregat?.baris_aktif ?? 0),
       dinolkan,
@@ -2078,7 +2097,7 @@ export async function getKinerjaKpi(tahun: string) {
   };
 
   const [rek] = await sql`
-    SELECT COUNT(*) AS total_rekening FROM kinerja_rekening WHERE tahun = ${tahun}
+    SELECT COUNT(*) AS total_rekening FROM kinerja_rekening WHERE tahun = ${tahun} AND sumber IN (${kodeAktif})
   ` as { total_rekening: unknown }[];
 
   // A2: dikelompokkan sampai `ssk_canonical_id` supaya realisasi yatim bisa
@@ -2097,9 +2116,10 @@ export async function getKinerjaKpi(tahun: string) {
   const penyaring = buatPenyaringYatim(await canonicalAktifKinerja(tahun));
   let total_real_keuangan = 0;
   for (const r of realDetail) {
+    if (!himpunanAktif.has(String(r.sumber))) continue;
     const keu = Number(r.keu ?? 0);
     if (!penyaring.pakai(String(r.sumber), String(r.ssk_canonical_id ?? ''), keu,
-                         Number(r.baris ?? 0), String(r.keterangan ?? ''))) continue;
+                         Number(r.baris ?? 0), String(r.keterangan ?? ''))) { continue; }
     total_real_keuangan += keu;
   }
 

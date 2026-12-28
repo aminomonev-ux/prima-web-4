@@ -1449,7 +1449,7 @@ console.log('\n-- AA. A5 & A7: satu pernyataan, dan satu aturan versi ---------'
   ok('AA16 satu pernyataan ber-VALUES ?', /VALUES \?/.test(im));
   // `conn.query`, bukan `tx`/`execute`: ekspansi `VALUES ?` butuh non-prepared.
   ok('AA17 lewat conn.query, bukan jalur prepared', /await conn\.query\(/.test(im));
-  ok('AA18 masih di dalam transaksi', /withTransaction\(async \(\{ conn \}\)/.test(im));
+  ok('AA18 masih di dalam transaksi', /withTransaction\(async \(\{\s*(?:tx,\s*)?conn\s*\}\)/.test(im));
   // Upsert-nya WAJIB tetap ada: uq_krm_tahun_ket membuat pemetaan ulang
   // keterangan yang sama jadi INSERT yang gagal, bukan pembaruan.
   ok('AA19 ON DUPLICATE KEY UPDATE dipertahankan', /ON DUPLICATE KEY UPDATE/.test(im));

@@ -4,7 +4,8 @@ import { getNomenRows, saveNomenBatch, KinerjaReplaceSafetyError } from '@/lib/d
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, NomenBodySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber, sumberUntukBaca } from '../../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -22,7 +23,8 @@ export async function GET(req: NextRequest) {
   });
   if (!q.success) return NextResponse.json({ ok: false, message: 'Parameter tidak valid: ' + q.error.issues[0].message }, { status: 400 });
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
-  const sumber = q.data.sumber ?? 'GAJI';
+  const sumber = await sumberUntukBaca(q.data.sumber);
+  if (sumber instanceof NextResponse) return sumber;
 
   const rows = await getNomenRows(tahun, sumber);
   return NextResponse.json({ ok: true, rows });
@@ -44,8 +46,11 @@ export async function PUT(req: NextRequest) {
   const { tahun, sumber, rows, force } = parsed.data;
 
   try {
+    await pastikanSumberAktif(sumber);
     await saveNomenBatch(tahun, sumber, rows, session.userId, force ?? false);
   } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
     if (err instanceof KinerjaReplaceSafetyError) {
       return NextResponse.json(
         { ok: false, code: 'PENURUNAN_DRASTIS', message: err.message, existing: err.existing, incoming: err.incoming },

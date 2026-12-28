@@ -17,7 +17,8 @@ import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, TahunSchema, SumberSchema, VersiTipeSchema, VersiSeqSchema } from '@/lib/data/kinerja-schemas';
 import { buatVersiPerubahan, KinerjaVersiSumberKosongError, KinerjaVersiBentrokError } from '@/lib/data/kinerja';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 
 const BodySchema = z.object({
   tahun:           TahunSchema,
@@ -48,8 +49,11 @@ export async function POST(req: NextRequest) {
 
   let hasil: Awaited<ReturnType<typeof buatVersiPerubahan>>;
   try {
+    await pastikanSumberAktif(sumber);
     hasil = await buatVersiPerubahan(tahun, sumber, from_versi_tipe, from_versi_seq, session.userId);
   } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     if (e instanceof KinerjaVersiSumberKosongError) {
       return NextResponse.json({ ok: false, message: e.message }, { status: 404 });
     }

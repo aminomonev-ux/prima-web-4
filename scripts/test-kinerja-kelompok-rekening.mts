@@ -349,7 +349,9 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     canonical_id: 'x', program: 'Program X', kegiatan: 'Kegiatan X', subkegiatan: 'Sub X',
     uraian_ssk: 'SSK X', uraian: 'Rek X', pagu: 100, months: null,
   };
+  const daftarSumberUji = { ok: true as const, sumber: [{ kode: 'GAJI', nama: 'GAJI', warna: '#2563eb', urut: 1, aktif: true }] };
   const ambilDengan = (adaMaster: boolean): AmbilJson => async (url) => {
+    if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') return daftarSumberUji;
     if (url.includes('/kelompok-rekening')) {
       return { ok: true, rows: adaMaster ? [{ id: 1, nama: 'Belanja Pegawai', urut: 1 }] : [] };
     }
@@ -390,6 +392,7 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
   const itemBerGrup: ItemSskAktif = { ...itemTanpaKel,
     kelompok_rekening_nama: 'Belanja Pegawai', kelompok_rekening_urut: 1 };
   const ambilBerGrup: AmbilJson = async (url) => {
+    if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') return daftarSumberUji;
     if (url.includes('/kelompok-rekening')) {
       return { ok: true, rows: [{ id: 1, nama: 'Belanja Pegawai', urut: 1 }] };
     }
@@ -410,6 +413,7 @@ const tanpaKomentar = (s: string) => s.replace(/--[^\n]*/g, '');
     && !tarikKelProgram.baris.some(b => b.label === 'Belanja Pegawai')
     && !tarikKelSemua.catatan.some(c => c.includes('tidak diterapkan')));
   const ambilYatim: AmbilJson = async (url) => {
+    if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') return daftarSumberUji;
     if (url.includes('/realisasi') && new URL(url, 'http://x').searchParams.get('sumber') === 'GAJI') {
       return { ok: true, rows: [{ bulan: 1, ssk_canonical_id: 'YATIM', keterangan: 'Rek Yatim', real_fisik: 1, real_keuangan: 1000 }],
         itemSsk: [itemBerGrup], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } };

@@ -5,13 +5,11 @@
 // duplicate.
 
 import type {
-  SumberSSK, MasterTipe, MonthKey, SskMonths,
+  MasterTipe, MonthKey, SskMonths,
   RekForm, RealRow, CrrRow, PendRow,
 } from './_types';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
-
-export const SUMBER_LIST: SumberSSK[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
 
 export const MONTHS_KEYS: MonthKey[] = ['jan','feb','mar','apr','mei','jun','jul','agu','sep','okt','nov','des'];
 export const MONTH_LABELS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
@@ -19,18 +17,6 @@ export const MONTH_SHORT  = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Se
 
 // Label CRR per bulan (sama dengan MONTH_LABELS tapi dipakai khusus tabel CRR).
 export const CRR_BULAN_LABELS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
-
-export const SSK_THEME: Record<SumberSSK, { color: string; grad: string; gradActive: string; label: string }> = {
-  GAJI:    { color:'#2563eb', grad:'linear-gradient(135deg,#2563eb,#1d4ed8)', gradActive:'linear-gradient(135deg,#1855bb,#1045a0)', label:'SSK GAJI' },
-  BLUD:    { color:'#16a34a', grad:'linear-gradient(135deg,#16a34a,#065f46)', gradActive:'linear-gradient(135deg,#16a34a,#065f46)', label:'SSK BLUD' },
-  HARLEP:  { color:'#f97316', grad:'linear-gradient(135deg,#f97316,#c2410c)', gradActive:'linear-gradient(135deg,#f97316,#c2410c)', label:'SSK HARLEP' },
-  PROMKES: { color:'#7c3aed', grad:'linear-gradient(135deg,#7c3aed,#6d28d9)', gradActive:'linear-gradient(135deg,#7c3aed,#6d28d9)', label:'SSK PROMKES' },
-  SARPRAS: { color:'#0891b2', grad:'linear-gradient(135deg,#0891b2,#155e75)', gradActive:'linear-gradient(135deg,#0891b2,#155e75)', label:'SSK SARPRAS' },
-  // 3 sumber baru — warna pakai design token (primary / action-warning / action-purple)
-  OBAT:         { color:'#EF9F27', grad:'linear-gradient(135deg,#EF9F27,#C77F0E)', gradActive:'linear-gradient(135deg,#EF9F27,#C77F0E)', label:'SSK OBAT' },
-  PEMELIHARAAN: { color:'#BA7517', grad:'linear-gradient(135deg,#BA7517,#8B5710)', gradActive:'linear-gradient(135deg,#BA7517,#8B5710)', label:'SSK PEMELIHARAAN' },
-  PEMBANGUNAN:  { color:'#7C5CFC', grad:'linear-gradient(135deg,#7C5CFC,#5E40D9)', gradActive:'linear-gradient(135deg,#7C5CFC,#5E40D9)', label:'SSK PEMBANGUNAN' },
-};
 
 export const MASTER_TIPE_LIST: { tipe: MasterTipe; label: string; hasSumber: boolean }[] = [
   { tipe: 'program',         label: 'Program',          hasSumber: false },

@@ -15,10 +15,11 @@ import { sql, withTransaction } from '@/lib/data/db';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, TahunSchema, SumberSchema, VersiTipeSchema, VersiSeqSchema } from '@/lib/data/kinerja-schemas';
 import { pickVersiAktif } from '@/lib/kinerja/versi';
-import { kinerjaMati, tolakKecualiEdit, tolakKecualiLihat } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, tolakKecualiLihat, sumberUntukBaca, jawabGalatSumber } from '../_guard';
 import { hasAppAccess } from '@/lib/security/guard';
 import { bolehBatalkanFinal } from '@/lib/constants';
 import { acquireBludLock } from '@/lib/data/locks';
+import { kunciSumber } from '@/lib/data/kinerja-sumber';
 import { REALISASI_LOCK_ENTITY, realisasiLockKey, samaVersi } from '@/lib/kinerja/tutup-bulan';
 import { adaBulanTertutup, versiTerbaruSsk, buangTutupVersi } from '@/lib/kinerja/tutup-bulan-data';
 import { buangFotoTakFinal } from '@/lib/kinerja/foto-realisasi-data';
@@ -71,7 +72,10 @@ export async function POST(req: NextRequest) {
   let deletedRealisasi = 0;
 
   try {
+  const cek = await sumberUntukBaca(sumber);
+  if (cek instanceof NextResponse) return cek;
   await withTransaction(async ({ tx }) => {
+    await kunciSumber(tx, sumber);
     // L84: gembok PERTAMA, urutan sama dengan Buat Perubahan (versi → realisasi). Reset RKO
     // ikut memegang gembok realisasi karena tutupan & foto versi yang dihapus ikut dibuang.
     if (scope !== 'realisasi') await kunciVersiSsk(tx, tahun, sumber);
@@ -169,6 +173,8 @@ export async function POST(req: NextRequest) {
         message: `Realisasi ${sumber} ${tahun} punya bulan yang sudah ditutup. Buka dulu bulannya di layar Realisasi (mulai dari bulan terakhir), baru Reset.`,
       }, { status: 409 });
     }
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     throw e;
   }
 
@@ -207,6 +213,8 @@ export async function GET(req: NextRequest) {
   if (!tahun.success || !sumber.success) {
     return NextResponse.json({ ok: false, message: 'Parameter tidak valid' }, { status: 400 });
   }
+  const cek = await sumberUntukBaca(sumber.data);
+  if (cek instanceof NextResponse) return cek;
 
   const [sskCount, realisasiCount, versiList, realisasiPerVersi] = await Promise.all([
     sql`SELECT COUNT(*) AS cnt FROM kinerja_ssk WHERE tahun = ${tahun.data} AND sumber = ${sumber.data}` as unknown as Promise<{ cnt: unknown }[]>,

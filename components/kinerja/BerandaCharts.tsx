@@ -12,32 +12,21 @@ import {
 import { BarChart3, Loader2 } from 'lucide-react'
 import { targetBerlaku } from '@/lib/kinerja/pendapatan-perubahan'
 import { tulisTetap } from '@/lib/shared/desimal'
+import { temaSumber, type Sumber } from '@/lib/kinerja/sumber'
 
 interface Props {
   tahun:    string
   isLight:  boolean
+  daftarSumber: Sumber[]
 }
 
 interface PendRow { keterangan: string; target: number; target_perubahan?: number | null; realisasi: number; capaian_pct: number }
 interface LaporanTrend { bulan: number; real_keuangan: number; akum_keuangan: number }
 interface LaporanSumber { sumber: string; total_pagu: number; total_real_keuangan: number; trend: LaporanTrend[]; target_bulan?: number[] }
 
-type Sumber = 'GAJI' | 'BLUD' | 'HARLEP' | 'PROMKES' | 'SARPRAS' | 'OBAT' | 'PEMELIHARAAN' | 'PEMBANGUNAN'
-const SUMBER_LIST: Sumber[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN']
 const BULAN_LABEL = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des']
-
-// Target & Realisasi pakai HUE BEDA total (complementary), bukan light/dark shade dari hue sama
-const SUMBER_COLOR: Record<Sumber, { target: string; real: string }> = {
-  GAJI:    { target: '#F59E0B', real: '#7C3AED' }, // amber  vs violet
-  BLUD:    { target: '#F43F5E', real: '#10B981' }, // rose   vs emerald
-  HARLEP:  { target: '#3B82F6', real: '#F59E0B' }, // blue   vs amber
-  PROMKES: { target: '#14B8A6', real: '#EC4899' }, // teal   vs pink
-  SARPRAS: { target: '#F43F5E', real: '#06B6D4' }, // rose   vs cyan
-  // 3 sumber baru — pasangan target/real complementary, ambil dari design token + komplemen
-  OBAT:         { target: '#EF9F27', real: '#1D9E75' }, // primary amber  vs teal-green
-  PEMELIHARAAN: { target: '#BA7517', real: '#3B82F6' }, // warning brown  vs blue
-  PEMBANGUNAN:  { target: '#7C5CFC', real: '#F59E0B' }, // purple         vs amber
-}
+// Realisasi memakai token action-success untuk semua sumber.
+const WARNA_REAL = '#1D9E75'
 
 const fmtRpShort = (n: number): string => {
   if (n >= 1_000_000_000) return `${tulisTetap(n / 1_000_000_000, 1)} M`
@@ -47,7 +36,7 @@ const fmtRpShort = (n: number): string => {
 }
 const fmtRpFull = (n: number) => 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(n))
 
-export default function BerandaCharts({ tahun, isLight }: Props) {
+export default function BerandaCharts({ tahun, isLight, daftarSumber }: Props) {
   const [pendRows,    setPendRows]    = useState<PendRow[]>([])
   const [laporanData, setLaporanData] = useState<LaporanSumber[]>([])
   const [loading,     setLoading]     = useState(true)
@@ -164,25 +153,26 @@ export default function BerandaCharts({ tahun, isLight }: Props) {
 
       {/* ─── Chart per Sumber — Target SSK vs Realisasi per Bulan ──────────── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '14px' }}>
-        {SUMBER_LIST.map(s => {
-          const targetArr = laporanData.find(x => x.sumber === s)?.target_bulan ?? new Array(12).fill(0)
-          const realArr   = realBySumber[s]  ?? new Array(12).fill(0)
+        {daftarSumber.map(s => {
+          const kode = s.kode
+          const targetArr = laporanData.find(x => x.sumber === kode)?.target_bulan ?? new Array(12).fill(0)
+          const realArr   = realBySumber[kode]  ?? new Array(12).fill(0)
           const data = BULAN_LABEL.map((bln, i) => ({
             bulan: bln,
             Target:    targetArr[i] || 0,
             Realisasi: realArr[i]   || 0,
           }))
           const hasData = data.some(d => d.Target > 0 || d.Realisasi > 0)
-          const color = SUMBER_COLOR[s]
+          const warnaTarget = temaSumber(kode, daftarSumber).color
           return (
-            <div key={s} style={cardSx}>
+            <div key={kode} style={cardSx}>
               <div style={titleSx}>
-                <BarChart3 size="1em" style={{ marginRight: '8px', color: color.real, display: 'inline', verticalAlign: '-0.125em' }} />
-                {s} — Target vs Realisasi per Bulan
+                <BarChart3 size="1em" style={{ marginRight: '8px', color: warnaTarget, display: 'inline', verticalAlign: '-0.125em' }} />
+                {kode} — Target vs Realisasi per Bulan
               </div>
               {!hasData ? (
                 <div style={{ color: cTextSub, fontSize: '12px', padding: '24px', textAlign: 'center' }}>
-                  Belum ada data untuk {s} tahun {tahun}.
+                  Belum ada data untuk {kode} tahun {tahun}.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height={240}>
@@ -196,8 +186,8 @@ export default function BerandaCharts({ tahun, isLight }: Props) {
                       formatter={(v) => fmtRpFull(Number(v))}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="Target"    fill={color.target} radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Realisasi" fill={color.real}   radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Target"    fill={warnaTarget} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Realisasi" fill={WARNA_REAL}   radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}

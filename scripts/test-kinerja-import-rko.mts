@@ -42,6 +42,8 @@ function benar(n: string, syarat: boolean, catatan = '') {
 
 const BULAN_PANJANG = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 const BULAN_PENDEK  = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const KODE = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
+const parseRkoUji = (buf: Buffer, paksa?: import('../lib/kinerja/gabung-rko').PetaRko) => parseRkoImport(buf, KODE, paksa);
 
 /** Berkas bergaya sistem luar: persentase sebagai PECAHAN, tanpa kolom Uraian SSK. */
 async function berkasLuar(sheet: string, baris: { uraian: string; pagu: number; bulan: number[] }[]): Promise<Buffer> {
@@ -91,7 +93,7 @@ bab('A. Berkas gaya sistem luar (persentase pecahan)');
   const buf = await berkasLuar('RKO BLUD', [
     { uraian: 'Belanja Barang dan Jasa BLUD', pagu: 1_000_000, bulan: [100_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 900_000] },
   ]);
-  const h = await parseRkoImport(buf);
+  const h = await parseRkoUji(buf);
   cek('jumlah baris', 1, h.rows.length);
   cek('sumber dari nama sheet', 'BLUD', h.sumberSheet);
   cek('pagu terbaca', 1_000_000, h.rows[0].pagu);
@@ -114,7 +116,7 @@ bab('A. Berkas gaya sistem luar (persentase pecahan)');
     'Persentase Total', 'Total']);
   ws.addRow([1, 'Belanja X', 1000, ...Array.from({ length: 12 }, (_, i) => i === 0 ? [0.4, 400] : [0, 0]).flat(), 0.4, 400]);
   const out = await wb.xlsx.writeBuffer();
-  const h = await parseRkoImport(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
+  const h = await parseRkoUji(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
   cek('kolom persentase di depan tidak dipungut', 400, h.rows[0].months.jan);
   cek('kolom Total tidak dipungut jadi bulan', 1000, h.rows[0].pagu);
 }
@@ -129,7 +131,7 @@ bab('A. Berkas gaya sistem luar (persentase pecahan)');
   ws.addRow([1, 'REKAP-JANGAN-DIPAKAI', 'Belanja X', 1000,
     ...Array.from({ length: 12 }, (_, i) => i === 0 ? [400, 0.4] : [0, 0]).flat()]);
   const out = await wb.xlsx.writeBuffer();
-  const h = await parseRkoImport(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
+  const h = await parseRkoUji(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
   cek('nama baris tidak diambil dari kolom rekap', 'Belanja X', h.rows[0].uraian);
 }
 
@@ -139,7 +141,7 @@ bab('B. Berkas gaya ekspor aplikasi (ada kolom Uraian SSK)');
   const buf = await berkasApp('SSK GAJI', [
     { ssk: 'Penyediaan Gaji', uraian: 'Belanja Gaji Pokok PNS', pagu: 500, bulan: [100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 400] },
   ]);
-  const h = await parseRkoImport(buf);
+  const h = await parseRkoUji(buf);
   cek('jumlah baris', 1, h.rows.length);
   // "Uraian SSK" tidak boleh dipungut jadi kolom nama baris — di berkas ini ada dua
   // kolom yang sama-sama memuat kata "uraian".
@@ -225,8 +227,10 @@ cek('ribuan bertitik', 1234567, angkaRko('1.234.567'));
 cek('ribuan berkoma', 1234567, angkaRko('1,234,567'));
 cek('dalam kurung = negatif', -1234, angkaRko('(1.234)'));
 cek('kosong = 0', 0, angkaRko(''));
-cek('sumber dari nama berkas bergaris bawah', 'PROMKES', sumberRkoDariNama('RKO_PROMKES_2026-09-02'));
-cek('nama sheet tak dikenal', null, sumberRkoDariNama('Sheet1'));
+cek('sumber dari nama berkas bergaris bawah', 'PROMKES', sumberRkoDariNama('RKO_PROMKES_2026-09-02', KODE));
+cek('nama sheet tak dikenal', null, sumberRkoDariNama('Sheet1', KODE));
+cek('sumber cocok dengan batas kata', 'BLUD', sumberRkoDariNama('SSK BLUD 2026', KODE));
+cek('sumber membaca kode baru dari daftar terdaftar', 'KEGIATAN_X', sumberRkoDariNama('SHEET KEGIATAN_X 2026', [...KODE, 'KEGIATAN_X']));
 
 // ── F. Berkas asli pemakai (dilewati kalau tidak ada) ──────────────────────
 bab('F. Berkas RKO asli di folder Downloads');
@@ -240,7 +244,7 @@ bab('F. Berkas RKO asli di folder Downloads');
   for (const [sumber, path, jml, totalPagu] of asli) {
     if (!fs.existsSync(path)) continue;
     ada++;
-    const h = await parseRkoImport(fs.readFileSync(path));
+    const h = await parseRkoUji(fs.readFileSync(path));
     cek(`${sumber}: jumlah baris`, jml, h.rows.length);
     cek(`${sumber}: sumber terbaca`, sumber, h.sumberSheet);
     cek(`${sumber}: total pagu`, totalPagu, h.rows.reduce((s, r) => s + r.pagu, 0));
@@ -265,7 +269,7 @@ async function berkasGrid(baris: (string | number | { formula: string; result: n
 }
 const BLN_KEUANGAN = ['Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'Mei 2026', 'Juni 2026', 'Juli 2026', 'Agustus 2026', 'Sept 2026', 'Okt 2026', 'Nop 2026', 'Des 2026'];
 {
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Kode Rekening', 'Nama Rekening', 'DPA Perubahan', ...BLN_KEUANGAN, 'Total Belanja', 'Sisa Anggaran', 'Sumber Anggaran'],
     ['5.1.1.1.1.1', 'Gaji Pokok', 1200, ...Array(12).fill(100), 1200, 0, 'APBD'],
   ]));
@@ -279,7 +283,7 @@ const BLN_KEUANGAN = ['Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'Mei 2026'
 }
 {
   // Dua kolom sama-sama berbau pagu: istilah terkuat yang menang, bukan yang paling kiri.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Rekening Belanja', 'Anggaran', 'Pagu', 'Nama Rekening', ...BLN_KEUANGAN],
     ['salah', 1, 999, 'Belanja X', ...Array(12).fill(1)],
   ]));
@@ -288,7 +292,7 @@ const BLN_KEUANGAN = ['Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'Mei 2026'
 }
 {
   // "Sisa Anggaran" memuat kata anggaran DAN berada lebih kiri — tetap bukan pagu.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Uraian', 'Sisa Anggaran', 'Anggaran', ...BLN_KEUANGAN],
     ['Belanja X', 5, 1200, ...Array(12).fill(100)],
   ]));
@@ -296,7 +300,7 @@ const BLN_KEUANGAN = ['Jan 2026', 'Feb 2026', 'Mar 2026', 'Apr 2026', 'Mei 2026'
 }
 {
   // Kolom realisasi menyebut bulannya juga — bukan target, tidak boleh dipungut.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Uraian', 'Pagu', ...BULAN_PANJANG.flatMap(b => [`Realisasi ${b}`, `Target ${b}`])],
     ['Belanja X', 1200, ...Array.from({ length: 12 }, () => [7, 100]).flat()],
   ]));
@@ -313,7 +317,7 @@ bab('H. Judul dua baris');
   ws.mergeCells(1, 3, 1, 14);
   ws.addRow(['Belanja X', 1200, ...Array(12).fill(100)]);
   const out = await wb.xlsx.writeBuffer();
-  const h = await parseRkoImport(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
+  const h = await parseRkoUji(Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer));
   cek('judul dua baris: satu baris data', 1, h.rows.length);
   cek('judul dua baris: nama & pagu terbaca', ['Belanja X', 1200], [h.rows[0].uraian, h.rows[0].pagu]);
   cek('judul dua baris: Desember terbaca', 100, h.rows[0].months.des);
@@ -321,20 +325,20 @@ bab('H. Judul dua baris');
 }
 {
   // Baris kosong di atas judul satu baris tidak boleh membuatnya "dua baris".
-  const h = await parseRkoImport(await berkasGrid([[], ['Uraian', 'Pagu', ...BULAN_PENDEK], ['Belanja X', 12, ...Array(12).fill(1)]]));
+  const h = await parseRkoUji(await berkasGrid([[], ['Uraian', 'Pagu', ...BULAN_PENDEK], ['Belanja X', 12, ...Array(12).fill(1)]]));
   cek('baris kosong + judul = judul satu baris', [1, false], [h.peta.header, h.peta.dua]);
 }
 {
   // Judul laporan di atas judul kolom: digabung pun skornya sama — yang satu baris menang,
   // kalau tidak nama kolom di panel pemetaan berbunyi "RKO PERUBAHAN 2026 Uraian".
-  const h = await parseRkoImport(await berkasGrid([['RKO PERUBAHAN 2026'], ['Uraian', 'Pagu', ...BULAN_PENDEK], ['Belanja X', 12, ...Array(12).fill(1)]]));
+  const h = await parseRkoUji(await berkasGrid([['RKO PERUBAHAN 2026'], ['Uraian', 'Pagu', ...BULAN_PENDEK], ['Belanja X', 12, ...Array(12).fill(1)]]));
   cek('judul laporan + judul kolom = judul satu baris', [1, false, 'Uraian'], [h.peta.header, h.peta.dua, h.kolom[0]?.judul]);
 }
 
 bab('I. Baris kelompok dilewati');
 {
   const sum = (formula: string, result: number) => ({ formula, result });
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Nama Rekening', 'PAGU', ...BLN_KEUANGAN],
     ['BELANJA PEGAWAI', sum('B3+B6', 600), ...Array(12).fill(50)],
     ['BELANJA GAJI', sum('SUM(B4:B5)', 300), ...Array(12).fill(25)],
@@ -349,7 +353,7 @@ bab('I. Baris kelompok dilewati');
 }
 {
   // Rumus di sel pagu = tanda kuat, walau ditulis huruf biasa dan cuma satu anak.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Uraian', 'Pagu', ...BULAN_PENDEK],
     ['Belanja gaji', { formula: 'B3', result: 300 }, ...Array(12).fill(0)],
     ['Gaji pokok', 300, ...Array(12).fill(0)],
@@ -358,7 +362,7 @@ bab('I. Baris kelompok dilewati');
 }
 {
   // Kode lebih pendek dari kode baris sesudahnya = tanda kelompok, walau tanpa rumus & huruf biasa.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Kode Rekening', 'Uraian', 'Pagu', ...BULAN_PENDEK],
     ['5.1.1', 'Belanja gaji', 300, ...Array(12).fill(0)],
     ['5.1.1.01', 'Gaji pokok', 300, ...Array(12).fill(0)],
@@ -367,7 +371,7 @@ bab('I. Baris kelompok dilewati');
 }
 {
   // Kebetulan angka sama tanpa tanda apa pun dari berkasnya = BUKAN kelompok.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Uraian', 'Pagu', ...BULAN_PENDEK],
     ['Belanja A', 300, ...Array(12).fill(0)],
     ['Belanja B', 100, ...Array(12).fill(0)],
@@ -377,7 +381,7 @@ bab('I. Baris kelompok dilewati');
 }
 {
   // Berkas yang ditulis KAPITAL semua: kapital bukan tanda lagi.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['URAIAN', 'PAGU', ...BULAN_PENDEK],
     ['BELANJA A', 300, ...Array(12).fill(0)],
     ['BELANJA B', 100, ...Array(12).fill(0)],
@@ -387,7 +391,7 @@ bab('I. Baris kelompok dilewati');
 }
 {
   // Satu anak + tanda kapital saja (lemah) tidak cukup — dua rekening bisa bernilai sama.
-  const h = await parseRkoImport(await berkasGrid([
+  const h = await parseRkoUji(await berkasGrid([
     ['Uraian', 'Pagu', ...BULAN_PENDEK],
     ['TAPERA', 131, ...Array(12).fill(0)],
     ['Iuran lain', 131, ...Array(12).fill(0)],
@@ -470,13 +474,13 @@ bab('L. Pemetaan kolom dipaksa pemakai');
     ['Kode Rekening', 'Nama Rekening', 'DPA Perubahan', 'Nilai Lain', ...BLN_KEUANGAN],
     ['5.1', 'Gaji Pokok', 1200, 777, ...Array(12).fill(100)],
   ]);
-  const tebak = await parseRkoImport(buf);
-  const h = await parseRkoImport(buf, { ...tebak.peta, pagu: 3, bulan: tebak.peta.bulan.map((c, i) => (i === 11 ? null : c)) });
+  const tebak = await parseRkoUji(buf);
+  const h = await parseRkoUji(buf, { ...tebak.peta, pagu: 3, bulan: tebak.peta.bulan.map((c, i) => (i === 11 ? null : c)) });
   cek('pagu dari kolom yang dipilih pemakai', 777, h.rows[0].pagu);
   cek('bulan yang dikosongkan pemakai = 0', 0, h.rows[0].months.des);
   benar('kolom pilihan ditawarkan dengan judulnya', tebak.kolom.some(k => k.indeks === 3 && k.judul === 'Nilai Lain'));
   let galat = '';
-  try { await parseRkoImport(buf, { ...tebak.peta, sheet: 'Tidak Ada' }); } catch (e) { galat = (e as Error).message; }
+  try { await parseRkoUji(buf, { ...tebak.peta, sheet: 'Tidak Ada' }); } catch (e) { galat = (e as Error).message; }
   benar('sheet yang tidak ada ditolak dengan kalimatnya', /tidak ada di berkas/.test(galat), galat);
 }
 
@@ -489,7 +493,7 @@ bab('M. Bentuk kode — modal & route');
   benar('peringatan berkas Perubahan di versi MURNI', /\{berkasPerubahan && versiLabel === 'MURNI' && \(/.test(md));
   benar('pilihan pasangan diteruskan ke pencocok', /bandingkanRko\(rowsSekarang, rekeningRows, rowsBerkas, pasangan(?:, kelompokRekening)?\)/.test(md));
   benar('Timpa menyebut realisasi yang jadi yatim', /jadi yatim/.test(md));
-  benar('route memvalidasi pemetaan dengan Zod sebelum dipakai', /PetaRkoSchema\.safeParse\(json\)/.test(rt) && /parseRkoImport\(buf, paksa\)/.test(rt));
+  benar('route memvalidasi pemetaan dengan Zod sebelum dipakai', /PetaRkoSchema\.safeParse\(json\)/.test(rt) && /parseRkoImport\(buf, daftarKode, paksa\)/.test(rt));
 }
 
 // ── N. Berkas RKO keuangan asli (dilewati kalau tidak ada) ──────────────────
@@ -513,7 +517,7 @@ bab('N. Berkas "Belanja Pegawai Perubahan" asli di folder Downloads');
     if (!fs.existsSync(path)) continue;
     ada++;
     const nama = path.endsWith('(1).xlsx') ? 'berkas berkode' : 'berkas tanpa kode';
-    const h = await parseRkoImport(fs.readFileSync(path));
+    const h = await parseRkoUji(fs.readFileSync(path));
     cek(`${nama}: 15 rekening, 3 kelompok dilewati`, [15, 3], [h.rows.length, h.kelompok.length]);
     cek(`${nama}: total pagu = DPA Perubahan`, 59_126_735_000, h.rows.reduce((s, r) => s + r.pagu, 0));
     cek(`${nama}: jumlah bulan = pagu di semua baris (September terbaca)`, 0,

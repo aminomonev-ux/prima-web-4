@@ -14,7 +14,8 @@ import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import { ChevronDown, Printer, BarChart3, GitBranch } from 'lucide-react';
 import type { SumberSSK, RealRow, MasterOpts, KelompokRekeningRow } from '../_types';
-import { SUMBER_LIST, SSK_THEME, CRR_BULAN_LABELS } from '../_utils';
+import { CRR_BULAN_LABELS } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import { hitungRekap, bulanTersedia, type ItemSskAktif } from '@/lib/kinerja/rekap';
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
 import { exportRealisasiExcel, exportRealisasiPdf, exportRekapExcel, exportRekapPdf,
@@ -84,6 +85,8 @@ export default function CetakTab({
   isLight = false, sskVersi, pilihVersi, sumberDinolkan,
   pilihanVersi, onGantiPilihanVersi, versiRekap, masterOpts,
 }: Props) {
+  const { aktif, tema } = useSumberKinerja();
+  const kodeAktif = useMemo(() => aktif.map(s => s.kode), [aktif]);
   const ringkasVersi = ringkasVersiRekap(versiRekap, pilihanVersi);
   const tanpaVersi   = sumberTanpaVersi(versiRekap);
   const { items: versiItems, loading: versiLoading } = useDaftarVersiSsk(tahun, realisasiSumber);
@@ -99,7 +102,7 @@ export default function CetakTab({
   const cTextSub     = t.textSub;
   const cTextSubAlt  = t.textSubAlt;
   const cTableHeadBg = isLight ? 'linear-gradient(135deg,rgba(139,92,246,.14),rgba(236,72,153,.10))' : 'rgba(4,44,83,.9)';
-  const theme = SSK_THEME[realisasiSumber];
+  const theme = tema(realisasiSumber);
 
   // State lokal panel (filter UI)
   const [cetakView, setCetakView] = useState<'detail'|'rekap'|'indikator'>('detail');
@@ -122,15 +125,19 @@ export default function CetakTab({
     // Kosongkan dulu: selama daftar tahun ini belum termuat, filter kelompok rekening tidak boleh memakai nama tahun lalu.
     setKelompokRekMap({});
     // Nama kelompok per sumber dibaca untuk Detail aktif DAN Detail bundel (sumber lain).
-    const hasil = await Promise.all(SUMBER_LIST.map(async sm => {
+    const hasil = await Promise.all(kodeAktif.map(async sm => {
       try {
         const d = await fetchJson<unknown>(`/api/kinerja/kelompok-rekening?tahun=${encodeURIComponent(tahun)}&sumber=${sm}`);
         return [sm, d.ok ? (((d as unknown as { rows?: KelompokRekeningRow[] }).rows) ?? []) : []] as const;
       } catch { return [sm, []] as const; }
     }));
     setKelompokRekMap(Object.fromEntries(hasil) as Partial<Record<SumberSSK, KelompokRekeningRow[]>>);
-  }, [tahun]);
+  }, [tahun, kodeAktif]);
   useEffect(() => { queueMicrotask(() => void muatKelompokRek()); }, [muatKelompokRek]);
+  // Kode sumber yang dinonaktifkan/dihapus tidak ikut bundel.
+  useEffect(() => {
+    queueMicrotask(() => setBundelSumber(prev => prev.filter(sm => kodeAktif.includes(sm))));
+  }, [kodeAktif]);
   const kelompokRek = useMemo(() => kelompokRekMap[realisasiSumber] ?? [], [kelompokRekMap, realisasiSumber]);
 
   // Pola penutupan dropdown se-repo (OpsiDropdown, SoftSelect): klik di luar +
@@ -177,8 +184,8 @@ export default function CetakTab({
   const labelKelompok = namaKelompokPilih(kelompokPilih, masterKelompok);
   // Pilihan Kelompok Rekening Rekap = gabungan master semua sumber.
   const semuaKelompokRek = useMemo(
-    () => SUMBER_LIST.flatMap(sm => kelompokRekMap[sm] ?? []),
-    [kelompokRekMap],
+    () => kodeAktif.flatMap(sm => kelompokRekMap[sm] ?? []),
+    [kelompokRekMap, kodeAktif],
   );
   const opsiKelRek = useMemo(() => opsiKelompokRekening(semuaKelompokRek), [semuaKelompokRek]);
   // Pilihan yang tidak ada di daftar (mis. daftar kelompok belum termuat/gagal) = tanpa filter.
@@ -251,7 +258,7 @@ export default function CetakTab({
   // Sumber yang benar-benar ada datanya — bawaan pilihan, supaya bundel tidak
   // berisi sheet kosong yang membuat berkasnya lebih sulit dibaca, bukan lebih
   // lengkap. "Semua sumber" tetap tersedia.
-  const sumberBerdata = SUMBER_LIST.filter(sm => rowsKelompok.some(r => r.sumber === sm));
+  const sumberBerdata = kodeAktif.filter(sm => rowsKelompok.some(r => r.sumber === sm));
 
   const bagianDetail = (): BagianDetail[] => bundelSumber.map(sm => {
     const rows = rowsKelompok.filter(r => r.sumber === sm);
@@ -341,7 +348,7 @@ export default function CetakTab({
       {/* Sumber selector + Tab Rekap dalam 1 baris — selalu tampil */}
       <div className="no-print" style={{ display:'flex', flexWrap:'wrap', gap:'8px', marginBottom:'14px', alignItems:'center' }}>
         <PillTabGroup isLight={isLight} ariaLabel="Sumber data">
-          {SUMBER_LIST.map(s => (
+          {kodeAktif.map(s => (
             <PillTab key={s} active={cetakView === 'detail' && realisasiSumber === s} isLight={isLight}
               onClick={() => { setRealisasiSumber(s); setCetakView('detail'); }}
               style={cetakView !== 'detail' ? { opacity: .55 } : undefined}>
@@ -466,7 +473,7 @@ export default function CetakTab({
                       <div style={{ fontSize:'10px', fontWeight:700, color:cTextSubAlt, textTransform:'uppercase', marginBottom:'6px' }}>
                         Sumber yang ikut diunduh
                       </div>
-                      {SUMBER_LIST.map(sm => {
+                      {kodeAktif.map(sm => {
                         const kosong = !sumberBerdata.includes(sm);
                         return (
                           <label key={sm} style={{ display:'flex', alignItems:'center', gap:'8px', padding:'3px 0',

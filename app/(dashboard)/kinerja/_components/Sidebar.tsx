@@ -4,7 +4,8 @@
 // L21 (split god component): refs tetap di parent, di-akses via prop callback.
 
 import type { KTab, SumberSSK } from '../_types';
-import { SUMBER_LIST, SSK_THEME, TAHUN_OPTIONS } from '../_utils';
+import { TAHUN_OPTIONS } from '../_utils';
+import { useSumberKinerja } from './SumberContext';
 import Tip from '@/components/ui/Tip';
 import type { PetaIzinKinerja } from '@/lib/kinerja/peran';
 import {
@@ -130,6 +131,7 @@ export default function Sidebar({
   sidebarOpen, sidebarHidden, rkoOpen, realOpen,
   onTahunChange, onNav, onSetSidebarOpen, onToggleSidebar, onSetRkoOpen, onSetRealOpen, angkaMaster = 0, izin,
 }: Props) {
+  const { aktif, tema } = useSumberKinerja();
   const buka = (m: keyof PetaIzinKinerja) => izin[m] !== 'TIDAK';
   return (
     <aside style={{
@@ -193,18 +195,20 @@ export default function Sidebar({
           {rkoOpen && (
             <div className="kinerja-dropdown-panel" style={{ paddingLeft:'10px', paddingTop:'2px' }}>
               <div className="kinerja-flyout-title">RKO — Sumber</div>
-              {SUMBER_LIST.map(s => {
+              {aktif.map(sm => {
+                const s = sm.kode;
+                const ts = tema(s);
                 const active = activeTab==='ssk' && activeSumber===s;
                 return (
                   <button key={s} onClick={() => { onNav('ssk',s); onSetRkoOpen(true); }} style={{
                     display:'flex', alignItems:'center', gap:'9px', padding:'8px 12px',
                     borderRadius:'9px', margin:'2px 8px', fontSize:'13px', fontWeight: active ? 700 : 500,
                     color: active ? (isLight ? '#FFFFFF' : '#020F1C') : (isLight ? '#374151' : '#B5D4F4'), cursor:'pointer', border:'none', width:'calc(100% - 16px)',
-                    background: active ? `linear-gradient(135deg,${SSK_THEME[s].color},${SSK_THEME[s].color}cc)` : 'transparent',
-                    boxShadow: active ? `0 2px 8px ${SSK_THEME[s].color}44` : 'none',
+                    background: active ? `linear-gradient(135deg,${ts.color},${ts.color}cc)` : 'transparent',
+                    boxShadow: active ? `0 2px 8px ${ts.color}44` : 'none',
                   }}>
-                    <div style={{ width:'8px', height:'8px', borderRadius:'50%', background: active ? 'white' : SSK_THEME[s].color, flexShrink:0 }} />
-                    {SSK_THEME[s].label}
+                    <div style={{ width:'8px', height:'8px', borderRadius:'50%', background: active ? 'white' : ts.color, flexShrink:0 }} />
+                    {ts.label}
                   </button>
                 );
               })}
@@ -221,17 +225,19 @@ export default function Sidebar({
           {realOpen && (
             <div className="kinerja-dropdown-panel" style={{ paddingLeft:'10px', paddingTop:'2px' }}>
               <div className="kinerja-flyout-title">Realisasi — Sumber</div>
-              {SUMBER_LIST.map(s => {
+              {aktif.map(sm => {
+                const s = sm.kode;
+                const ts = tema(s);
                 const active = (activeTab==='realisasi'||activeTab==='cetak') && realisasiSumber===s;
                 return (
                   <button key={s} onClick={() => { onNav('realisasi', undefined, s); onSetRealOpen(true); }} style={{
                     display:'flex', alignItems:'center', gap:'9px', padding:'8px 12px',
                     borderRadius:'9px', margin:'2px 8px', fontSize:'13px', fontWeight: active ? 700 : 500,
                     color: active ? (isLight ? '#FFFFFF' : '#020F1C') : (isLight ? '#374151' : '#B5D4F4'), cursor:'pointer', border:'none', width:'calc(100% - 16px)',
-                    background: active ? `linear-gradient(135deg,${SSK_THEME[s].color},${SSK_THEME[s].color}cc)` : 'transparent',
-                    boxShadow: active ? `0 2px 8px ${SSK_THEME[s].color}44` : 'none',
+                    background: active ? `linear-gradient(135deg,${ts.color},${ts.color}cc)` : 'transparent',
+                    boxShadow: active ? `0 2px 8px ${ts.color}44` : 'none',
                   }}>
-                    <div style={{ width:'8px', height:'8px', borderRadius:'50%', background: active ? 'white' : SSK_THEME[s].color, flexShrink:0 }} />
+                    <div style={{ width:'8px', height:'8px', borderRadius:'50%', background: active ? 'white' : ts.color, flexShrink:0 }} />
                     Real. {s}
                   </button>
                 );

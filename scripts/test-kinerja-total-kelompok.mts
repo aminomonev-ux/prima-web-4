@@ -71,7 +71,8 @@ const rkoRows: SskRow[] = [
   const wb = await X.buatWorkbookSsk({ rows: rkoRows, sumber: 'BLUD' as never, tahun: '2099', kelompokRekening: kel });
   const buf = Buffer.from(await wb.xlsx.writeBuffer());
   const { parseRkoImport } = await import('../lib/data/kinerja-import-rko');
-  const hasil = await parseRkoImport(buf);
+  const KODE = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
+  const hasil = await parseRkoImport(buf, KODE);
   ok('B4 impor balik RKO unduhan berkelompok melewati baris subtotal kelompok', hasil.rows.length === 3
     && hasil.rows.map(r => r.uraian).join('|') === 'Rek A|Rek B|Rek C', JSON.stringify(hasil.rows.map(r => r.uraian)));
 }

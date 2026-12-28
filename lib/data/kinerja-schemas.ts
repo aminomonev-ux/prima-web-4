@@ -6,7 +6,8 @@
 import { z } from 'zod';
 import { NextResponse } from 'next/server';
 import { checkRateLimit } from '@/lib/security/ratelimit';
-import type { SumberSSK, MasterTipe } from './kinerja';
+import type { MasterTipe } from './kinerja';
+import { alasanKodeTidakSah, alasanWarnaTidakSah } from '@/lib/kinerja/sumber';
 import { bolehMasukModul, peranBawaanModul } from '@/lib/registry/apps';
 import { ASAL_MASTER } from '@/lib/kinerja/asal-renaksi';
 import { PANJANG_ALASAN_PAGU } from '@/lib/kinerja/pagu-renaksi';
@@ -89,12 +90,30 @@ export const BulanSchema = z
   .transform((v) => Number(v))
   .pipe(z.number().int().gte(1).lte(12));
 
-/**
- * Sumber SSK enum — typed dari kinerja.ts.
- */
-export const SumberSchema: z.ZodType<SumberSSK> = z.enum([
-  'GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN',
-]);
+/** Kode sumber E-Anggaran — bentuk sah diperiksa `alasanKodeTidakSah`, keanggotaan di DB dicek pemanggil. */
+export const SumberSchema: z.ZodType<string> = z.string().trim().superRefine((v, ctx) => {
+  const p = alasanKodeTidakSah(v);
+  if (p) ctx.addIssue({ code: 'custom', message: p });
+});
+
+const WarnaSumberSchema = z.string().trim().superRefine((v, ctx) => {
+  const p = alasanWarnaTidakSah(v);
+  if (p) ctx.addIssue({ code: 'custom', message: p });
+});
+
+export const SumberBaruSchema = z.object({
+  kode: SumberSchema,
+  nama: z.string().trim().min(1).max(100),
+  warna: WarnaSumberSchema,
+  urut: z.number().int().min(0).max(9999).optional(),
+});
+
+export const UbahSumberSchema = z.object({
+  nama: z.string().trim().min(1).max(100).optional(),
+  warna: WarnaSumberSchema.optional(),
+  urut: z.number().int().min(0).max(9999).optional(),
+  aktif: z.boolean().optional(),
+}).refine(o => Object.keys(o).length > 0, 'Tidak ada perubahan');
 
 /**
  * Refactor Versi (Checkpoint A) — definisi diawal supaya bisa dipakai oleh

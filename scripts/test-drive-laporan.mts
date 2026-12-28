@@ -530,7 +530,7 @@ if (c) {
     await k.query('DELETE FROM kinerja_master WHERE tahun = ?', [String(T)])
     const pKin = tanpaKomentar(sumber('lib/data/laporan-drive-kinerja.ts')), xKin = tanpaKomentar(sumber('app/(dashboard)/kinerja/_exports.ts'))
     ok('E9 penyusun = tombol Unduh (L78); bahan lewat muatBahanRekap + pembaca server; route GET memakai pembaca yang sama',
-      /muatBahanRekap\(String\(tahun\), pilihan, ambilKinerjaServer\)/.test(pKin) && /hitungRekap\(bh\.rows, bh\.items, sdBulan, KEDALAMAN_REKAP, LABEL_TOTAL_REKAP\)/.test(pKin)
+      /muatBahanRekap\(String\(tahun\), pilihan, ambilKinerjaServer(?:, kodeSumber)?\)/.test(pKin) && /hitungRekap\(bh\.rows, bh\.items, sdBulan, KEDALAMAN_REKAP, LABEL_TOTAL_REKAP\)/.test(pKin)
       && /buatWorkbookRekap\(\{/.test(pKin) && /buatWorkbookRekapIndikator\(\{/.test(pKin) && /buatWorkbookRealisasi\(\{/.test(pKin) && /buatWorkbookSsk\(\{/.test(pKin)
       && /downloadWorkbook\(await buatWorkbookRekap\(params\)/.test(xKin) && /downloadWorkbook\(await buatWorkbookRekapIndikator\(params\)/.test(xKin) && /= await buatWorkbookRealisasi\(params\)/.test(xKin) && /downloadWorkbook\(await buatWorkbookSsk\(params\)/.test(xKin)
       && /bacaRealisasiKinerja\(tahun, sumber,/.test(sumber('app/api/kinerja/realisasi/route.ts')) && /bacaVersiListSsk\(tahun, sumber\)/.test(sumber('app/api/kinerja/ssk/versi-list/route.ts'))

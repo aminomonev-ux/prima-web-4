@@ -36,6 +36,8 @@ import type { VersiFinal } from '@/lib/kinerja/foto-realisasi';
 import Sidebar from './_components/Sidebar';
 import { useBandingRenaksi, SpandukRenaksi, PerbaruiRenaksiModal } from '@/components/kinerja/PerbaruiRenaksi';
 import Topbar from './_components/Topbar';
+import { KinerjaSumberProvider } from './_components/SumberContext';
+import type { Sumber } from '@/lib/kinerja/sumber';
 import { bolehEdit as bolehEditKinerja, menuTab, type MenuKinerja, type PetaIzinKinerja } from '@/lib/kinerja/peran';
 
 // ─── Main Component ───────────────────────────────────────────────────────────
@@ -66,9 +68,24 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const consumeImportReal = useCallback(() => setAutoImportReal(false), []);
   // IK-3: chip Rima "Buka Pendapatan & CRR" → /kinerja?tab=pend-crr (buka tab, tanpa modal).
   const tabParam = searchParams.get('tab');
-  const [activeSumber,setActiveSumber]= useState<SumberSSK>('GAJI');
+  const [activeSumber,setActiveSumber]= useState<SumberSSK>('');
   // O2: masterTipe state dipindah ke _tabs/MasterTab (panel-lokal).
-  const [masterSumber,setMasterSumber]= useState<SumberSSK>('GAJI'); // eslint-disable-line @typescript-eslint/no-unused-vars
+  // Daftar sumber E-Anggaran dimuat dari server (dinamis, bukan daftar tetap).
+  const [daftarSumber, setDaftarSumber] = useState<Sumber[]>([]);
+  const [sumberTermuat, setSumberTermuat] = useState(false);
+  const aktif = useMemo(() => daftarSumber.filter(s => s.aktif), [daftarSumber]);
+  const muatDaftarSumber = useCallback(async () => {
+    try {
+      const d = await fetchJson<unknown>('/api/kinerja/sumber');
+      const rows = d.ok ? (d as unknown as { sumber?: Sumber[] }).sumber : [];
+      setDaftarSumber(Array.isArray(rows) ? rows.filter(s => s && typeof s.kode === 'string') : []);
+    } catch {
+      setDaftarSumber([]);
+    } finally {
+      setSumberTermuat(true);
+    }
+  }, []);
+  useEffect(() => { void muatDaftarSumber(); }, [muatDaftarSumber]);
   const [sidebarOpen, setSidebarOpen] = useState(false); // mobile drawer
   // Desktop sidebar collapse — icon-only mode, persist di localStorage
   const [sidebarHidden, setSidebarHidden] = useState(false);
@@ -124,7 +141,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const [saving,      setSaving]      = useState(false);
 
   // Phase 3 & 4 data states
-  const [realisasiSumber, setRealisasiSumber] = useState<SumberSSK>('GAJI');
+  const [realisasiSumber, setRealisasiSumber] = useState<SumberSSK>('');
   const [realisasiBulan,  setRealisasiBulan]  = useState<number>(new Date().getMonth() + 1);
   const [realisasiRows,   setRealisasiRows]   = useState<RealRow[]>([]);
   const [realDasar,       setRealDasar]       = useState<RealRow[]>([]);
@@ -328,6 +345,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   // O2: fetchMaster dipindah ke _tabs/MasterTab (panel-lokal).
 
   const fetchRekening = useCallback(async (sumber: SumberSSK) => {
+    if (!sumber) return;
     setLoadingData(true);
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/rekening?tahun=${tahun}&sumber=${sumber}`);
@@ -391,6 +409,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   const giliranRealRef  = useRef(0);
 
   const ensureLatestVersi = useCallback(async (sumber: SumberSSK) => {
+    if (!sumber) return;
     const giliran = ++giliranVersiRef.current;
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/ssk/versi-list?tahun=${tahun}&sumber=${sumber}`);
@@ -409,6 +428,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
 
   /** Isi RKO tersimpan TANPA memasangnya — pemuat biasa DAN penggabung bentrok 409. */
   const ambilSsk = useCallback(async (sumber: SumberSSK, versiTipe?: 'MURNI'|'PERUBAHAN', versiSeq?: number) => {
+    if (!sumber) return { ok: false as const, message: 'Belum ada sumber aktif di E-Anggaran.' };
     const vt = versiTipe ?? sskVersi.tipe;
     const vs = versiSeq  ?? sskVersi.seq;
     const d = await fetchJson<unknown>(`/api/kinerja/ssk?tahun=${tahun}&sumber=${sumber}&versi_tipe=${vt}&versi_seq=${vs}`);
@@ -418,6 +438,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   }, [tahun, sskVersi.tipe, sskVersi.seq]);
 
   const fetchSsk = useCallback(async (sumber: SumberSSK, versiTipe?: 'MURNI'|'PERUBAHAN', versiSeq?: number) => {
+    if (!sumber) return;
     const giliran = ++giliranSskRef.current;
     setLoadingData(true);
     try {
@@ -436,6 +457,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
    * penggabung bentrok 409 (yang harus membandingkan dulu sebelum memasang apa pun).
    */
   const ambilRealisasi = useCallback(async (sumber: SumberSSK, versiTipe?: 'MURNI'|'PERUBAHAN', versiSeq?: number) => {
+    if (!sumber) return { ok: false as const, message: 'Belum ada sumber aktif di E-Anggaran.' };
     const vt = versiTipe ?? sskVersi.tipe;
     const vs = versiSeq  ?? sskVersi.seq;
     const d = await fetchJson<unknown>(`/api/kinerja/realisasi?tahun=${tahun}&sumber=${sumber}&versi_tipe=${vt}&versi_seq=${vs}`);
@@ -448,6 +470,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   }, [tahun, sskVersi.tipe, sskVersi.seq]);
 
   const fetchRealisasi = useCallback(async (sumber: SumberSSK, versiTipe?: 'MURNI'|'PERUBAHAN', versiSeq?: number) => {
+    if (!sumber) return;
     const giliran = ++giliranRealRef.current;
     setLoadingData(true);
     try {
@@ -540,6 +563,13 @@ export default function KinerjaClient({ userId, role, username, themePreference,
 
   // ─── Effects ────────────────────────────────────────────────────────────────
   /* eslint-disable react-hooks/set-state-in-effect */
+  // Pilihan sumber mengikuti daftar aktif: isi awal = sumber aktif pertama, dan
+  // pindah bila sumber terpilih dinonaktifkan/dihapus dari Pengaturan.
+  useEffect(() => {
+    const kode = (prev: SumberSSK) => aktif.some(s => s.kode === prev) ? prev : (aktif[0]?.kode ?? '');
+    setActiveSumber(kode);
+    setRealisasiSumber(kode);
+  }, [aktif]);
   // O2: useEffect untuk fetchKpi() dipindah ke DashboardTab (panel-lokal).
   // O2: useEffect fetchMaster dipindah ke _tabs/MasterTab (panel-lokal).
   useEffect(() => { if (activeTab === 'rekening') { fetchRekening(activeSumber); fetchSsk(activeSumber); } }, [activeTab, activeSumber, tahun, fetchRekening, fetchSsk]);
@@ -652,6 +682,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
   // di tab masing-masing yang masih pakai (SskTab, RealisasiTab).
 
   return (
+    <KinerjaSumberProvider daftar={daftarSumber}>
     <>
       <style>{`
         /* Sidebar */
@@ -858,6 +889,11 @@ export default function KinerjaClient({ userId, role, username, themePreference,
                 atasnya `position: sticky`, dan spanduk di luar section akan menggeser
                 seluruh kolom tanpa ikut tergulung. */}
             {beku.beku && <div style={{ padding: '16px 20px 0' }}><SpandukBeku {...beku}/></div>}
+            {sumberTermuat && aktif.length === 0 && (
+              <div style={{ padding:'16px 20px 0', fontSize:'12px', color: isLight ? '#6B7280' : '#85B7EB' }}>
+                Belum ada sumber E-Anggaran aktif. Aktifkan sumber di menu Pengaturan.
+              </div>
+            )}
             {activeTab === 'dashboard'  && (
             <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
               <DashboardTab tahun={tahun} isLight={isLight} />
@@ -1022,7 +1058,7 @@ export default function KinerjaClient({ userId, role, username, themePreference,
             )}
             {activeTab === 'pengaturan' && (
               <Suspense fallback={<div style={{ padding:'40px', textAlign:'center', color:'#85B7EB' }}>Memuat...</div>}>
-                <PengaturanTab tahun={tahun} isLight={isLight} bolehLihat={tabTerbuka('pengaturan')} bolehUbah={ubah('pengaturan')} />
+                <PengaturanTab tahun={tahun} isLight={isLight} bolehLihat={tabTerbuka('pengaturan')} bolehUbah={ubah('pengaturan')} daftarSumber={daftarSumber} onSumberBerubah={muatDaftarSumber} />
               </Suspense>
             )}
           </section>
@@ -1062,5 +1098,6 @@ export default function KinerjaClient({ userId, role, username, themePreference,
         </div>
       )}
     </>
+    </KinerjaSumberProvider>
   );
 }

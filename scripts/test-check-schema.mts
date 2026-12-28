@@ -72,8 +72,10 @@ sama('C11 kolom yang HILANG bukan urusan pembanding tipe', bedaTipeKolom(tables,
 const SKEMA = readFileSync(new URL('../docs/schema-mysql.sql', import.meta.url), 'utf8')
 const acuan = parseSchema(SKEMA)
 sama('D1 ENUM lintas baris di skema acuan terbaca utuh',
-  acuan.tipe.get('kinerja_riwayat_simpan.sumber'),
-  "enum('gaji','blud','harlep','promkes','sarpras','obat','pemeliharaan','pembangunan')")
+  acuan.tipe.get('blud_realisasi_potongan.jenis'),
+  "enum('ppn','pph_21','pph_22','pph_23','pph_4_2','pph_final','koperasi','baznas','bpjs_tk','lainnya')")
+sama('D1b sumber E-Anggaran di skema acuan sudah VARCHAR(30)',
+  acuan.tipe.get('kinerja_riwayat_simpan.sumber'), 'varchar(30)')
 sama('D2 target Renaksi DECIMAL (asal bug 765.00)', acuan.tipe.get('rencana_aksi.target_tahunan')?.startsWith('decimal('), true)
 sama('D3 indeks yang dulu hilang kini di skema acuan', parseIndexes(SKEMA).has('kinerja_master.idx_km_subkegiatan_ref'), true)
 sama('D4 hampir semua kolom bertipe terbaca', acuan.tipe.size > 700, true)

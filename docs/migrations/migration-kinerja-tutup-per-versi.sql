@@ -49,8 +49,7 @@ ALTER TABLE kinerja_bulan_tutup
 -- 3. Foto realisasi versi final — kepala (ada baris = versi itu sudah dipotret, walau isinya nol).
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto (
   tahun         VARCHAR(10)  NOT NULL COMMENT 'Ikut kinerja_* — VARCHAR, bukan SMALLINT',
-  sumber        ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                     'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber        VARCHAR(30) NOT NULL,
   versi_tipe    ENUM('MURNI','PERUBAHAN') NOT NULL COMMENT 'Versi RKO yang final',
   versi_seq     TINYINT      NOT NULL,
   asal          ENUM('BUAT_PERUBAHAN','RIWAYAT','BERJALAN') NOT NULL
@@ -67,8 +66,7 @@ CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto (
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto_baris (
   id                INT           NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun             VARCHAR(10)   NOT NULL,
-  sumber            ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                         'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber            VARCHAR(30) NOT NULL,
   versi_tipe        ENUM('MURNI','PERUBAHAN') NOT NULL,
   versi_seq         TINYINT       NOT NULL,
   bulan             TINYINT       NOT NULL COMMENT '1=Jan, 12=Des',

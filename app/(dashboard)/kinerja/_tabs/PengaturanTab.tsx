@@ -3,11 +3,13 @@
 // Destructive operations: reset SSK/Realisasi/keduanya per (tahun, sumber).
 // Role: SUPER_ADMIN only (cek di backend & UI).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { fetchJson } from '@/lib/shared/api';
 import type { SumberSSK } from '../_types';
-import { SUMBER_LIST, SSK_THEME } from '../_utils';
+import type { Sumber } from '@/lib/kinerja/sumber';
+import { useSumberKinerja } from '../_components/SumberContext';
+import SumberEanggaranCard from '@/components/kinerja/SumberEanggaranCard';
 import PrimaButton from '@/components/ui/PrimaButton';
 import Tip from '@/components/ui/Tip';
 import DeleteIcon from '@/components/ui/DeleteIcon';
@@ -21,6 +23,10 @@ interface Props {
   bolehLihat: boolean;
   /** Reset sungguhan: lantai SA/ADMIN + izin menu Ubah — sama dengan route `reset` POST. */
   bolehUbah: boolean;
+  /** Daftar sumber dari `kinerja-client` (semua, aktif dan nonaktif). */
+  daftarSumber: Sumber[];
+  /** Muat ulang daftar sumber sesudah tambah/ubah/hapus. */
+  onSumberBerubah: () => Promise<void> | void;
 }
 
 type Scope = 'ssk' | 'realisasi' | 'both';
@@ -34,8 +40,10 @@ interface Preview {
 
 type VersiTarget = 'ALL' | string; // 'ALL' atau 'MURNI:0' / 'PERUBAHAN:1'
 
-export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bolehUbah }: Props) {
-  const [sumber,       setSumber]       = useState<SumberSSK>('GAJI');
+export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bolehUbah, daftarSumber, onSumberBerubah }: Props) {
+  const { tema } = useSumberKinerja();
+  const aktif = useMemo(() => daftarSumber.filter(s => s.aktif), [daftarSumber]);
+  const [sumber,       setSumber]       = useState<SumberSSK>(aktif[0]?.kode ?? '');
   const [scope,        setScope]        = useState<Scope>('both');
   const [versiTarget,  setVersiTarget]  = useState<VersiTarget>('ALL');
   const [confirmText,  setConfirmText]  = useState('');
@@ -55,6 +63,7 @@ export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bole
   const cDangerBor   = isLight ? 'rgba(226,75,74,.25)' : 'rgba(226,75,74,.4)';
 
   const fetchPreview = async () => {
+    if (!sumber) return;
     setLoading(true);
     try {
       const d = await fetchJson<unknown>(`/api/kinerja/reset?tahun=${tahun}&sumber=${sumber}`);
@@ -70,6 +79,13 @@ export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bole
     });
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [tahun, sumber, bolehLihat]);
+
+  // Pilihan sumber mengikuti daftar aktif: pindah ke aktif pertama bila kode hilang.
+  useEffect(() => {
+    if (aktif.some(s => s.kode === sumber)) return;
+    const kode = aktif[0]?.kode ?? '';
+    queueMicrotask(() => setSumber(kode));
+  }, [aktif, sumber]);
 
   async function doReset() {
     if (confirmText !== 'RESET') { toast.error('Ketik "RESET" untuk konfirmasi'); return; }
@@ -161,6 +177,7 @@ export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bole
 
   return (
     <div style={{ padding: '20px' }}>
+      <SumberEanggaranCard daftar={daftarSumber} isLight={isLight} bolehUbah={bolehUbah} onBerubah={onSumberBerubah} />
       <div style={{ background: cSurface, border: `1px solid ${cBorder}`, borderRadius: '14px', padding: '24px', boxShadow: cBoxShadow, maxWidth: '720px' }}>
         <div style={{ fontSize: '15px', fontWeight: 800, color: cTextPrimary, marginBottom: '6px' }}>
           <Settings size="1em" style={{ marginRight: '8px', color: '#7C5CFC', display: 'inline', verticalAlign: '-0.125em' }} />
@@ -196,8 +213,8 @@ export default function PengaturanTab({ tahun, isLight = false, bolehLihat, bole
                 Sumber
               </label>
               <select value={sumber} onChange={e => setSumber(e.target.value as SumberSSK)}
-                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: `1px solid ${cBorder}`, background: cSurface, fontSize: '12px', fontWeight: 700, color: SSK_THEME[sumber].color, cursor: 'pointer' }}>
-                {SUMBER_LIST.map(s => <option key={s} value={s}>{s}</option>)}
+                style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: `1px solid ${cBorder}`, background: cSurface, fontSize: '12px', fontWeight: 700, color: tema(sumber).color, cursor: 'pointer' }}>
+                {aktif.map(s => <option key={s.kode} value={s.kode}>{s.kode}</option>)}
               </select>
             </div>
           </div>

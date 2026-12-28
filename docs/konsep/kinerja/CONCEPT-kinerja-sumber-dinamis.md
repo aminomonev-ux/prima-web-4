@@ -1,8 +1,9 @@
 # CONCEPT — Sumber E-Anggaran Dinamis (kelola dari layar)
 
-> Status: **DISETUJUI (27 Des 2026) — belum dieksekusi.** Rencana kerja per tugas:
-> `docs/superpowers/plans/2026-12-27-kinerja-sumber-dinamis.md`.
-> Tidak ada kode, skema, atau migrasi yang diubah.
+> Status: **DIEKSEKUSI (28 Des 2026)** — mengacu rencana
+> `docs/superpowers/plans/2026-12-27-kinerja-sumber-dinamis.md` (Tahap 1–9 selesai):
+> tabel `kinerja_sumber` (migrasi 044), daftar sumber dinamis di layar E-Anggaran,
+> kartu Sumber E-Anggaran di Pengaturan, dan LKJIP/Drive/Dashboard membaca daftar sumber dari server.
 >
 > Peta di §2 diperdalam (27 Des 2026): tombol unduh/impor/cetak per tab (§2H) dan
 > modul lain + pagar/uji yang ikut (§2I).

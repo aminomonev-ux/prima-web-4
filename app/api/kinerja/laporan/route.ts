@@ -3,7 +3,7 @@ import { getSession } from '@/lib/security/auth';
 import { getLaporanData, getLaporanSemua } from '@/lib/data/kinerja';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati } from '../_guard';
+import { kinerjaMati, sumberUntukBaca } from '../_guard';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
   const sumber = q.data.sumber ?? null;
 
   if (sumber) {
+    const cek = await sumberUntukBaca(sumber);
+    if (cek instanceof NextResponse) return cek;
     const data = await getLaporanData(tahun, sumber);
     return NextResponse.json({ ok: true, data });
   }

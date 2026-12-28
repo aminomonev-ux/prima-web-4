@@ -86,6 +86,7 @@ const real = {
   uraian_ssk: 'Uraian SSK A', ssk_canonical_id: 'c1', real_keuangan: 250, real_fisik: 0,
 } as unknown as RealRow;
 const ambil = async (url: string) => {
+  if (url.includes('/api/kinerja/sumber')) return { ok: true as const, sumber: [{ kode: 'GAJI', aktif: true }] };
   if (url.includes('/api/kinerja/realisasi?')) {
     const sumber = new URL('http://x' + url).searchParams.get('sumber');
     return { ok: true as const, rows: sumber === 'GAJI' ? [real] : [], itemSsk: sumber === 'GAJI' ? [item] : [], versi: { tipe: 'MURNI', seq: 0 } };

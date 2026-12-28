@@ -6,11 +6,12 @@
 // Angka baris = angka layar (server yang menghitung). JUMLAH dijumlah dari rupiah barisnya dan
 // persennya diturunkan di akhir dengan rumus server yang sama (L89), bukan rata-rata persen.
 
-import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { POLA_KODE_SUMBER } from '@/lib/kinerja/sumber';
 import { catatanDinolkan, catatanYatim } from '@/app/(dashboard)/kinerja/_exports';
 import type { LaporanSumber, SumberSSK } from '@/app/(dashboard)/kinerja/_types';
 import type { BarisSumber, HasilTarik, JenisKolomSumber, KolomSumber } from '../tautan';
-import { GagalTarik, pesanDitolak, angkaDalam, type AmbilJson } from './umum';
+import { GagalTarik, pesanDitolak, angkaDalam, sumberAktifPertama, type AmbilJson } from './umum';
 import type { SalinanModul } from '../salinan-modul';
 
 export type TampilanLaporan = 'sumber' | 'bulanan';
@@ -51,7 +52,7 @@ export function setelanKinerjaLaporan(raw: unknown, tahunDokumen: number): Setel
   return {
     tahun:    angkaDalam(o.tahun, 2000, 2100, tahunDokumen),
     tampilan: o.tampilan === 'bulanan' ? 'bulanan' : 'sumber',
-    sumber:   SUMBER_LIST.includes(o.sumber as SumberSSK) ? o.sumber as SumberSSK : 'GAJI',
+    sumber:   typeof o.sumber === 'string' && POLA_KODE_SUMBER.test(o.sumber) ? o.sumber : '',
   };
 }
 
@@ -80,7 +81,8 @@ function catatanYatimGabungan(daftar: LaporanSumber[]): string | null {
 export async function tarikKinerjaLaporan(s: SetelanKinerjaLaporan, ambil: AmbilJson): Promise<HasilTarik> {
   const tahun = String(s.tahun);
   if (s.tampilan === 'bulanan') {
-    const d = await muat<LaporanSumber>(ambil, `/api/kinerja/laporan?tahun=${tahun}&sumber=${s.sumber}`);
+    const sumber = s.sumber || await sumberAktifPertama(ambil);
+    const d = await muat<LaporanSumber>(ambil, `/api/kinerja/laporan?tahun=${tahun}&sumber=${sumber}`);
     const baris: BarisSumber[] = CRR_BULAN_LABELS.map((bulan, i) => {
       const t = d.trend.find(x => x.bulan === i + 1);
       return {
@@ -111,10 +113,9 @@ export async function tarikKinerjaLaporan(s: SetelanKinerjaLaporan, ambil: Ambil
   }
 
   const semua = await muat<LaporanSumber[]>(ambil, `/api/kinerja/laporan?tahun=${tahun}`);
-  const urut = SUMBER_LIST.map(k => semua.find(d => d.sumber === k)).filter((d): d is LaporanSumber => !!d);
   // Sumber dana yang tahun ini tidak punya pagu maupun realisasi hanya memenuhi tabel dengan nol.
-  const tampil = urut.filter(d => d.total_pagu !== 0 || d.total_real_keuangan !== 0 || d.versi_dinolkan);
-  const kosong = urut.filter(d => !tampil.includes(d)).map(d => d.sumber);
+  const tampil = semua.filter(d => d.total_pagu !== 0 || d.total_real_keuangan !== 0 || d.versi_dinolkan);
+  const kosong = semua.filter(d => !tampil.includes(d)).map(d => d.sumber);
   const baris: BarisSumber[] = tampil.map((d, i) => ({
     kunci: `lap:${d.sumber}`, label: d.sumber,
     sel: {

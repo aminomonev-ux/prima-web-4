@@ -11,7 +11,7 @@ import { getSession } from '@/lib/security/auth';
 import { bacaVersiListSsk } from '@/lib/data/kinerja-baca';
 import { isKinerjaRole, KinerjaQuerySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati } from '../../_guard';
+import { kinerjaMati, sumberUntukBaca } from '../../_guard';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -29,6 +29,8 @@ export async function GET(req: NextRequest) {
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
   const sumber = q.data.sumber;
   if (!sumber) return NextResponse.json({ ok: false, message: 'sumber wajib' }, { status: 400 });
+  const cek = await sumberUntukBaca(sumber);
+  if (cek instanceof NextResponse) return cek;
 
   const items = await bacaVersiListSsk(tahun, sumber);
 

@@ -79,7 +79,10 @@ const SLOT: Record<string, unknown[]> = {
   GAJI: [{ versi_tipe: 'MURNI', versi_seq: 0 }, { versi_tipe: 'PERUBAHAN', versi_seq: 1 }],
   BLUD: [{ versi_tipe: 'MURNI', versi_seq: 0 }],
 }
+const DAFTAR_SUMBER = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN']
+  .map((kode, i) => ({ kode, nama: kode, warna: '#2563eb', urut: i + 1, aktif: true }))
 const ambil = async (url: string) => {
+  if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') return { ok: true as const, sumber: DAFTAR_SUMBER }
   const sumber = new URL(url, 'http://x').searchParams.get('sumber') ?? ''
   if (url.includes('/ssk/versi-list')) return { ok: true as const, items: SLOT[sumber] ?? [] }
   const tipe = new URL(url, 'http://x').searchParams.get('versi_tipe')

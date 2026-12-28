@@ -6,14 +6,14 @@
 import { muatBahanRekap } from '@/lib/kinerja/muat-rekap';
 import { kumpulkanItem, jumlahkan, type ItemRekap } from '@/lib/kinerja/rekap';
 import { ringkasVersiRekap, kalimatVersiLebihBaru, type PilihanVersiRekap } from '@/lib/kinerja/versi';
-import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
 import { catatanDinolkan, catatanTanpaRealisasi, catatanYatim } from '@/app/(dashboard)/kinerja/_exports';
 import {
   JENIS_KELOMPOK_BELANJA, LABEL_JENIS_KELOMPOK_BELANJA,
   type JenisKelompokBelanja, type KelompokBelanjaRingkas,
 } from '@/lib/kinerja/kelompok-belanja';
 import type { HasilTarik, KolomSumber } from '../tautan';
-import { GagalTarik, pesanDitolak, angkaDalam, type AmbilJson } from './umum';
+import { GagalTarik, pesanDitolak, angkaDalam, periksaGagalSumber, type AmbilJson } from './umum';
 import type { SalinanModul } from '../salinan-modul';
 
 export interface SetelanKinerjaKelompok {
@@ -58,11 +58,7 @@ export async function tarikKinerjaKelompok(s: SetelanKinerjaKelompok, ambil: Amb
     muatBahanRekap(tahun, s.versi, ambil),
     ambil('/api/kinerja/kelompok-belanja'),
   ]);
-  const gagalSumber = new Set(bahan.gagal.map(g => g.sumber));
-  if (gagalSumber.size >= SUMBER_LIST.length) {
-    const g = bahan.gagal.find(x => x.status === 403) ?? bahan.gagal.find(x => x.status === 503) ?? bahan.gagal[0];
-    throw new GagalTarik(pesanDitolak('E-Anggaran', g?.status, g?.message ?? ''));
-  }
+  const gagalSumber = periksaGagalSumber(bahan);
   if (!dKelompok.ok) throw new GagalTarik(pesanDitolak('E-Anggaran', dKelompok.status, dKelompok.message));
   const master = ((dKelompok as { rows?: KelompokBelanjaRingkas[] }).rows ?? []);
   const perId = new Map(master.map(m => [m.id, m]));

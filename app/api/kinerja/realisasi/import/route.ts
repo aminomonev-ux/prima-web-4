@@ -5,7 +5,8 @@ import { isKinerjaRole, kinerjaRateLimit, TahunSchema, SaveMapBodySchema } from 
 import { sql, withTransaction } from '@/lib/data/db';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { buildRealisasiImport } from '@/lib/data/kinerja-import-match';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
+import { kunciSumber, sumberTerdaftar } from '@/lib/data/kinerja-sumber';
 
 // IK-4 (Import Realisasi belanja): READ-ONLY match + save-peta. Penulisan
 // real_keuangan tetap lewat PUT /api/kinerja/realisasi (Model A'/G33). Guard sama
@@ -44,6 +45,9 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) return NextResponse.json({ ok: false, message: 'Data peta tidak valid (cek sumber/tahun/keterangan).' }, { status: 400 });
     const { tahun, pairs } = parsed.data;
     if (pairs.length === 0) return NextResponse.json({ ok: true, saved: 0 });
+    const terdaftar = await sumberTerdaftar();
+    const asing = [...new Set(pairs.map(p => p.sumber))].filter(s => !terdaftar.includes(s));
+    if (asing.length > 0) return NextResponse.json({ ok: false, code: 'SUMBER_TIDAK_ADA', message: `Sumber tidak terdaftar: ${asing.join(', ')}` }, { status: 400 });
     // L-1: anti pointer menggantung — hanya simpan pair yang target SSK-nya memang
     // ada sebagai baris Realisasi di tahun itu (sumber kebenaran target = buildRealisasiImport).
     const wanted = [...new Set(pairs.map(p => p.ssk_canonical_id))];
@@ -64,19 +68,27 @@ export async function POST(req: NextRequest) {
     // sendiri belum dipakai karena ia tidak punya `ON DUPLICATE KEY UPDATE`;
     // menambah cabang ke fungsi yang dipakai lusinan pemanggil demi SATU
     // kebutuhan bukan penghematan. Kalau nanti ada pemakai ketiga, barulah.
-    await withTransaction(async ({ conn }) => {
-      await conn.query(
-        `INSERT INTO kinerja_realisasi_map
-           (tahun, sumber, keterangan_excel, ssk_canonical_id, updated_by)
-         VALUES ?
-         ON DUPLICATE KEY UPDATE
-           sumber = VALUES(sumber),
-           ssk_canonical_id = VALUES(ssk_canonical_id),
-           updated_by = VALUES(updated_by)`,
-        [valid.map(p => [tahun, p.sumber, p.keterangan_excel.slice(0, 500),
-                         p.ssk_canonical_id, session.userId])],
-      );
-    });
+    try {
+      await withTransaction(async ({ tx, conn }) => {
+        const sumberPeta = [...new Set(valid.map(p => p.sumber))].sort();
+        for (const s of sumberPeta) await kunciSumber(tx, s);
+        await conn.query(
+          `INSERT INTO kinerja_realisasi_map
+             (tahun, sumber, keterangan_excel, ssk_canonical_id, updated_by)
+           VALUES ?
+           ON DUPLICATE KEY UPDATE
+             sumber = VALUES(sumber),
+             ssk_canonical_id = VALUES(ssk_canonical_id),
+             updated_by = VALUES(updated_by)`,
+          [valid.map(p => [tahun, p.sumber, p.keterangan_excel.slice(0, 500),
+                           p.ssk_canonical_id, session.userId])],
+        );
+      });
+    } catch (e) {
+      const jawab = jawabGalatSumber(e);
+      if (jawab) return jawab;
+      throw e;
+    }
     // L-2: jejak audit permukaan tulis peta (sebelumnya tanpa writeAuditLog)
     await writeAuditLog({ req, eventType: 'KINERJA_SAVE_REALISASI_MAP', userId: session.userId, username: session.username, detail: `tahun=${tahun} pairs=${valid.length}` });
     return NextResponse.json({ ok: true, saved: valid.length });

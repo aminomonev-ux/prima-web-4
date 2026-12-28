@@ -13,7 +13,8 @@ import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, SskRow, RekeningRow, MonthKey, KelompokRekeningRow } from '../_types';
 import { kelompokkanRekening, normalAngkaRekening, saranSatuan, bersihkanKelompokRekening, angkaPolosDariTempelan } from '@/lib/kinerja/angka-rekening';
 import { totalKelompokRko } from '@/lib/kinerja/total-kelompok';
-import { SUMBER_LIST, SSK_THEME, MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
+import { MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import { exportSskExcel, exportSskPdf } from '../_exports';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
 import ImportRkoModal from '@/components/kinerja/ImportRkoModal';
@@ -99,6 +100,7 @@ export default function SskTab({
   isLight = false, sskVersi, setSskVersi, pilihVersi, sskVersion, setSskVersion, refetchSsk,
   sskBerubah, sskDasar, setSskDasar, ambilSsk,
 }: Props) {
+  const { aktif, tema } = useSumberKinerja();
   // ─── Versi list + locked detect ─────────────────────────────────────────
   const kontrolKolom = useKolomTabel('rko', userId, KOLOM_RKO);
   const [showImport,    setShowImport]    = useState(false);
@@ -174,7 +176,7 @@ export default function SskTab({
   const cBoxShadow   = t.shadow;
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.08)' : '1px solid rgba(12,68,124,.2)';
   const cPctBg       = isLight ? 'rgba(139,92,246,.04)' : 'rgba(12,68,124,.2)';
-  const theme = SSK_THEME[activeSumber];
+  const theme = tema(activeSumber);
   const cGold = isLight ? '#854F0B' : '#FAC775';
   const kelompokById = useMemo(() => new Map(kelompokBelanja.map(k => [k.id, k])), [kelompokBelanja]);
   const kunciDraft = (row: SskRow, idx: number) => row.canonical_id || `${row.uraian_ssk}||${row.uraian}||${idx}`;
@@ -588,7 +590,7 @@ export default function SskTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber tabs */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => (
+        {aktif.map(({ kode: s }) => (
           <PillTab key={s} active={activeSumber === s} isLight={isLight} onClick={() => setActiveSumber(s)}>
             {s}
           </PillTab>

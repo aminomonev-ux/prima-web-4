@@ -4,7 +4,8 @@ import { getKelompokRekeningRows, createKelompokRekeningRow, KinerjaKelompokReke
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, KelompokRekeningCreateBodySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber, sumberUntukBaca } from '../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -20,7 +21,8 @@ export async function GET(req: NextRequest) {
   });
   if (!q.success) return NextResponse.json({ ok: false, message: 'Parameter tidak valid: ' + q.error.issues[0].message }, { status: 400 });
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
-  const sumber = q.data.sumber ?? 'GAJI';
+  const sumber = await sumberUntukBaca(q.data.sumber);
+  if (sumber instanceof NextResponse) return sumber;
 
   const rows = await getKelompokRekeningRows(tahun, sumber);
   return NextResponse.json({ ok: true, rows });
@@ -41,8 +43,11 @@ export async function POST(req: NextRequest) {
 
   let id: number;
   try {
+    await pastikanSumberAktif(sumber);
     id = await createKelompokRekeningRow(tahun, sumber, nama, uraian_ssk ?? null, urut ?? null, session.userId);
   } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     if (e instanceof KinerjaKelompokRekeningDuplikatError) return NextResponse.json({ ok: false, message: e.message }, { status: 409 });
     throw e;
   }

@@ -5,8 +5,9 @@ import { jejakJalarRekening } from '@/lib/kinerja/rekening-menjalar';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, RekeningBodySchema, jejakPulihkan } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber, sumberUntukBaca } from '../_guard';
 import { PaguRenaksiTerlampauiError, detailPaguDitembus, jawabPaguTerlampaui } from '@/lib/data/pagu-renaksi-rko';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -24,7 +25,8 @@ export async function GET(req: NextRequest) {
   });
   if (!q.success) return NextResponse.json({ ok: false, message: 'Parameter tidak valid: ' + q.error.issues[0].message }, { status: 400 });
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
-  const sumber = q.data.sumber ?? 'GAJI';
+  const sumber = await sumberUntukBaca(q.data.sumber);
+  if (sumber instanceof NextResponse) return sumber;
 
   const rows = await getRekeningRows(tahun, sumber);
   return NextResponse.json({ ok: true, rows });
@@ -47,8 +49,11 @@ export async function PUT(req: NextRequest) {
 
   let hasil: Awaited<ReturnType<typeof saveRekeningBatch>>;
   try {
+    await pastikanSumberAktif(sumber);
     hasil = await saveRekeningBatch(tahun, sumber, rows, session.userId, force ?? false, jalarkan ?? false, alasan_pagu_renaksi ?? null);
   } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
     if (err instanceof PaguRenaksiTerlampauiError) return jawabPaguTerlampaui(err, 'message');
     if (err instanceof KinerjaKelompokRekeningTidakAdaError) {
       return NextResponse.json({ ok: false, message: err.message }, { status: 400 });

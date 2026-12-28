@@ -7,11 +7,12 @@ import { sql } from '@/lib/data/db';
 import { toDatetimeStr } from '@/lib/shared/waktu-wib';
 import { getRealisasiRows, getRealisasiHydrated, getKinerjaVersion } from '@/lib/data/kinerja';
 import { getKelompokRekeningRows } from '@/lib/data/kinerja-kelompok-rekening';
+import { daftarSumber } from '@/lib/data/kinerja-sumber';
 import { KinerjaQuerySchema } from '@/lib/data/kinerja-schemas';
 import { daftarBulanTertutup } from '@/lib/kinerja/tutup-bulan-data';
 import { versiFinal } from '@/lib/kinerja/foto-realisasi-data';
 import { bulanFinal } from '@/lib/kinerja/foto-realisasi';
-import type { SumberSSK } from '@/app/(dashboard)/kinerja/_types';
+import type { SumberSSK } from '@/lib/data/kinerja';
 import type { AmbilJson } from '@/lib/kinerja/muat-rekap';
 
 export type VersiDiminta = { tipe: 'MURNI' | 'PERUBAHAN'; seq: number };
@@ -77,6 +78,7 @@ export async function bacaVersiListSsk(tahun: string, sumber: SumberSSK): Promis
  */
 export const ambilKinerjaServer: AmbilJson = async (url) => {
   const u = new URL(url, 'http://prima.lokal');
+  if (u.pathname === '/api/kinerja/sumber') return { ok: true, sumber: await daftarSumber(true) };
   const q = KinerjaQuerySchema.safeParse({
     tahun:      u.searchParams.get('tahun')      ?? undefined,
     sumber:     u.searchParams.get('sumber')     ?? undefined,

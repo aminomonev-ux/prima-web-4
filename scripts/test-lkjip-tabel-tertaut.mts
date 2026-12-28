@@ -24,6 +24,7 @@ import type { LaporanSumber } from '../app/(dashboard)/kinerja/_types'
 import { displayValue, buildTableMeta, angkaSel, type TabelCell } from '../lib/lkjip/tabel'
 import { TabelPayloadSchema, GrafikPayloadSchema } from '../lib/lkjip/schemas'
 import { tarikKinerjaRekap, setelanKinerjaRekap, KOLOM_KINERJA_REKAP } from '../lib/lkjip/sumber/kinerja-rekap'
+import { tarikKinerjaDetail, setelanKinerjaDetail } from '../lib/lkjip/sumber/kinerja-detail'
 import {
   tarikRenaksiCetak, setelanRenaksiCetak, kolomRenaksi,
   TAHUN_RENAKSI_MIN, TAHUN_RENAKSI_MAKS, tahunRenaksiSah, PESAN_TAHUN_RENAKSI,
@@ -33,7 +34,8 @@ import { muatBahanRekap, type AmbilJson } from '../lib/kinerja/muat-rekap'
 import { hitungRekap, type ItemSskAktif } from '../lib/kinerja/rekap'
 import { versiUntukPilihan, type PilihanVersiRekap, type SlotVersiSsk, type VersiSumberRekap } from '../lib/kinerja/versi'
 import { recalcAllRealisasiServer, type RealRowRaw } from '../lib/data/kinerja-calc'
-import { SUMBER_LIST, recalcAllRealisasi } from '../app/(dashboard)/kinerja/_utils'
+import { recalcAllRealisasi } from '../app/(dashboard)/kinerja/_utils'
+const SUMBER_UJI = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN']
 import { REKAP_HEADER } from '../app/(dashboard)/kinerja/_exports'
 import type { RealRow, SumberSSK, SskMonths } from '../app/(dashboard)/kinerja/_types'
 import type { RaRow, RaLevel } from '../app/(dashboard)/rencana-aksi/_lib/types'
@@ -262,6 +264,9 @@ const ROWS_GAJI = recalcAllRealisasiServer(mentah, { sskByCanonical: peta }) as 
 type Jawab = ApiResult<unknown>
 function ambilTiruan(atur: (sumber: SumberSSK, url: string) => Jawab | undefined): AmbilJson {
   return async url => {
+    if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') {
+      return { ok: true, sumber: SUMBER_UJI.map((kode, i) => ({ kode, nama: kode, warna: '#2563eb', urut: i + 1, aktif: true })) };
+    }
     const m = /sumber=([A-Z]+)/.exec(url)
     const s = (m?.[1] ?? '') as SumberSSK
     const j = atur(s, url)
@@ -357,6 +362,50 @@ const tKinKosong = await tarikKinerjaRekap({ ...sKin, tahun: 2098 }, ambilTiruan
 ok('H11 data kosong (bukan ditolak) → tabel kosong tanpa galat', tKinKosong.baris.length === 0)
 const tMurni = await tarikKinerjaRekap({ ...sKin, versi: 'murni' }, normal)
 ok('H12 versi murni diresolusi lewat versi-list (BLUD tanpa murni disebut)', tMurni.ringkas.includes('GAJI MURNI') && tMurni.ringkas.includes('BLUD tidak punya versi murni'), tMurni.ringkas)
+// Tahap 8: daftar sumber dibaca dari server, bukan daftar tetap.
+let panggilDaftarSumber = 0
+const ambilHitung: AmbilJson = async url => {
+  if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') panggilDaftarSumber++
+  return normal(url)
+}
+await muatBahanRekap('2099', 'berlaku', ambilHitung)
+ok('H21 muatBahanRekap memanggil /api/kinerja/sumber sekali', panggilDaftarSumber === 1, String(panggilDaftarSumber))
+const ambilDaftarKosong: AmbilJson = async url => new URL(url, 'http://x').pathname === '/api/kinerja/sumber'
+  ? { ok: true, sumber: [] }
+  : { ok: true, rows: [], itemSsk: [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } }
+let pesanTanpaSumber = ''
+try { await tarikKinerjaRekap(sKin, ambilDaftarKosong) } catch (e) { pesanTanpaSumber = (e as Error).message }
+ok('H22 daftar sumber aktif kosong → Belum ada sumber aktif di E-Anggaran.',
+  pesanTanpaSumber === 'Belum ada sumber aktif di E-Anggaran.', pesanTanpaSumber)
+const ambilDaftar403: AmbilJson = async url => new URL(url, 'http://x').pathname === '/api/kinerja/sumber'
+  ? { ok: false, status: 403, message: 'Akses ditolak' }
+  : normal(url)
+let pesanDaftar403 = ''
+try { await tarikKinerjaRekap(sKin, ambilDaftar403) } catch (e) { pesanDaftar403 = (e as Error).message }
+ok('H23 daftar sumber gagal 403 → kalimat akses modul', pesanDaftar403.startsWith('Butuh akses E-Anggaran'), pesanDaftar403)
+const urlDetail: string[] = []
+const ambilDetail: AmbilJson = async url => {
+  urlDetail.push(url)
+  if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') {
+    return { ok: true, sumber: [
+      { kode: 'BLUD', nama: 'BLUD', warna: '#16a34a', urut: 1, aktif: false },
+      { kode: 'GAJI', nama: 'GAJI', warna: '#2563eb', urut: 2, aktif: true },
+    ] }
+  }
+  if (url.includes('versi-list')) return { ok: true, items: [{ versi_tipe: 'MURNI', versi_seq: 0 }] }
+  return { ok: true, rows: [], itemSsk: [], versi: { tipe: 'MURNI', seq: 0, dinolkan: false } }
+}
+ok('H24 setelan detail/laporan tanpa sumber tersimpan memulangkan kosong',
+  setelanKinerjaDetail({ tahun: 2099, bulan: 12 }, 2099).sumber === ''
+  && setelanKinerjaLaporan({ tampilan: 'bulanan' }, 2099).sumber === '')
+await tarikKinerjaDetail({ ...setelanKinerjaDetail({ tahun: 2099, bulan: 12 }, 2099), sumber: '' }, ambilDetail)
+ok('H25 detail dengan sumber kosong memakai sumber aktif pertama',
+  urlDetail.some(u => u.includes('/ssk/versi-list?tahun=2099&sumber=GAJI')), urlDetail.join(' | '))
+urlDetail.length = 0
+await tarikKinerjaDetail({ ...setelanKinerjaDetail({ tahun: 2099, bulan: 12, sumber: 'HARLEP' }, 2099) }, ambilDetail)
+ok('H26 sumber tersimpan nonaktif tetap dipakai eksplisit',
+  urlDetail.some(u => u.includes('/ssk/versi-list?tahun=2099&sumber=HARLEP'))
+  && !urlDetail.some(u => u.includes('/api/kinerja/sumber')), urlDetail.join(' | '))
 
 // ─── I. Penghubung Renaksi ────────────────────────────────────────────────────
 console.log('\nI. Penghubung Renaksi Cetak')
@@ -452,7 +501,7 @@ console.log('\nJ. Pemuat Rekap: lama (kinerja-client sebelum dipindah) = baru')
 // minus setState — pembanding supaya pemindahan terbukti tidak mengubah layar Cetak.
 async function muatLama(tahun: string, pilihan: PilihanVersiRekap, fetchJson: AmbilJson) {
   const results = await Promise.all(
-    SUMBER_LIST.map(async s => {
+    SUMBER_UJI.map(async s => {
       const kosong = { sumber: s, rows: [] as RealRow[], itemSsk: [] as ItemSskAktif[], dinolkan: false, versi: null as VersiSumberRekap | null }
       let param = ''
       if (pilihan === 'murni') {
@@ -647,7 +696,7 @@ const lap = (sumber: SumberSSK, pagu: number, real: number, lain: Partial<Lapora
   pct_serapan: pagu > 0 ? Math.round((real / pagu) * 10000) / 100 : 0, pct_fisik: pagu > 0 ? Math.round(((real * 0.9) / pagu) * 10000) / 100 : 0,
   bulan_terakhir: 3, trend: [], target_bulan: new Array(12).fill(0), yatim: yatimNol, versi_aktif: { tipe: 'MURNI', seq: 0 }, versi_dinolkan: false, ...lain,
 })
-const LAP: LaporanSumber[] = SUMBER_LIST.map(s => (s === 'GAJI'
+const LAP: LaporanSumber[] = SUMBER_UJI.map(s => (s === 'GAJI'
   ? lap('GAJI', 1_000_000_000, 333_333_333, {
     versi_aktif: { tipe: 'PERUBAHAN', seq: 1 },
     trend: [1, 2, 3].map(b => ({ bulan: b, real_keuangan: 111_111_111, pct_keuangan: 11.11, akum_keuangan: 111_111_111 * b, akum_pct_keuangan: 11.11 * b, real_fisik: 99_999_999.9, akum_pct_fisik: 10 * b })),
@@ -686,6 +735,20 @@ ok('M11 kolom & kolom bawaan mengikuti tampilan',
 ok('M12 terdaftar di DAFTAR_SUMBER & diterima skema simpan',
   DAFTAR_SUMBER['kinerja-laporan'].modul === 'E-Anggaran' && TabelPayloadSchema.safeParse({ ...payloadT, tautan: { ...tautT, sumber: 'kinerja-laporan' } }).success)
 ok('M13 memakai endpoint layar Laporan yang sudah ada (nol endpoint baru)', kode('lib/lkjip/sumber/kinerja-laporan.ts').includes('`/api/kinerja/laporan?tahun=${tahun}`'))
+const urlLapKosong: string[] = []
+const ambilLapKosong: AmbilJson = async url => {
+  urlLapKosong.push(url)
+  if (new URL(url, 'http://x').pathname === '/api/kinerja/sumber') {
+    return { ok: true, sumber: [
+      { kode: 'BLUD', nama: 'BLUD', warna: '#16a34a', urut: 1, aktif: false },
+      { kode: 'GAJI', nama: 'GAJI', warna: '#2563eb', urut: 2, aktif: true },
+    ] }
+  }
+  return ambilLap(url)
+}
+await tarikKinerjaLaporan(setelanKinerjaLaporan({ tampilan: 'bulanan', sumber: '' }, 2099), ambilLapKosong)
+ok('M14 laporan bulanan tanpa sumber memakai sumber aktif pertama',
+  urlLapKosong.some(u => u.includes('/api/kinerja/laporan?tahun=2099&sumber=GAJI')), urlLapKosong.join(' | '))
 
 // ─── N. Templat satu klik ────────────────────────────────────────────────────
 console.log('\nN. Templat')

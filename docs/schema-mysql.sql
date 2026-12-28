@@ -402,12 +402,34 @@ CREATE INDEX idx_us_last_active           ON user_sessions (last_active DESC);
 --   - tipe uraian_ssk → sumber = NULL (sub-tab GAJI/BLUD/HARLEP/PROMKES/SARPRAS/
 --     OBAT/PEMELIHARAAN/PEMBANGUNAN dihapus; uraian_ssk kini 1 halaman tanpa
 --     pengelompokan sumber)
---   - tipe rekening (kinerja_rekening) → sumber tetap diisi sesuai enum
+--   - tipe rekening (kinerja_rekening) → sumber tetap diisi sesuai kinerja_sumber
+-- Migrasi: docs/migrations/migration-044-kinerja-sumber-dinamis.sql
+CREATE TABLE IF NOT EXISTS kinerja_sumber (
+  kode       VARCHAR(30)  NOT NULL PRIMARY KEY,
+  nama       VARCHAR(100) NOT NULL,
+  warna      VARCHAR(7)   NOT NULL,
+  urut       INT          NOT NULL DEFAULT 0,
+  aktif      BOOLEAN      NOT NULL DEFAULT TRUE,
+  created_at DATETIME     NOT NULL DEFAULT NOW(),
+  updated_at DATETIME     NOT NULL DEFAULT NOW() ON UPDATE NOW()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Daftar sumber E-Anggaran dinamis — menggantikan ENUM tetap di kinerja_*';
+
+INSERT IGNORE INTO kinerja_sumber (kode, nama, warna, urut, aktif) VALUES
+  ('GAJI',          'GAJI',          '#2563eb', 1, TRUE),
+  ('BLUD',          'BLUD',          '#16a34a', 2, TRUE),
+  ('HARLEP',        'HARLEP',        '#f97316', 3, TRUE),
+  ('PROMKES',       'PROMKES',       '#7c3aed', 4, TRUE),
+  ('SARPRAS',       'SARPRAS',       '#0891b2', 5, TRUE),
+  ('OBAT',          'OBAT',          '#EF9F27', 6, TRUE),
+  ('PEMELIHARAAN',  'PEMELIHARAAN',  '#BA7517', 7, TRUE),
+  ('PEMBANGUNAN',   'PEMBANGUNAN',   '#7C5CFC', 8, TRUE);
+
 CREATE TABLE IF NOT EXISTS kinerja_master (
   id               INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun            VARCHAR(10)  NOT NULL DEFAULT '2025',
   tipe             ENUM('program','kegiatan','subkegiatan','uraian_ssk','sumber_anggaran') NOT NULL,
-  sumber           ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') DEFAULT NULL,
+  sumber           VARCHAR(30) DEFAULT NULL,
   nama             VARCHAR(255) NOT NULL,
   program_ref      VARCHAR(255) DEFAULT NULL COMMENT 'Referensi nama program (kegiatan/subkegiatan/uraian_ssk)',
   kegiatan_ref     VARCHAR(255) DEFAULT NULL COMMENT 'Referensi nama kegiatan (subkegiatan/uraian_ssk)',
@@ -434,7 +456,7 @@ CREATE INDEX idx_km_renaksi_indikator ON kinerja_master (renaksi_indikator_id);
 CREATE TABLE IF NOT EXISTS kinerja_kelompok_rekening (
   id          INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun       VARCHAR(10)  NOT NULL DEFAULT '2025',
-  sumber      ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber      VARCHAR(30) NOT NULL,
   nama        VARCHAR(255) NOT NULL,
   uraian_ssk  VARCHAR(255) DEFAULT NULL COMMENT 'Opsional: Uraian SSK tempat kelompok ditambat',
   urut        INT          NOT NULL DEFAULT 0,
@@ -453,7 +475,7 @@ CREATE INDEX idx_kkr_tahun_sumber ON kinerja_kelompok_rekening (tahun, sumber, u
 CREATE TABLE IF NOT EXISTS kinerja_rekening (
   id              INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun           VARCHAR(10)  NOT NULL DEFAULT '2025',
-  sumber          ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber          VARCHAR(30) NOT NULL,
   uraian          VARCHAR(500) NOT NULL,
   uraian_ssk      VARCHAR(255) DEFAULT NULL,
   sumber_anggaran VARCHAR(100) DEFAULT NULL,
@@ -495,7 +517,7 @@ CREATE TABLE IF NOT EXISTS kinerja_kelompok_belanja (
 CREATE TABLE IF NOT EXISTS kinerja_ssk (
   id          INT           NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun       VARCHAR(10)   NOT NULL DEFAULT '2025',
-  sumber      ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber      VARCHAR(30) NOT NULL,
   -- ─── Versi (migration-020) ───────────────────────────────────────────────
   versi_tipe       ENUM('MURNI','PERUBAHAN') NOT NULL DEFAULT 'MURNI',
   versi_seq        TINYINT     NOT NULL DEFAULT 0 COMMENT '0=MURNI, 1+=Perubahan ke-n',
@@ -548,7 +570,7 @@ CREATE INDEX idx_ks_kelompok_rekening ON kinerja_ssk (kelompok_rekening_id);
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_nomen (
   id         INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun      VARCHAR(10)  NOT NULL DEFAULT '2025',
-  sumber     ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber     VARCHAR(30) NOT NULL,
   urut       INT          NOT NULL DEFAULT 0,
   keterangan VARCHAR(500) NOT NULL DEFAULT '',
   updated_by INT          DEFAULT NULL,
@@ -562,7 +584,7 @@ CREATE INDEX idx_krn_tahun_sumber ON kinerja_realisasi_nomen (tahun, sumber);
 CREATE TABLE IF NOT EXISTS kinerja_realisasi (
   id                INT           NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun             VARCHAR(10)   NOT NULL DEFAULT '2025',
-  sumber            ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber            VARCHAR(30) NOT NULL,
   bulan             TINYINT       NOT NULL COMMENT '1=Jan, 12=Des',
   -- ─── Pointer SSK versi (migration-021) ───────────────────────────────────
   ssk_canonical_id  VARCHAR(20)   NOT NULL DEFAULT '' COMMENT 'Link ke kinerja_ssk.canonical_id (cross-versi)',
@@ -636,7 +658,7 @@ CREATE INDEX idx_kpr_tahun ON kinerja_pendapatan_real (tahun);
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_map (
   id               INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun            VARCHAR(10)  NOT NULL,
-  sumber           ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS','OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber           VARCHAR(30) NOT NULL,
   keterangan_excel VARCHAR(500) NOT NULL COMMENT 'Uraian dari file Excel (mentah)',
   ssk_canonical_id VARCHAR(20)  NOT NULL COMMENT 'Target SSK (kinerja_realisasi.ssk_canonical_id)',
   updated_by       INT          DEFAULT NULL,
@@ -657,8 +679,7 @@ CREATE TABLE IF NOT EXISTS kinerja_riwayat_simpan (
   id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   jenis          ENUM('SSK','REALISASI','REKENING') NOT NULL,
   tahun          VARCHAR(10)   NOT NULL COMMENT 'Ikut kinerja_* — VARCHAR, bukan SMALLINT',
-  sumber         ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                      'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber         VARCHAR(30) NOT NULL,
   versi_tipe     ENUM('MURNI','PERUBAHAN') NULL
                  COMMENT 'NULL = jenis ini tidak berversi (REALISASI, REKENING)',
   versi_seq      TINYINT       NULL,
@@ -681,8 +702,7 @@ CREATE TABLE IF NOT EXISTS kinerja_riwayat_simpan (
 -- lewat kinerja_realisasi_foto, tanpa baris di sini.
 CREATE TABLE IF NOT EXISTS kinerja_bulan_tutup (
   tahun         VARCHAR(10)  NOT NULL COMMENT 'Ikut kinerja_* — VARCHAR, bukan SMALLINT',
-  sumber        ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                     'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber        VARCHAR(30) NOT NULL,
   versi_tipe    ENUM('MURNI','PERUBAHAN') NOT NULL DEFAULT 'MURNI' COMMENT 'Versi RKO pemilik tutupan ini',
   versi_seq     TINYINT      NOT NULL DEFAULT 0,
   bulan         TINYINT      NOT NULL COMMENT '1=Jan, 12=Des',
@@ -698,8 +718,7 @@ CREATE TABLE IF NOT EXISTS kinerja_bulan_tutup (
 -- Aturannya di lib/kinerja/foto-realisasi.ts.
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto (
   tahun         VARCHAR(10)  NOT NULL COMMENT 'Ikut kinerja_* — VARCHAR, bukan SMALLINT',
-  sumber        ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                     'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber        VARCHAR(30) NOT NULL,
   versi_tipe    ENUM('MURNI','PERUBAHAN') NOT NULL COMMENT 'Versi RKO yang final',
   versi_seq     TINYINT      NOT NULL,
   asal          ENUM('BUAT_PERUBAHAN','RIWAYAT','BERJALAN') NOT NULL
@@ -716,8 +735,7 @@ CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto (
 CREATE TABLE IF NOT EXISTS kinerja_realisasi_foto_baris (
   id                INT           NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tahun             VARCHAR(10)   NOT NULL,
-  sumber            ENUM('GAJI','BLUD','HARLEP','PROMKES','SARPRAS',
-                         'OBAT','PEMELIHARAAN','PEMBANGUNAN') NOT NULL,
+  sumber            VARCHAR(30) NOT NULL,
   versi_tipe        ENUM('MURNI','PERUBAHAN') NOT NULL,
   versi_seq         TINYINT       NOT NULL,
   bulan             TINYINT       NOT NULL COMMENT '1=Jan, 12=Des',

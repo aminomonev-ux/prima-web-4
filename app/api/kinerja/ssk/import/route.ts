@@ -14,6 +14,7 @@ import { isKinerjaRole, kinerjaRateLimit, PetaRkoSchema } from '@/lib/data/kiner
 import type { PetaRko } from '@/lib/kinerja/gabung-rko';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { parseRkoImport } from '@/lib/data/kinerja-import-rko';
+import { sumberTerdaftar } from '@/lib/data/kinerja-sumber';
 import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
 
 export const runtime = 'nodejs';
@@ -70,7 +71,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const hasil = await parseRkoImport(buf, paksa);
+    const daftarKode = await sumberTerdaftar();
+    const hasil = await parseRkoImport(buf, daftarKode, paksa);
 
     await writeAuditLog({
       req,

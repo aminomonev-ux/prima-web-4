@@ -80,6 +80,7 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
   const satu = async (dok: DokTabel, nama: string) => {
     const wb = new ExcelJS.Workbook(); tulisTabelExcel(wb.addWorksheet(nama), dok); return keBuffer(wb)
   }
+  const KODE = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN']
 
   // Nama realistis — nama mirip judul kolom ("PROGRAM A", "SSK A") memang sengaja dibuang
   // pembaca sebagai echo kepala berulang (berkas gabungan multi-halaman).
@@ -102,7 +103,7 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
   ok('C0 dokRekening berkelompok membawa Jenis Belanja sebelum Rekening Belanja',
     dokKel.kolom.map(k => k.judul).join('|') === 'No|Program|Kegiatan|Sub Kegiatan|Uraian SSK|Jenis Belanja|Sub-jenis Belanja|Rekening Belanja|Sumber Anggaran',
     dokKel.kolom.map(k => k.judul).join('|'))
-  const hRek = await parseRekeningImport(await satu(dokKel, 'Rekening BLUD'))
+  const hRek = await parseRekeningImport(await satu(dokKel, 'Rekening BLUD'), KODE)
   ok('C1 Rekening: dua baris, kop & nomor kolom tidak ikut', hRek.rows.length === 2
     && hRek.rows.map(r => r.uraian).join('|') === 'Belanja ATK|Belanja Cetak' && hRek.rows[0].program === P,
     JSON.stringify(hRek.rows.map(r => r.uraian)) + ' ' + hRek.warnings.join(' / '))
@@ -117,7 +118,7 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
     ok('C0b dokRekening: Harga Satuan & Jumlah rupiah, Volume desimal, Kelompok Rekening tampil',
       jenis.get('Harga Satuan') === 'rupiah' && jenis.get('Jumlah') === 'rupiah' && jenis.get('Volume') === 'desimal'
       && dokAngka.baris[0].sel.includes('Kelompok ATK'))
-    const hAngka = await parseRekeningImport(await satu(dokAngka, 'Rekening BLUD'))
+    const hAngka = await parseRekeningImport(await satu(dokAngka, 'Rekening BLUD'), KODE)
     ok('C1c Rekening: kolom kelompok + rincian angka terbaca bolak-balik',
       hAngka.rows[0]?.kelompok === 'Kelompok ATK' && hAngka.rows[0]?.volume === 2
       && hAngka.rows[0]?.harga_satuan === 600_000 && hAngka.rows[0]?.jumlah === 1_200_000,
@@ -160,7 +161,7 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
   ok('C4a RKO berkelompok memuat Jenis Belanja & Sub-jenis Belanja',
     dokRko.kolom.some(k => k.judul === 'Jenis Belanja') && dokRko.kolom.some(k => k.judul === 'Sub-jenis Belanja')
     && dokRko.baris[0].sel.includes('Barang dan Jasa') && dokRko.baris[0].sel.includes('Barang Habis Pakai'))
-  const hR = await parseRkoImport(await satu(dokRko, 'RKO BLUD'))
+  const hR = await parseRkoImport(await satu(dokRko, 'RKO BLUD'), KODE)
   ok('C4 RKO: dua rekening, baris JUMLAH tidak jadi rekening', hR.rows.length === 2
     && hR.rows.map(r => r.uraian).join('|') === 'Belanja ATK|Belanja Cetak', JSON.stringify(hR.rows.map(r => r.uraian)) + ' ' + hR.warnings.join(' / '))
   ok('C5 RKO: pagu & bulan terbaca utuh', hR.rows[1]?.pagu === 2_400_000 && hR.rows[1]?.months.des === 200_000, JSON.stringify(hR.rows[1]))
@@ -176,7 +177,7 @@ console.log('\n── C. Bolak-balik unduh → impor E-Anggaran (berkas berkop) 
     ws.getRow(3).values = ['Uraian', 'Pagu', ...BLN]
     ws.getRow(4).values = ['Belanja Listrik', 1_200, ...BLN.map(() => 100)]
     ws.getRow(5).values = ['Belanja Air', 2_400, ...BLN.map(() => 200)]
-    const h = await parseRkoImport(await keBuffer(wb))
+    const h = await parseRkoImport(await keBuffer(wb), KODE)
     ok('C4b RKO templat lain: judul gabung berisi kata kepala dilewati', h.rows.map(r => `${r.uraian}:${r.pagu}`).join('|') === 'Belanja Listrik:1200|Belanja Air:2400',
       JSON.stringify(h.rows.map(r => r.uraian)) + ' ' + h.warnings.join(' / '))
   }

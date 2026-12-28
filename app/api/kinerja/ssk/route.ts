@@ -4,7 +4,8 @@ import { getSskRows, saveSskBatch, getKinerjaVersion, penyimpanTerakhir, Kinerja
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, SskBodySchema, jejakPulihkan } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber, sumberUntukBaca } from '../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 import { hitungDinolkan } from '@/lib/kinerja/nol-kan';
 import { KinerjaTargetTertutupError } from '@/lib/kinerja/tutup-bulan';
 import { PaguRenaksiTerlampauiError, detailPaguDitembus, jawabPaguTerlampaui } from '@/lib/data/pagu-renaksi-rko';
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
   });
   if (!q.success) return NextResponse.json({ ok: false, message: 'Parameter tidak valid: ' + q.error.issues[0].message }, { status: 400 });
   const tahun     = q.data.tahun ?? new Date().getFullYear().toString();
-  const sumber    = q.data.sumber ?? 'GAJI';
+  const sumber = await sumberUntukBaca(q.data.sumber);
+  if (sumber instanceof NextResponse) return sumber;
   const versiTipe = q.data.versi_tipe ?? 'MURNI';
   const versiSeq  = q.data.versi_seq  ?? 0;
 
@@ -56,9 +58,12 @@ export async function PUT(req: NextRequest) {
 
   let paguDitembus: PelanggaranPagu[] = [];
   try {
+    await pastikanSumberAktif(sumber);
     paguDitembus = await saveSskBatch(tahun, sumber, rows, session.userId, versiTipe, versiSeq, expected_version, force ?? false,
       setuju_bulan_tertutup ?? false, alasan_pagu_renaksi ?? null);
   } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
     if (err instanceof PaguRenaksiTerlampauiError) return jawabPaguTerlampaui(err, 'message');
     // V3-6: layar memasang ketikan di atas isi terbaru (bentrok-ssk.ts) dan menyebut
     // siapa & jam berapa — cermin route Realisasi.

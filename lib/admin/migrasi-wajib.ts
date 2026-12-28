@@ -62,6 +62,7 @@ export const MIGRASI_WAJIB: readonly MigrasiWajib[] = [
   { berkas: 'migration-kinerja-kelompok-rekening.sql', penanda: [{ tabel: 'kinerja_kelompok_rekening' }, { tabel: 'kinerja_kelompok_rekening', indeks: 'idx_kkr_tahun_sumber' }] },
   { berkas: 'migration-kinerja-rekening-angka.sql', penanda: [{ tabel: 'kinerja_rekening', kolom: 'kelompok_rekening_id', bolehNull: true }, { tabel: 'kinerja_rekening', indeks: 'idx_kr_kelompok_rekening' }] },
   { berkas: 'migration-kinerja-ssk-angka.sql', penanda: [{ tabel: 'kinerja_ssk', kolom: 'kelompok_rekening_id', bolehNull: true }, { tabel: 'kinerja_ssk', indeks: 'idx_ks_kelompok_rekening' }] },
+  { berkas: 'migration-044-kinerja-sumber-dinamis.sql', penanda: [{ tabel: 'kinerja_sumber' }, { tabel: 'kinerja_realisasi_foto', kolom: 'sumber', tipeMemuat: 'varchar(30)' }, { tabel: 'kinerja_realisasi_foto_baris', kolom: 'sumber', tipeMemuat: 'varchar(30)' }] },
 ];
 
 /** Hasil `information_schema` untuk skema yang sedang dipakai. Kunci kolom/indeks = 'tabel.nama', huruf kecil. */

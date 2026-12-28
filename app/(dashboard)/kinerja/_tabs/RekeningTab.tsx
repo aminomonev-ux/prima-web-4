@@ -19,7 +19,8 @@ import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
 import DownloadButton from '@/components/ui/DownloadButton';
 import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, RekeningRow, RekForm, MasterOpts, KelompokRekeningRow } from '../_types';
-import { SUMBER_LIST, emptyRekForm } from '../_utils';
+import { emptyRekForm } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import { exportRekeningExcel } from '../_exports';
 import ImportRekeningModal from '@/components/kinerja/ImportRekeningModal';
 import RiwayatSimpanModal from '@/components/kinerja/RiwayatSimpanModal';
@@ -116,6 +117,7 @@ export default function RekeningTab({
   masterOpts, sskRows = [], tahun, canEdit, loadingData, saving, setSaving,
   onMasterOptsRefresh, isLight = false,
 }: Props) {
+  const { aktif } = useSumberKinerja();
   // Surface/teks dari lib/theme; aksen ungu/pink Kinerja tetap lokal.
   const t = uiTheme(isLight);
   const cSurface     = t.card;
@@ -634,7 +636,7 @@ export default function RekeningTab({
       `}</style>
       {/* Sumber tabs — style sama dengan Master */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'16px' }}>
-        {SUMBER_LIST.map(s => (
+        {aktif.map(({ kode: s }) => (
           <PillTab key={s} active={activeSumber === s} isLight={isLight}
             onClick={() => setActiveSumber(s)}>
             {s}

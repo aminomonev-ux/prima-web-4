@@ -137,6 +137,7 @@ const MENU_TULIS: MenuKinerja[] = ['master', 'rekening', 'rko', 'realisasi', 'tu
     'ssk PUT': 'rko', 'ssk/perubahan POST': 'rko', 'ssk/import POST': 'rko',
     'realisasi PUT': 'realisasi', 'realisasi/import POST': 'realisasi', 'realisasi/nomen PUT': 'realisasi',
     'realisasi/tutup-bulan POST': 'tutup-bulan', 'pendapatan PUT': 'pendapatan', 'pendapatan/import POST': 'pendapatan', 'reset POST': 'pengaturan',
+    'sumber POST': 'pengaturan', 'sumber/[kode] PATCH': 'pengaturan', 'sumber/[kode] DELETE': 'pengaturan',
   }
   const r = periksaPagarMenu('new_econtrolling')
   const salahMenu: string[] = []

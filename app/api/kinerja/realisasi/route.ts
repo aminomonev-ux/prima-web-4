@@ -5,7 +5,8 @@ import { writeAuditLog } from '@/lib/security/auditlog';
 import type { RealRow } from '@/lib/data/kinerja';
 import { isKinerjaRole, kinerjaRateLimit, KinerjaQuerySchema, RealisasiBodySchema, jejakPulihkan } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber, sumberUntukBaca } from '../_guard';
+import { pastikanSumberAktif } from '@/lib/data/kinerja-sumber';
 import { kalimatRingkasan } from '@/lib/kinerja/banding-realisasi';
 import { KinerjaBulanTertutupError } from '@/lib/kinerja/tutup-bulan';
 import { bacaRealisasiKinerja } from '@/lib/data/kinerja-baca';
@@ -28,7 +29,8 @@ export async function GET(req: NextRequest) {
   });
   if (!q.success) return NextResponse.json({ ok: false, message: 'Parameter tidak valid: ' + q.error.issues[0].message }, { status: 400 });
   const tahun  = q.data.tahun ?? new Date().getFullYear().toString();
-  const sumber = q.data.sumber ?? 'GAJI';
+  const sumber = await sumberUntukBaca(q.data.sumber);
+  if (sumber instanceof NextResponse) return sumber;
 
   // Tanpa versi_tipe/versi_seq → versi AKTIF; dengan → hidrasi terhadap versi itu. Isinya di `bacaRealisasiKinerja`,
   // dipakai juga salinan laporan modul ke Drive (L78).
@@ -56,8 +58,11 @@ export async function PUT(req: NextRequest) {
   // Cast ke type yang ditunggu saveRealisasiBatch — Zod schema passthrough sudah handle extra fields
   let hasil;
   try {
+    await pastikanSumberAktif(sumber);
     hasil = await saveRealisasiBatch(tahun, sumber, rows as Omit<RealRow, 'id' | 'tahun' | 'sumber'>[], session.userId, expected_version, force ?? false);
   } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
     // V3-6: optimistic-lock conflict → 409 dengan code agar client bisa auto-reload.
     if (err instanceof KinerjaVersionConflictError) {
       // Siapa & jam berapa: layar memasang ketikan di atas isi terbaru dan menyebut

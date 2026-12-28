@@ -10,10 +10,10 @@ import { saringItemKelompok } from '@/lib/kinerja/kelompok-belanja';
 import { saringItemKelompokRekening, KELOMPOK_REKENING_SEMUA, namaKelompokRekeningFilter, kelompokRekeningDitampilkan } from '@/lib/kinerja/angka-rekening';
 import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { ringkasVersiRekap, kalimatVersiLebihBaru, type PilihanVersiRekap } from '@/lib/kinerja/versi';
-import { SUMBER_LIST, CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
+import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
 import { REKAP_HEADER, LABEL_TOTAL_REKAP, catatanDinolkan, catatanTanpaRealisasi, catatanYatim } from '@/app/(dashboard)/kinerja/_exports';
 import type { HasilTarik, JenisKolomSumber, KolomSumber } from '../tautan';
-import { BATAS_FILTER_BARIS, GagalTarik, pesanDitolak, angkaDalam, type AmbilJson } from './umum';
+import { BATAS_FILTER_BARIS, GagalTarik, pesanDitolak, angkaDalam, periksaGagalSumber, type AmbilJson } from './umum';
 import type { SalinanModul } from '../salinan-modul';
 import { kunciIndikatorRenaksi, labelLevelIndikator, type IndikatorRenaksi, type MasterSskRingkas } from '@/lib/kinerja/indikator-renaksi';
 
@@ -32,7 +32,7 @@ export interface SetelanKinerjaRekap {
   fSubKegiatan?: string[];
   /** Penyaring tingkat baris untuk kelompok Per Indikator Renaksi. Kosong = semua tingkat. */
   tingkat?: TingkatIndikator[];
-  /** Sumber dana realisasi yang dipakai (SUMBER_LIST). Kosong = semua sumber. */
+  /** Sumber dana realisasi yang dipakai. Kosong = semua sumber aktif. */
   fSumber?: string[];
   /** Saringan status capaian fisik (hierarki): di bawah target atau target kosong. */
   statusCapaian?: '' | 'bawah-target' | 'target-kosong';
@@ -114,13 +114,7 @@ export function setelanKinerjaRekap(raw: unknown, tahunDokumen: number): Setelan
 export async function tarikKinerjaRekap(s: SetelanKinerjaRekap, ambil: AmbilJson): Promise<HasilTarik> {
   const tahun = String(s.tahun);
   const bahan = await muatBahanRekap(tahun, s.versi, ambil);
-  const gagalSumber = new Set(bahan.gagal.map(g => g.sumber));
-  // Semua sumber ditolak = penarikannya yang gagal, bukan "datanya kosong". Sebagian saja =
-  // sumber lain tetap dipakai (perilaku layar Cetak) dan disebut di catatan.
-  if (gagalSumber.size >= SUMBER_LIST.length) {
-    const g = bahan.gagal.find(x => x.status === 403) ?? bahan.gagal.find(x => x.status === 503) ?? bahan.gagal[0];
-    throw new GagalTarik(pesanDitolak('E-Anggaran', g?.status, g?.message ?? ''));
-  }
+  const gagalSumber = periksaGagalSumber(bahan);
   const namaBulan = CRR_BULAN_LABELS[s.sdBulan - 1];
   const pilihKelompok = s.kelompokBelanja ?? 0;
   const namaKelompok = pilihKelompok === 0 ? null

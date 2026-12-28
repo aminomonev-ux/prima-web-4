@@ -99,7 +99,7 @@ const KIN = tanpaKomentar(sumber('lib/data/kinerja.ts'))
 const INIT = KIN.slice(KIN.indexOf('export async function initMasterFromRenaksi'), KIN.indexOf('// ─── Rekening'))
 ok('B1 Init Renaksi menulis kolom asal = RENAKSI di keempat tingkat (termasuk sumber anggaran)',
   INIT.includes("'created_by','asal'") && (INIT.match(/userId, 'RENAKSI'\]\)/g) ?? []).length === 4)
-ok('B2 getMasterRows membaca asal', /SELECT id, tahun, tipe, sumber, nama, program_ref, kegiatan_ref, subkegiatan_ref, urut, asal\s/.test(KIN))
+ok('B2 getMasterRows membaca asal', /SELECT id, tahun, tipe, sumber, nama, program_ref, kegiatan_ref, subkegiatan_ref, urut, asal(?:,|\s)/.test(KIN))
 ok('B3 skema acuan memuat kolom asal', /asal\s+ENUM\('MANUAL','RENAKSI'\) NOT NULL DEFAULT 'MANUAL'/.test(sumber('docs/schema-mysql.sql')))
 const MT = sumber('app/(dashboard)/kinerja/_tabs/MasterTab.tsx')
 ok('B4 tab Master memasang lencana lewat dariRenaksi', MT.includes('{dariRenaksi(r) && <LencanaRenaksi tahun={tahun} />}'))

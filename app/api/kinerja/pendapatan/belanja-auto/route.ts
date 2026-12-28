@@ -8,8 +8,9 @@ import { kinerjaMati } from '../../_guard';
 /**
  * GET /api/kinerja/pendapatan/belanja-auto?tahun=2025&bulan=1
  * Ambil total real_keuangan dari kinerja_realisasi per bulan untuk auto-fill CRR.
- * - blud   : SUM(real_keuangan) WHERE sumber='BLUD'
- * - daerah : SUM(real_keuangan) semua sumber (total belanja RS)
+ * Hanya sumber terdaftar yang AKTIF yang dijumlah; sumber nonaktif tetap utuh tapi tidak ikut.
+ * - blud   : SUM(real_keuangan) WHERE sumber='BLUD' (hanya bila BLUD terdaftar & aktif)
+ * - daerah : SUM(real_keuangan) semua sumber aktif (total belanja RS)
  */
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -35,21 +36,18 @@ export async function GET(req: NextRequest) {
   const tahun = q.data.tahun ?? new Date().getFullYear().toString();
   const bulan = q.data.bulan!;
 
-  const [bludRow] = await sql`
-    SELECT COALESCE(SUM(real_keuangan), 0) AS total
-    FROM kinerja_realisasi
-    WHERE tahun = ${tahun} AND bulan = ${bulan} AND sumber = 'BLUD'
-  ` as Record<string, unknown>[];
-
-  const [daerahRow] = await sql`
-    SELECT COALESCE(SUM(real_keuangan), 0) AS total
-    FROM kinerja_realisasi
-    WHERE tahun = ${tahun} AND bulan = ${bulan}
+  const [totalRow] = await sql`
+    SELECT
+      COALESCE(SUM(CASE WHEN r.sumber = 'BLUD' THEN r.real_keuangan ELSE 0 END), 0) AS blud,
+      COALESCE(SUM(r.real_keuangan), 0) AS daerah
+    FROM kinerja_realisasi r
+    INNER JOIN kinerja_sumber s ON s.kode = r.sumber AND s.aktif = TRUE
+    WHERE r.tahun = ${tahun} AND r.bulan = ${bulan}
   ` as Record<string, unknown>[];
 
   return NextResponse.json({
     ok:     true,
-    blud:   Number(bludRow?.total ?? 0),
-    daerah: Number(daerahRow?.total ?? 0),
+    blud:   Number(totalRow?.blud ?? 0),
+    daerah: Number(totalRow?.daerah ?? 0),
   });
 }

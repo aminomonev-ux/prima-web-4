@@ -8,7 +8,7 @@ import {
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, MasterUpdateBodySchema, bolehHapusMaster } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
@@ -45,6 +45,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (e instanceof KinerjaMasterPerluGabungError) {
       return NextResponse.json({ ok: false, code: 'PERLU_GABUNG', message: e.message, tujuan: e.tujuan }, { status: 409 });
     }
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     throw e;
   }
 

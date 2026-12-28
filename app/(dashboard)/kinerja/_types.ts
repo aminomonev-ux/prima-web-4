@@ -8,7 +8,7 @@ import type { AsalMaster } from '@/lib/kinerja/asal-renaksi';
 
 // ─── Enum-like literals ─────────────────────────────────────────────────────
 
-export type SumberSSK   = 'GAJI' | 'BLUD' | 'HARLEP' | 'PROMKES' | 'SARPRAS' | 'OBAT' | 'PEMELIHARAAN' | 'PEMBANGUNAN';
+export type SumberSSK   = string;
 export type MasterTipe  = 'program' | 'kegiatan' | 'subkegiatan' | 'uraian_ssk' | 'sumber_anggaran';
 export type KTab        = 'dashboard' | 'master' | 'rekening' | 'ssk' | 'realisasi' | 'cetak' | 'pend-crr' | 'laporan' | 'pengaturan';
 export type MonthKey    = 'jan'|'feb'|'mar'|'apr'|'mei'|'jun'|'jul'|'agu'|'sep'|'okt'|'nov'|'des';

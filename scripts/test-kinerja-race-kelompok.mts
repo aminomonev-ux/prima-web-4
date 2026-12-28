@@ -38,9 +38,10 @@ async function bersih() {
   await sql`DELETE FROM kinerja_bulan_tutup WHERE tahun = ${TAHUN}`;
   await sql`DELETE FROM kinerja_realisasi WHERE tahun = ${TAHUN}`;
   // L92: kunci uji tahun kotak pasir saja, bukan seluruh entity.
-  await sql`DELETE FROM blud_locks WHERE entity = 'RA_TAHUN' AND key_id = ${TAHUN}`;
-  await sql`DELETE FROM blud_locks WHERE entity IN ('kinerja_versi_ssk', 'kinerja_realisasi') AND key_id = ${`${TAHUN}:${SUMBER}`}`;
-  await sql`DELETE FROM blud_locks WHERE entity = 'kinerja_ssk' AND key_id = ${`${TAHUN}:${SUMBER}:MURNI:0`}`;
+  await sql`DELETE FROM blud_locks
+    WHERE (entity = 'RA_TAHUN' AND key_id = ${TAHUN})
+       OR (entity IN ('kinerja_versi_ssk', 'kinerja_realisasi') AND key_id = ${`${TAHUN}:${SUMBER}`})
+       OR (entity = 'kinerja_ssk' AND key_id LIKE ${`${TAHUN}:${SUMBER}:%`})`;
 }
 
 async function jumlahWaitTabel(c: mysql.Connection, tabel: string): Promise<number> {
@@ -251,8 +252,11 @@ async function main() {
        (SELECT COUNT(*) FROM kinerja_realisasi WHERE tahun = ?) AS n`,
     [TAHUN, TAHUN, TAHUN, TAHUN, TAHUN, TAHUN]) as unknown as [Array<{ n: number }>];
   const [sisaLock] = await cekBersih.query(
-    'SELECT COUNT(*) AS n FROM blud_locks WHERE key_id = ? OR key_id LIKE ?',
-    [TAHUN, `${TAHUN}:%`]) as unknown as [Array<{ n: number }>];
+    `SELECT COUNT(*) AS n FROM blud_locks
+      WHERE (entity = 'RA_TAHUN' AND key_id = ?)
+         OR (entity IN ('kinerja_versi_ssk','kinerja_realisasi') AND key_id = ?)
+         OR (entity = 'kinerja_ssk' AND key_id LIKE ?)`,
+    [TAHUN, `${TAHUN}:${SUMBER}`, `${TAHUN}:${SUMBER}:%`]) as unknown as [Array<{ n: number }>];
   await cekBersih.end();
   cek('Bersih: nol sisa baris uji di tahun kotak pasir', Number(sisa[0]?.n ?? 0) === 0, String(sisa[0]?.n));
   cek('Bersih: nol sisa kunci uji di blud_locks', Number(sisaLock[0]?.n ?? 0) === 0, String(sisaLock[0]?.n));

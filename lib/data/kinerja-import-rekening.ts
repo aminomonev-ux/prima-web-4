@@ -45,8 +45,6 @@ const MAXLEN: Record<Kolom, number> = {
   kelompok: 255, volume: 40, satuan: 50, harga_satuan: 40, jumlah: 40,
 };
 
-const SUMBER_VALID: SumberSSK[] = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
-
 function unwrap(v: unknown): unknown {
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
@@ -174,9 +172,13 @@ function sheetGrid(ws: ExcelJS.Worksheet): Grid {
  * dijadikan spasi lebih dulu: `_` termasuk karakter kata, jadi `\bPROMKES\b`
  * tidak pernah cocok di dalam "REKENING_PROMKES_2026".
  */
-export function sumberDariNama(teks: string): SumberSSK | null {
+export function sumberDariNama(teks: string, daftarKode: readonly string[]): SumberSSK | null {
   const t = teks.toUpperCase().replace(/[^A-Z0-9]+/g, ' ');
-  return SUMBER_VALID.find(s => new RegExp(`\\b${s}\\b`).test(t)) ?? null;
+  const urut = [...daftarKode]
+    .map(kode => ({ kode, pola: kode.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim() }))
+    .filter(x => x.pola.length > 0)
+    .sort((a, b) => b.pola.length - a.pola.length);
+  return urut.find(x => new RegExp(`\\b${x.pola}\\b`).test(t))?.kode ?? null;
 }
 
 /** Tahun anggaran di kop ("TAHUN ANGGARAN 2026") — dibaca dari atas tabel saja. */
@@ -253,7 +255,7 @@ function gridKeBaris(grid: Grid, source: string, sumberSheet: SumberSSK | null):
   return { rows, warnings, sumberSheet, tahunBerkas, source, mapping };
 }
 
-export async function parseRekeningImport(buf: Buffer): Promise<ParseRekeningResult> {
+export async function parseRekeningImport(buf: Buffer, daftarKode: readonly string[]): Promise<ParseRekeningResult> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
   if ((wb.worksheets?.length ?? 0) > MAX_SHEETS) {
@@ -264,7 +266,7 @@ export async function parseRekeningImport(buf: Buffer): Promise<ParseRekeningRes
   // catatan/kosong di sampingnya.
   let terbaik: ParseRekeningResult | null = null;
   for (const ws of wb.worksheets) {
-    const hasil = gridKeBaris(sheetGrid(ws), `Sheet "${sanitizeImportText(ws.name)}"`, sumberDariNama(ws.name));
+    const hasil = gridKeBaris(sheetGrid(ws), `Sheet "${sanitizeImportText(ws.name)}"`, sumberDariNama(ws.name, daftarKode));
     if (!terbaik || hasil.rows.length > terbaik.rows.length) terbaik = hasil;
   }
   if (!terbaik || terbaik.rows.length === 0) {

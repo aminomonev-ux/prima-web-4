@@ -7,12 +7,12 @@
 // Bagian Cetak dijaga test-kinerja-rekap.mts bab M2.
 
 import { readFileSync } from 'node:fs';
-import { buatWorkbookLaporan, barisLaporanPdf, ringkasLaporanPdf, barisSskPdf } from '../app/(dashboard)/kinerja/_exports';
+import { buatWorkbookLaporan, barisLaporanPdf, ringkasLaporanPdf, teksBarisPdf, dokSsk } from '../app/(dashboard)/kinerja/_exports';
 import { FMT_PERSEN } from '../lib/shared/excel-export';
 // Rupiah unduhan bergaya resmi bersama (negatif berkurung, nol = "-").
 import { RUPIAH as FMT_RUPIAH } from '../lib/shared/gaya-dokumen';
 import { tulisPersen, tulisTetap } from '../lib/shared/desimal';
-import type { LaporanSumber, SskRow, SskMonths } from '../app/(dashboard)/kinerja/_types';
+import type { LaporanSumber, SskRow, SskMonths, SumberSSK } from '../app/(dashboard)/kinerja/_types';
 
 let lulus = 0;
 const gagal: string[] = [];
@@ -98,7 +98,7 @@ console.log('\n── C. Laporan & SSK PDF: persen berkoma ───────
     pagu: 7_000_000_000, months: bulanan(583_333_333), months_pct: { ...bulanan(8.33), des: 8.37 },
     total: 7_000_000_000, total_pct: 100,
   };
-  const b = barisSskPdf([ssk])[0];
+  const b = teksBarisPdf(dokSsk([ssk], 'BLUD' as SumberSSK, ''))[0];
   const persenSsk = b.filter((_, i) => i >= 5 && i % 2 === 1);
   ok('C4 SSK PDF: 12 persen bulan + total berkoma', persenSsk.length === 13 && persenSsk.every(s => POLA.test(s)), persenSsk.join(' | '));
   ok('C5 SSK PDF: total 100 → "100,00%"', b[b.length - 1] === '100,00%', b[b.length - 1]);

@@ -19,8 +19,36 @@ import { petaIzinKinerja } from '@/lib/kinerja/izin-server';
 import { bolehEdit, LABEL_MENU_KINERJA, type MenuKinerja } from '@/lib/kinerja/peran';
 import { APP_KINERJA, getPetaPenimpa } from '@/lib/data/menu-access';
 import { keyMenuKinerja } from '@/lib/registry/menu-apps';
+import { SumberTidakAdaError, SumberNonaktifError, sumberAda, sumberUtama } from '@/lib/data/kinerja-sumber';
 
 export const FLAG_KINERJA = 'app_status_new_econtrolling';
+
+/** Galat sumber dari lapis data → 400 dengan kode; galat lain → null (dilempar lagi). */
+export function jawabGalatSumber(err: unknown): NextResponse | null {
+  if (err instanceof SumberTidakAdaError) {
+    return NextResponse.json({ ok: false, code: 'SUMBER_TIDAK_ADA', message: err.message }, { status: 400 });
+  }
+    if (err instanceof SumberNonaktifError) {
+    return NextResponse.json({ ok: false, code: 'SUMBER_NONAKTIF', message: err.message }, { status: 400 });
+  }
+  return null;
+}
+
+/**
+ * Sumber untuk endpoint baca: tanpa kode pakai sumber aktif pertama; kode asing → 400.
+ * Sumber nonaktif tetap boleh dibaca eksplisit. Hasil `NextResponse` = tolak, kembalikan langsung.
+ */
+export async function sumberUntukBaca(sumber?: string): Promise<string | NextResponse> {
+  try {
+    const kode = sumber ?? await sumberUtama();
+    await sumberAda(kode);
+    return kode;
+  } catch (err) {
+    const jawab = jawabGalatSumber(err);
+    if (jawab) return jawab;
+    throw err;
+  }
+}
 
 /**
  * Dipanggil di TIAP route, sesudah `getSession()` dan sebelum apa pun yang

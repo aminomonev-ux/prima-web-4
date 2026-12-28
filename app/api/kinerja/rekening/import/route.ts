@@ -12,6 +12,7 @@ import { hasAppAccess } from '@/lib/security/guard';
 import { isKinerjaRole, kinerjaRateLimit } from '@/lib/data/kinerja-schemas';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { parseRekeningImport } from '@/lib/data/kinerja-import-rekening';
+import { sumberTerdaftar } from '@/lib/data/kinerja-sumber';
 import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
 
 export const runtime = 'nodejs';
@@ -57,7 +58,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const hasil = await parseRekeningImport(buf);
+    const daftarKode = await sumberTerdaftar();
+    const hasil = await parseRekeningImport(buf, daftarKode);
 
     await writeAuditLog({
       req,

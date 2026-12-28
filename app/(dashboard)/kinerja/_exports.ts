@@ -161,11 +161,6 @@ export async function exportSskExcel(params: { rows: SskRow[]; sumber: SumberSSK
   await downloadWorkbook(await buatWorkbookSsk(params), `SSK-${params.sumber}-${params.tahun}.xlsx`);
 }
 
-/** Teks PDF baris RKO (tanpa JUMLAH) — sel persen berkoma, rupiah bertitik. */
-export function barisSskPdf(rows: SskRow[], kelompokBelanja?: KelompokBelanjaRingkas[]): string[][] {
-  return teksBarisPdf(dokSsk(rows, 'GAJI', '', undefined, kelompokBelanja)).slice(0, rows.length);
-}
-
 /** Opsi PDF tabel lebar (RKO 36 kolom, Realisasi ber-Kelompok Rekening): pakai pasangan huruf/pad terbesar yang masih muat. */
 export function opsiTabelPdfMuat<D extends object>(doc: D, dok: DokTabel): OpsiPdf {
   for (const [huruf, pad] of [[7, 0.8], [6.5, 0.6], [6, 0.6], [5.5, 0.6], [5, 0.5], [4.5, 0.5], [4, 0.4]]) {

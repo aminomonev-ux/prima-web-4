@@ -8,7 +8,7 @@ import {
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, KelompokRekeningUpdateBodySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
@@ -31,6 +31,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       id, parsed.data.nama, parsed.data.uraian_ssk ?? null, parsed.data.urut ?? null, session.userId,
     );
   } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     if (e instanceof KinerjaKelompokRekeningTidakAdaError) return NextResponse.json({ ok: false, message: e.message }, { status: 404 });
     if (e instanceof KinerjaKelompokRekeningDuplikatError) return NextResponse.json({ ok: false, message: e.message }, { status: 409 });
     throw e;
@@ -59,6 +61,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   try {
     dihapus = await deleteKelompokRekeningRow(id);
   } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
     if (e instanceof KinerjaKelompokRekeningTidakAdaError) return NextResponse.json({ ok: false, message: e.message }, { status: 404 });
     throw e;
   }

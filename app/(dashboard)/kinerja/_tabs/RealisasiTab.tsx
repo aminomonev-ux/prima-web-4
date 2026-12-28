@@ -13,7 +13,8 @@ import { InputNominal } from '@/components/ui/input-nominal';
 import type { SumberSSK, RealRow, SskRow, RealInputField, KelompokRekeningRow } from '../_types';
 import { kelompokkanRekening } from '@/lib/kinerja/angka-rekening';
 import { hitungJumlahBulan } from '@/lib/kinerja/cetak-detail';
-import { SUMBER_LIST, SSK_THEME, MONTH_SHORT, MONTH_LABELS, recalcAllRealisasi } from '../_utils';
+import { MONTH_SHORT, MONTH_LABELS, recalcAllRealisasi } from '../_utils';
+import { useSumberKinerja } from '../_components/SumberContext';
 import { exportRealisasiExcel, exportRealisasiPdf } from '../_exports';
 import { versiCetak } from '@/lib/kinerja/versi';
 import { TableSkeleton } from '@/components/ui/table-skeleton';
@@ -125,6 +126,7 @@ export default function RealisasiTab({
   realDasar, setRealDasar, bandingReal, realTertutup, setRealTertutup, versiFinal, ambilRealisasi,
   autoOpenImport = false, onImportConsumed,
 }: Props) {
+  const { aktif, tema } = useSumberKinerja();
   const kontrolKolom = useKolomTabel('realisasi', userId, KOLOM_REALISASI);
   // ─── Tutup Bulan & belum tersimpan (docs/konsep/kinerja/CONCEPT-kinerja-simpan-realisasi.md) ──
   const tertutupSet = useMemo(() => new Set(realTertutup.map(b => b.bulan)), [realTertutup]);
@@ -246,7 +248,7 @@ export default function RealisasiTab({
   const cBoxShadow   = t.shadow;
   const cBorderHair  = isLight ? '1px solid rgba(139,92,246,.06)' : '1px solid rgba(51,65,85,.06)';
   const cAutoBg      = isLight ? 'rgba(139,92,246,.05)' : 'rgba(12,68,124,.2)';
-  const theme = SSK_THEME[realisasiSumber];
+  const theme = tema(realisasiSumber);
   const cTableSubBg = isLight ? 'rgba(139,92,246,.06)' : 'rgba(12,68,124,.5)';
 
   // ─── Handlers ────────────────────────────────────────────────────────────
@@ -650,7 +652,7 @@ export default function RealisasiTab({
     <div style={{ padding:'20px' }}>
       {/* Sumber selector */}
       <PillTabGroup isLight={isLight} ariaLabel="Sumber data" style={{ marginBottom:'14px' }}>
-        {SUMBER_LIST.map(s => (
+        {aktif.map(({ kode: s }) => (
           <PillTab key={s} active={realisasiSumber === s} isLight={isLight} onClick={() => setRealisasiSumber(s)}>
             {s}
           </PillTab>

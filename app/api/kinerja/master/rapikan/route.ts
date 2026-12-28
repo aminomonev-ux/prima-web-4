@@ -8,7 +8,7 @@ import { rapikanBintangMaster } from '@/lib/data/kinerja-master-ubah';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { isKinerjaRole, kinerjaRateLimit, MasterTahunAksiBodySchema } from '@/lib/data/kinerja-schemas';
 import { hasAppAccess } from '@/lib/security/guard';
-import { kinerjaMati, tolakKecualiEdit } from '../../_guard';
+import { kinerjaMati, tolakKecualiEdit, jawabGalatSumber } from '../../_guard';
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -28,7 +28,14 @@ export async function POST(req: NextRequest) {
   const limited = await kinerjaRateLimit(session.userId, 'rapikan-master', 10);
   if (limited) return limited;
 
-  const hasil = await rapikanBintangMaster(tahun, { userId: session.userId, dry });
+  let hasil: Awaited<ReturnType<typeof rapikanBintangMaster>>;
+  try {
+    hasil = await rapikanBintangMaster(tahun, { userId: session.userId, dry });
+  } catch (e) {
+    const jawab = jawabGalatSumber(e);
+    if (jawab) return jawab;
+    throw e;
+  }
 
   if (!dry) {
     const d = hasil.data;

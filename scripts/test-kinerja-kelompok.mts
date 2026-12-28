@@ -19,7 +19,7 @@ import { DAFTAR_TEMPLAT } from '../lib/lkjip/sumber/templat';
 import { setelanKinerjaRekap, salinanKinerjaRekap } from '../lib/lkjip/sumber/kinerja-rekap';
 import { setelanKinerjaDetail, tarikKinerjaDetail, salinanKinerjaDetail } from '../lib/lkjip/sumber/kinerja-detail';
 import { htmlSalinan, bacaSalinan } from '../lib/lkjip/salinan-modul';
-import { dokRekening, dokSsk, barisSskPdf, kopRekap, kopDetail } from '../app/(dashboard)/kinerja/_exports';
+import { dokRekening, dokSsk, teksBarisPdf, kopRekap, kopDetail } from '../app/(dashboard)/kinerja/_exports';
 import type { RealRow, RekeningRow, SskRow, SumberSSK } from '../app/(dashboard)/kinerja/_types';
 import { readFileSync } from 'node:fs';
 
@@ -68,8 +68,10 @@ ok('B3 masukan rusak → ringkas/PEGAWAI', sRusak.tampilan === 'ringkas' && sRus
 ok('B4 kolom per-jenis berlabel Sub-jenis Belanja', kolomKinerjaKelompok({ tampilan: 'per-jenis' })[0].label === 'Sub-jenis Belanja');
 
 console.log('\n── C. Tarik: ringkas & per-jenis ──────────────────────────────');
+const SUMBER_UJI = ['GAJI', 'BLUD', 'HARLEP', 'PROMKES', 'SARPRAS', 'OBAT', 'PEMELIHARAAN', 'PEMBANGUNAN'];
 const ambil = async (url: string) => {
   if (url === '/api/kinerja/kelompok-belanja') return { ok: true, rows: master } as never;
+  if (url === '/api/kinerja/sumber') return { ok: true, sumber: SUMBER_UJI.map((kode, i) => ({ kode, nama: kode, warna: '#2563eb', urut: i + 1, aktif: true })) } as never;
   const u = new URL(url, 'http://x');
   if (u.pathname === '/api/kinerja/realisasi') {
     const sumber = u.searchParams.get('sumber');
@@ -140,8 +142,8 @@ ok('D11 baris JUMLAH dokSsk tetap sejajar kolom',
 ok('D12 dokSsk tanpa master bentuk lama tidak berubah',
   dokSsk(sskDok, 'BLUD' as SumberSSK, '2026').kolom.length === 30
   && !dokSsk(sskDok, 'BLUD' as SumberSSK, '2026').kolom.some(k => k.judul === 'Jenis Belanja'));
-const barisPdf = barisSskPdf(sskDok, master);
-ok('D13 barisSskPdf membawa kolom kelompok', barisPdf.length === 3 && barisPdf[0][3] === 'Pegawai' && barisPdf[0][4] === 'Gaji' && barisPdf[0].length === 32);
+const barisPdf = teksBarisPdf(dokSsk(sskDok, 'BLUD' as SumberSSK, '2026', undefined, master)).slice(0, sskDok.length);
+ok('D13 teks PDF SSK membawa kolom kelompok', barisPdf.length === 3 && barisPdf[0][3] === 'Pegawai' && barisPdf[0][4] === 'Gaji' && barisPdf[0].length === 32);
 
 console.log('\n── D14. Filter kelompok Rekap & Cetak ────────────────────────');
 const opsiKel = opsiKelompokBelanja(master);
