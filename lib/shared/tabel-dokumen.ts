@@ -43,6 +43,8 @@ export interface BarisDok {
   /** Baris JUMLAH (amber). */
   total?: boolean
   tebal?: boolean
+  /** Gabungkan N sel kiri jadi satu sel berisi teks pertama (PDF; Excel membiarkan teks meluber). */
+  gabungKiri?: number
   /** Warna teks per kolom (naik/turun). */
   warnaTeks?: (NamaWarna | null | undefined)[]
 }
@@ -269,6 +271,8 @@ export interface OpsiPdf {
   /** Lebar kolom (mm) — timpa pembagian sebanding `kolom[].lebar`. */
   lebarKolom?: number[]
   huruf?: number
+  /** Ruang kiri/kanan tiap sel (mm); tabel lebar memakai nilai kecil. */
+  pad?: number
 }
 
 /**
@@ -293,15 +297,24 @@ export function gambarTabelPdf<D extends object>(
   if (!dok.tanpaNomorKolom) head.push(dok.kolom.map((_, i) => ({ content: teksNomorKolom(i) })))
   const barisNomor = dok.tanpaNomorKolom ? -1 : head.length - 1
   const kolUraian = dok.kolom.findIndex(k => jenisDari(k) === 'uraian')
+  const pad = opsi.pad ?? 1.4
 
   autoTable(doc, {
     theme: 'grid',
     startY: y,
     margin: { left: tepi, right: tepi, bottom: 14 },
     head,
-    body: dok.baris.map(b => dok.kolom.map((k, c) => teksSelPdf(k, b.sel[c]))),
+    body: dok.baris.map(b => {
+      const n = Math.min(b.gabungKiri ?? 0, dok.kolom.length)
+      if (n < 2) return dok.kolom.map((k, c) => teksSelPdf(k, b.sel[c]))
+      const label = b.sel.slice(0, n).find(v => v != null && v !== '') ?? ''
+      return [
+        { content: String(label), colSpan: n, styles: { halign: 'left' } },
+        ...dok.kolom.slice(n).map((k, i) => teksSelPdf(k, b.sel[i + n])),
+      ]
+    }),
     styles: {
-      font: 'helvetica', fontSize: opsi.huruf ?? 7.5, cellPadding: 1.4, lineColor: rgb('garisTegak'),
+      font: 'helvetica', fontSize: opsi.huruf ?? 7.5, cellPadding: pad, lineColor: rgb('garisTegak'),
       lineWidth: 0.1, textColor: rgb('teks'), overflow: 'linebreak', valign: 'top',
     },
     headStyles: { fillColor: rgb('navy'), textColor: 255, fontStyle: 'bold', halign: 'center', valign: 'middle', lineColor: rgb('garisKepala') },
@@ -327,7 +340,7 @@ export function gambarTabelPdf<D extends object>(
       if (b.total) { gayaTotalPdf(data, kolUraian >= 0 ? kolUraian : 1); return }
       if (b.tingkat) gayaTingkatPdf(data, b.tingkat, b.kedalaman ?? 0, kolUraian >= 0 ? kolUraian : -1)
       else if (kolUraian >= 0 && data.column.index === kolUraian && b.kedalaman) {
-        data.cell.styles.cellPadding = { left: 1.4 + Math.min(b.kedalaman, 6) * 2.5, right: 1.4, top: 1.4, bottom: 1.4 }
+        data.cell.styles.cellPadding = { left: pad + Math.min(b.kedalaman, 6) * 2.5, right: pad, top: pad, bottom: pad }
       }
       if (b.tebal) data.cell.styles.fontStyle = 'bold'
       const w = b.warnaTeks?.[data.column.index]
@@ -384,6 +397,48 @@ export function lebarPdfPas<D extends object>(doc: D, dok: DokTabel, huruf = 7.5
   if (sisa <= 0) return lebar
   const skala = Math.min(1, sisa / (total - kurang[donor] || 1))
   return lebar.map((l, c) => (c === donor ? l - (total - kurang[donor]) * skala : l + kurang[c] * skala))
+}
+
+/**
+ * Lebar kolom PDF untuk tabel lebar: tiap kolom angka minimal selebar isi terpanjangnya (angka tidak patah),
+ * kolom teks mengutamakan lebar sebanding `lebar`, sisa ruang dibagi sebanding bobot. `null` bila tetap
+ * tidak muat — pemanggil menurunkan huruf/pad nya.
+ */
+export function lebarPdfMuat<D extends object>(
+  doc: D, dok: DokTabel, huruf: number, pad = 1.4,
+): number[] | null {
+  const d = doc as unknown as DokPdf
+  const ruang = d.internal.pageSize.getWidth() - 2 * 10
+  const lebar = lebarPdf(dok.kolom, ruang)
+  d.setFontSize(huruf)
+  const angkaKolom = dok.kolom.map(k => kolomAngka(k) || jenisDari(k) === 'nomor')
+  const minimum = dok.kolom.map((k, c) => {
+    d.setFont('helvetica', 'bold')
+    let w = Math.max(0, ...k.judul.split(/\s+/).map(kata => d.getTextWidth(kata)))
+    if (angkaKolom[c]) {
+      d.setFont(kolomAngka(k) ? 'courier' : 'helvetica', 'bold')
+      for (const b of dok.baris) w = Math.max(w, d.getTextWidth(teksSelPdf(k, b.sel[c])))
+    }
+    return w + 2 * pad + 0.5
+  })
+  d.setFont('helvetica', 'normal')
+  const totalMin = minimum.reduce((s, v) => s + v, 0)
+  if (totalMin > ruang) return null
+  const prefer = dok.kolom.map((k, c) => (angkaKolom[c] ? minimum[c] : Math.max(minimum[c], lebar[c])))
+  const kurang = prefer.map((p, c) => Math.max(0, p - minimum[c]))
+  const totalKurang = kurang.reduce((s, v) => s + v, 0)
+  const isi = minimum.slice()
+  let sisa = ruang - totalMin
+  if (totalKurang > 0) {
+    const bagi = Math.min(1, sisa / totalKurang)
+    for (let c = 0; c < isi.length; c++) { isi[c] += kurang[c] * bagi; sisa -= kurang[c] * bagi }
+  }
+  if (sisa > 0) {
+    const bobot = dok.kolom.map(k => k.lebar ?? lebarBawaan(k))
+    const jml = bobot.reduce((s, v) => s + v, 0) || 1
+    for (let c = 0; c < isi.length; c++) isi[c] += (sisa * bobot[c]) / jml
+  }
+  return isi
 }
 
 /** Berkas PDF baru A4 (mendatar bawaan bila kolomnya banyak). */

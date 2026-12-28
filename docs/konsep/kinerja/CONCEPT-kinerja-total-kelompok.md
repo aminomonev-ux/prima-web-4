@@ -23,6 +23,8 @@ judul kolom, baik saat kelompok dilipat maupun dibuka.
 - Unduhan Excel/PDF RKO dan Realisasi memuat baris `Subtotal kelompok: <nama>` (tebal) sebelum
   anggota kelompoknya; urutan mengikuti kelompok. Baris itu dikenali `jenisBarisHiasan`
   sehingga impor balik melewatinya.
+- PDF RKO (36 kolom di A3) memakai `lebarPdfMuat` agar angka dan judul kolom tidak patah, dan
+  label subtotal digabung sepanjang kolom teks kiri (`gabungKiri`) supaya tercetak satu baris.
 
 ## Berkas
 

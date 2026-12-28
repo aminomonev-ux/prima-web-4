@@ -9,8 +9,8 @@ import { tulisPersen } from '@/lib/shared/desimal';
 import { loadExcelJs, downloadWorkbook, FMT_PERSEN } from '@/lib/shared/excel-export';
 import { kakiDokPdf, periodeTahun, type KopDok, type BlokTtd, type Tingkat } from '@/lib/shared/gaya-dokumen';
 import {
-  tulisTabelExcel, gambarTabelPdf, teksSelPdf,
-  type DokTabel, type KolomDok, type BarisDok, type JenisKolom,
+  tulisTabelExcel, gambarTabelPdf, teksSelPdf, lebarPdfMuat,
+  type DokTabel, type KolomDok, type BarisDok, type JenisKolom, type OpsiPdf,
 } from '@/lib/shared/tabel-dokumen';
 import type {
   SumberSSK, SskRow, RekeningRow, RealRow, CrrRow, PendRow, LaporanSumber,
@@ -62,11 +62,12 @@ async function unduhSatuLembar(dok: DokTabel, namaLembar: string, berkas: string
   await downloadWorkbook(await workbookSatuLembar(dok, namaLembar), berkas);
 }
 
-/** Satu dokumen → PDF A4 (A3 bila `lebar`) → unduh. */
-async function unduhPdf(dok: DokTabel, berkas: string, format: 'a4' | 'a3' = 'a4') {
+/** Satu dokumen → PDF A4/A3 → unduh. `opsi` boleh memilih huruf/lebar dari dokumen (mis. RKO 36 kolom). */
+async function unduhPdf(dok: DokTabel, berkas: string, format: 'a4' | 'a3' = 'a4',
+  opsi: (doc: Dok) => OpsiPdf = () => ({ huruf: format === 'a3' ? 7 : 7.5 })) {
   const { jsPDF, autoTable } = await loadPdf();
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format });
-  gambarTabelPdf(doc, autoTable, dok, { huruf: format === 'a3' ? 7 : 7.5 });
+  gambarTabelPdf(doc, autoTable, dok, opsi(doc));
   kakiDokPdf(doc, MODUL_KINERJA);
   doc.save(berkas);
 }
@@ -116,6 +117,7 @@ export function dokSsk(
       r.total, r.total_pct);
     return { sel };
   };
+  const kolomAngkaAwal = 3 + (master ? 2 : 0) + (pakaiKel ? 4 : 0);
   const barisIsi: BarisDok[] = [];
   if (pakaiKel) {
     const nomorAsli = new Map(rows.map((r, i) => [r, i + 1]));
@@ -128,7 +130,7 @@ export function dokSsk(
       sel.push(tot.pagu,
         ...MONTHS_KEYS.flatMap(m => [tot.months[m] || 0, tot.months_pct[m] || 0]),
         tot.total, tot.total_pct);
-      barisIsi.push({ sel, tebal: true });
+      barisIsi.push({ sel, tebal: true, gabungKiri: kolomAngkaAwal });
       for (const r of g.anak) barisIsi.push(barisSatu(r, nomorAsli.get(r) ?? 0));
     }
   } else {
@@ -164,9 +166,19 @@ export function barisSskPdf(rows: SskRow[], kelompokBelanja?: KelompokBelanjaRin
   return teksBarisPdf(dokSsk(rows, 'GAJI', '', undefined, kelompokBelanja)).slice(0, rows.length);
 }
 
+/** Opsi PDF RKO (36 kolom di A3): pakai pasangan huruf/pad terbesar yang masih muat. */
+export function opsiTabelPdfSsk<D extends object>(doc: D, dok: DokTabel): OpsiPdf {
+  for (const [huruf, pad] of [[7, 0.8], [6.5, 0.6], [6, 0.6], [5.5, 0.6], [5, 0.5], [4.5, 0.5], [4, 0.4]]) {
+    const lebarKolom = lebarPdfMuat(doc, dok, huruf, pad);
+    if (lebarKolom) return { huruf, pad, lebarKolom };
+  }
+  return { huruf: 4, pad: 0.4 };
+}
+
 export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
   const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
-  await unduhPdf(dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening), `SSK-${sumber}-${tahun}.pdf`, 'a3');
+  const dok = dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening);
+  await unduhPdf(dok, `SSK-${sumber}-${tahun}.pdf`, 'a3', d => opsiTabelPdfSsk(d, dok));
 }
 
 // ─── Kop dokumen ──────────────────────────────────────────────────────────────

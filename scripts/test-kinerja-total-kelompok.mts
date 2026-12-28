@@ -135,6 +135,62 @@ console.log('\n── D. Layar RKO & Realisasi memakai angka per kolom ───
     && realTab.includes('j.devFisik') && realTab.includes('j.devKeu') && !realTab.includes('rekening · Pagu Rp'));
 }
 
+console.log('\n── E. PDF unduhan berkelompok: baris subtotal utuh ───────────');
+{
+  const X = await import('../app/(dashboard)/kinerja/_exports');
+  const { gambarTabelPdf } = await import('../lib/shared/tabel-dokumen');
+  const { kakiDokPdf } = await import('../lib/shared/gaya-dokumen');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  type Pdf = Awaited<ReturnType<typeof X.loadPdf>>;
+  // Gambar lewat jalur yang sama dengan unduhan: RKO memakai opsiTabelPdfSsk, Realisasi gambarDetailPdf.
+  const barisPdf = async (gambar: (doc: InstanceType<Pdf['jsPDF']>, autoTable: Pdf['autoTable']) => void) => {
+    const { jsPDF, autoTable } = await X.loadPdf();
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
+    gambar(doc, autoTable);
+    kakiDokPdf(doc, X.MODUL_KINERJA);
+    const pdoc = await pdfjs.getDocument({ data: new Uint8Array(doc.output('arraybuffer')), useSystemFonts: false, verbosity: 0 }).promise;
+    const rows: string[][] = [];
+    for (let p = 1; p <= pdoc.numPages; p++) {
+      const isi = await (await pdoc.getPage(p)).getTextContent();
+      const items = (isi.items as { str?: string; transform?: number[] }[]).filter(i => i.str?.trim());
+      const perY = new Map<number, { x: number; s: string }[]>();
+      for (const it of items) {
+        const y = Math.round((it.transform?.[5] ?? 0) * 2) / 2;
+        const list = perY.get(y) ?? [];
+        list.push({ x: it.transform?.[4] ?? 0, s: it.str!.trim() });
+        perY.set(y, list);
+      }
+      for (const y of [...perY.keys()].sort((a, b) => b - a)) {
+        rows.push(perY.get(y)!.sort((a, b) => a.x - b.x).map(o => o.s));
+      }
+    }
+    return rows;
+  };
+  const rowsRko = await barisPdf((doc, at) => {
+    const dok = X.dokSsk(rkoRows, 'BLUD', '2099', undefined, undefined, kel);
+    gambarTabelPdf(doc, at, dok, X.opsiTabelPdfSsk(doc, dok));
+  });
+  const gRko = rowsRko.find(r => r.join(' ').includes('Subtotal kelompok: Belanja Pegawai'));
+  ok('E1 PDF RKO: label subtotal kelompok utuh satu baris, angka sebaris dan tidak patah',
+    !!gRko && gRko[0] === 'Subtotal kelompok: Belanja Pegawai'
+    && gRko.includes('1.000') && gRko.includes('100') && gRko.includes('10,00%')
+    && !gRko.some(s => s === 'Subtotal' || s === 'kelompok:' || s === '10,' || s === '%'),
+    JSON.stringify(gRko));
+  ok('E2 PDF RKO: tiga kelompok tercetak, nilai kelompok lain ikut benar',
+    rowsRko.some(r => r.join(' ').includes('Subtotal kelompok: Belanja Barang') && r.includes('3.000') && r.includes('300'))
+    && rowsRko.some(r => r.join(' ').includes('Subtotal kelompok: Tanpa kelompok') && r.includes('500') && r.includes('50')),
+    JSON.stringify(rowsRko.filter(r => r.join(' ').includes('Subtotal kelompok'))));
+  const rowsRl = await barisPdf((doc, at) =>
+    X.gambarDetailPdf(doc, at, realRows, 'GAJI', '2099', [1], false, 'MURNI', false, null, kel));
+  const gRl = rowsRl.find(r => r.join(' ').includes('Subtotal kelompok: Belanja Pegawai'));
+  ok('E3 PDF Realisasi: label subtotal kelompok utuh, Pagu/Target/Real Keu/% sebaris benar',
+    !!gRl && gRl[0] === 'Subtotal kelompok: Belanja Pegawai'
+    && gRl.includes('2.000') && gRl.includes('10,00%') && gRl.includes('100')
+    && gRl.includes('5,00%') && gRl.includes('500') && gRl.includes('25,00%')
+    && gRl.includes('-5,00%') && gRl.includes('15,00%'),
+    JSON.stringify(gRl));
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);
 for (const g of gagal) console.log(`  GAGAL ${g}`);
 process.exit(gagal.length ? 1 : 0);
