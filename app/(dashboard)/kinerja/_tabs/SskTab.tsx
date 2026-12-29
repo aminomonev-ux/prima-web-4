@@ -15,6 +15,7 @@ import { kelompokkanRekening, normalAngkaRekening, saranSatuan, bersihkanKelompo
 import { totalKelompokRko } from '@/lib/kinerja/total-kelompok';
 import { MONTHS_KEYS, MONTH_SHORT, emptyMonths } from '../_utils';
 import { useSumberKinerja } from '../_components/SumberContext';
+import { labelSumber } from '@/lib/kinerja/sumber';
 import { exportSskExcel, exportSskPdf } from '../_exports';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
 import ImportRkoModal from '@/components/kinerja/ImportRkoModal';
@@ -559,8 +560,9 @@ export default function SskTab({
   const kunciDriveRko = versiTerbaru && versiTerbaru.versi_tipe === sskVersi.tipe && versiTerbaru.versi_seq === sskVersi.seq
     ? `kinerja:${tahun}:rko:${activeSumber}`
     : sskVersi.tipe === 'MURNI' ? `kinerja:${tahun}:rko-murni:${activeSumber}` : null;
-  const doExportSskExcel = () => exportSskExcel({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek });
-  const doExportSskPdf   = () => exportSskPdf  ({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek });
+  const labelEkspor = labelSumber(activeSumber, aktif);
+  const doExportSskExcel = () => exportSskExcel({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek, label: labelEkspor });
+  const doExportSskPdf   = () => exportSskPdf  ({ rows: sskRows, sumber: activeSumber, tahun, versi: versiLabel, kelompokBelanja, kelompokRekening: kelompokRek, label: labelEkspor });
 
   // ─── Render ──────────────────────────────────────────────────────────────
   const thStyle: React.CSSProperties = { padding:'8px 10px', borderBottom:`2px solid ${cBorder}`, fontWeight:700, fontSize:'10px', textTransform:'uppercase', letterSpacing:'.04em', color: isLight?'#5B21B6':'#E6F1FB', whiteSpace:'nowrap', verticalAlign:'bottom' };

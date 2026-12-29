@@ -37,6 +37,11 @@ import { salinanKinerjaDetail } from '@/lib/lkjip/sumber/kinerja-detail';
 import { opsiKelompokBelanja, saringItemKelompok, namaKelompokPilih } from '@/lib/kinerja/kelompok-belanja';
 import { opsiKelompokRekening, saringItemKelompokRekening, namaKelompokRekeningFilter, kelompokRekeningDitampilkan, kedalamanDukungKelompokRekening } from '@/lib/kinerja/angka-rekening';
 
+const OPSI_VERSI_REKAP: { value: PilihanVersiRekap; label: string }[] = [
+  { value: 'berlaku', label: 'Versi Berlaku' },
+  { value: 'murni',   label: 'Versi Murni (sebelum perubahan)' },
+];
+
 const teksSelLayar = (k: KolomDok, v: NilaiSel): string => {
   if (v == null) return '';
   if (typeof v === 'string') return v;
@@ -123,6 +128,10 @@ export default function CetakTab({
   const [rkoBahan, setRkoBahan] = useState<BahanRko | null>(null);
   const [rkoLoading, setRkoLoading] = useState(false);
   const rkoGiliranRef = useRef(0);
+  // null = semua tab; array = tab yang dicentang (kode sumber).
+  const [rkoTabPilih, setRkoTabPilih] = useState<string[] | null>(null);
+  const [bukaTabRko, setBukaTabRko] = useState(false);
+  const tabRkoRef = useRef<HTMLDivElement>(null);
   const [cetakBulan, setCetakBulan] = useState<number | 'semua'>('semua');
   const [rekapBulan, setRekapBulan] = useState<number>(0);
   const [rekapDepth, setRekapDepth] = useState<'program'|'kegiatan'|'subkegiatan'|'ssk'|'full'>('ssk');
@@ -157,7 +166,7 @@ export default function CetakTab({
     setRkoLoading(true);
     setRkoBahan(null);
     try {
-      const bahan = await muatBahanRko(tahun, kodeAktif, url => fetchJson<unknown>(url));
+      const bahan = await muatBahanRko(tahun, kodeAktif, pilihanVersi, url => fetchJson<unknown>(url));
       if (giliran !== rkoGiliranRef.current) return;
       setRkoBahan(bahan);
     } catch {
@@ -165,7 +174,7 @@ export default function CetakTab({
     } finally {
       if (giliran === rkoGiliranRef.current) setRkoLoading(false);
     }
-  }, [tahun, kodeAktif]);
+  }, [tahun, kodeAktif, pilihanVersi]);
   useEffect(() => {
     if (cetakView !== 'rko') return;
     let batal = false;
@@ -182,18 +191,23 @@ export default function CetakTab({
   // Escape. Panelnya bersarang di wrapper yang sama dengan tombolnya, jadi satu
   // ref cukup — tidak ada portal yang harus diperiksa terpisah.
   useEffect(() => {
-    if (!bukaPilihan) return;
+    if (!bukaPilihan && !bukaTabRko) return;
     const klikLuar = (e: MouseEvent) => {
-      if (!pilihanRef.current?.contains(e.target as Node)) setBukaPilihan(false);
+      if (bukaPilihan && !pilihanRef.current?.contains(e.target as Node)) setBukaPilihan(false);
+      if (bukaTabRko && !tabRkoRef.current?.contains(e.target as Node)) setBukaTabRko(false);
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBukaPilihan(false); };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setBukaPilihan(false);
+      setBukaTabRko(false);
+    };
     document.addEventListener('mousedown', klikLuar);
     document.addEventListener('keydown', esc);
     return () => {
       document.removeEventListener('mousedown', klikLuar);
       document.removeEventListener('keydown', esc);
     };
-  }, [bukaPilihan]);
+  }, [bukaPilihan, bukaTabRko]);
 
   // Rekap dihitung SEKALI di sini, dipakai bilah alat (unduh) DAN tabel. Dua
   // pemanggilan = dua jawaban kalau salah satunya kelewat disesuaikan, dan yang
@@ -220,10 +234,16 @@ export default function CetakTab({
   const masterKelompok = useMemo(() => masterOpts.kelompokBelanja ?? [], [masterOpts.kelompokBelanja]);
   const rkoBagian = rkoBahan?.bagian ?? [];
   const rkoAda = rkoBagian.length > 0;
-  const rkoVersi = rkoBagian.filter(b => b.versiLabel !== '—')
-    .map(b => `${labelSumber(b.sumber, aktif)} ${b.versiLabel}`).join(' · ');
+  const rkoBagianTampil = rkoTabPilih === null ? rkoBagian : rkoBagian.filter(b => rkoTabPilih.includes(b.sumber));
+  const rkoTampilAda = rkoBagianTampil.length > 0;
+  const rkoVersi = rkoBagianTampil.filter(b => b.versiLabel !== '—' || b.tanpaVersiMurni)
+    .map(b => `${labelSumber(b.sumber, aktif)} ${b.tanpaVersiMurni ? 'tidak punya versi Murni' : b.versiLabel}`).join(' · ');
+  const centangTabRko = (sumber: string, nyala: boolean) => {
+    const sekarang = rkoTabPilih ?? rkoBagian.map(b => b.sumber);
+    setRkoTabPilih(nyala ? [...sekarang, sumber] : sekarang.filter(x => x !== sumber));
+  };
   const paramRko = () => ({
-    bagian: rkoBagian.map(b => ({
+    bagian: rkoBagianTampil.map(b => ({
       sumber: b.sumber, label: labelSumber(b.sumber, aktif), rows: b.rows,
       ...(b.versiLabel !== '—' ? { versi: b.versiLabel } : {}),
       kelompokRekening: b.kelompokRekening,
@@ -458,10 +478,7 @@ export default function CetakTab({
                   value={pilihanVersi}
                   onChange={(v) => onGantiPilihanVersi(v)}
                   minWidth={210}
-                  options={[
-                    { value: 'berlaku', label: 'Versi Berlaku' },
-                    { value: 'murni',   label: 'Versi Murni (sebelum perubahan)' },
-                  ]}
+                  options={OPSI_VERSI_REKAP}
                 />
                 <SoftSelect
                   value={rekapBulan}
@@ -594,7 +611,7 @@ export default function CetakTab({
             Cetak RKO Semua Tab — {tahun}
           </div>
           <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>
-            {rkoAda ? `${rkoBagian.length} tab RKO · versi berlaku tiap sumber` : 'Belum ada sumber E-Anggaran aktif'}
+            {rkoAda ? `${rkoBagianTampil.length} dari ${rkoBagian.length} tab RKO · ${pilihanVersi === 'murni' ? 'versi Murni' : 'versi berlaku'} tiap sumber` : 'Belum ada sumber E-Anggaran aktif'}
           </div>
           {rkoVersi && (
             <div style={{ fontSize:'10px', color:cTextSub, marginTop:'2px' }}>
@@ -608,9 +625,47 @@ export default function CetakTab({
           )}
         </div>
         <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', alignItems:'center' }}>
-          <PrimaButton variant="purple" iconLeft={<Printer size={14} />} onClick={() => window.print()}>Print</PrimaButton>
-          <DownloadButton variant="excel" label="Excel" onClick={doExportRkoExcel} disabled={!rkoAda || rkoLoading} />
-          <DownloadButton variant="pdf" label="PDF" onClick={doExportRkoPdf} disabled={!rkoAda || rkoLoading} />
+          <SoftSelect<PilihanVersiRekap>
+            value={pilihanVersi}
+            onChange={(v) => onGantiPilihanVersi(v)}
+            minWidth={210}
+            options={OPSI_VERSI_REKAP}
+          />
+          <div ref={tabRkoRef} style={{ position:'relative' }}>
+            <button type="button" onClick={() => setBukaTabRko(v => !v)} disabled={!rkoAda || rkoLoading}
+              aria-haspopup="true" aria-expanded={bukaTabRko}
+              style={{ display:'inline-flex', alignItems:'center', gap:'6px', padding:'7px 14px', borderRadius:'8px', fontSize:'11px', fontWeight:700, cursor: rkoAda ? 'pointer' : 'default',
+                border:`1.5px solid ${rkoTabPilih === null ? cBorder : theme.color}`, color: rkoTabPilih === null ? cTextSub : theme.color,
+                background: isLight ? '#FFFFFF' : 'rgba(4,44,83,.6)', opacity: rkoAda ? 1 : .6 }}>
+              Tab: {rkoBagianTampil.length}/{rkoBagian.length}
+              <ChevronDown size={12} style={{ transition:'transform .2s', transform: bukaTabRko ? 'rotate(180deg)' : 'none', flexShrink:0 }} />
+            </button>
+            {bukaTabRko && (
+              <div style={{ position:'absolute', top:'calc(100% + 6px)', right:0, zIndex:30, minWidth:'240px', background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'10px', padding:'10px 12px', boxShadow:'0 8px 24px rgba(0,0,0,.18)' }}>
+                <div style={{ fontSize:'10px', fontWeight:700, color:cTextSubAlt, textTransform:'uppercase', marginBottom:'6px' }}>Tab yang ikut dicetak</div>
+                {rkoBagian.map(b => {
+                  const nyala = rkoTabPilih === null || rkoTabPilih.includes(b.sumber);
+                  return (
+                    <label key={b.sumber} style={{ display:'flex', alignItems:'center', gap:'8px', padding:'3px 0', fontSize:'11px', color: b.rows.length === 0 ? cTextSub : cTextPrimary, cursor:'pointer' }}>
+                      <input type="checkbox" checked={nyala} onChange={e => centangTabRko(b.sumber, e.target.checked)} />
+                      <span>{labelSumber(b.sumber, aktif)}</span>
+                      {b.tanpaVersiMurni && <span style={{ fontSize:'10px', color:cTextSub }}>(tanpa versi Murni)</span>}
+                      {!b.tanpaVersiMurni && b.rows.length === 0 && <span style={{ fontSize:'10px', color:cTextSub }}>(belum ada data)</span>}
+                    </label>
+                  );
+                })}
+                <div style={{ display:'flex', gap:'6px', marginTop:'8px' }}>
+                  <button type="button" onClick={() => setRkoTabPilih(null)}
+                    style={{ fontSize:'10px', padding:'4px 8px', borderRadius:'6px', cursor:'pointer', border:`1px solid ${cBorder}`, background:'transparent', color:cTextSub }}>Semua</button>
+                  <button type="button" onClick={() => setRkoTabPilih([])}
+                    style={{ fontSize:'10px', padding:'4px 8px', borderRadius:'6px', cursor:'pointer', border:`1px solid ${cBorder}`, background:'transparent', color:cTextSub }}>Kosongkan</button>
+                </div>
+              </div>
+            )}
+          </div>
+          <PrimaButton variant="purple" iconLeft={<Printer size={14} />} onClick={() => window.print()} disabled={!rkoTampilAda || rkoLoading}>Print</PrimaButton>
+          <DownloadButton variant="excel" label="Excel" onClick={doExportRkoExcel} disabled={!rkoTampilAda || rkoLoading} />
+          <DownloadButton variant="pdf" label="PDF" onClick={doExportRkoPdf} disabled={!rkoTampilAda || rkoLoading} />
         </div>
       </div>
       ) : cetakView === 'detail' ? (
@@ -684,13 +739,18 @@ export default function CetakTab({
             Belum ada sumber E-Anggaran aktif. Aktifkan sumber di menu Pengaturan.
           </div>
         );
+        if (rkoBagianTampil.length === 0) return (
+          <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>
+            Tidak ada tab RKO yang dipilih. Centang minimal satu tab di tombol &ldquo;Tab&rdquo;.
+          </div>
+        );
         const thK: React.CSSProperties = { padding:'5px 7px', border:`1px solid ${cBorder}`, fontWeight:700, fontSize:'10px', color: isLight?'#5B21B6':'#E6F1FB', background:cTableHeadBg, whiteSpace:'nowrap', textAlign:'center' };
         const tdK = (align: 'left'|'right'|'center' = 'right', tebal = false): React.CSSProperties => ({
           padding:'5px 7px', border:`1px solid ${cBorder}`, fontSize:'10px', color:cTextPrimary, textAlign: align, fontWeight: tebal ? 800 : 400, verticalAlign:'middle',
         });
         return (
           <div>
-            {rkoBagian.map(b => {
+            {rkoBagianTampil.map(b => {
               const label = labelSumber(b.sumber, aktif);
               const dok = dokSsk(b.rows, b.sumber, tahun, b.versiLabel === '—' ? undefined : b.versiLabel, masterKelompok, b.kelompokRekening, label);
               return (
@@ -699,11 +759,13 @@ export default function CetakTab({
                     <div style={{ fontSize:'13px', fontWeight:800, color:cTextPrimary, textTransform:'uppercase' }}>RUMAH SAKIT JIWA DAERAH DR. AMINO GONDOHUTOMO</div>
                     <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>PROVINSI JAWA TENGAH</div>
                     <div style={{ fontSize:'13px', fontWeight:800, color:theme.color, marginTop:'8px', textTransform:'uppercase' }}>RENCANA KERJA DAN ANGGARAN (RKO) {label}</div>
-                    <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>TAHUN {tahun} · SSK {b.versiLabel}</div>
+                    <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>TAHUN {tahun} · {b.tanpaVersiMurni ? 'tanpa versi Murni' : `SSK ${b.versiLabel}`}</div>
                   </div>
                   {b.rows.length === 0 ? (
                     <div style={{ padding:'24px', textAlign:'center', color:cTextSub, fontSize:'12px' }}>
-                      {b.versiLabel === '—' ? `Belum ada RKO untuk ${label} tahun ${tahun}.` : `Belum ada baris RKO ${label} versi ${b.versiLabel} tahun ${tahun}.`}
+                      {b.tanpaVersiMurni
+                        ? `${label} tidak punya versi Murni tahun ${tahun}.`
+                        : b.versiLabel === '—' ? `Belum ada RKO untuk ${label} tahun ${tahun}.` : `Belum ada baris RKO ${label} versi ${b.versiLabel} tahun ${tahun}.`}
                     </div>
                   ) : (
                     <div className="kinerja-tabel-scroll">

@@ -39,10 +39,11 @@ console.log('\n── A. muatBahanRko: sumber dinamis, versi berlaku, kelompok r
     if (url.startsWith('/api/kinerja/kelompok-rekening')) return { ok: true, rows: [] };
     if (url === URL_SSK_GAJI) return { ok: true, rows: [rko('Gaji Dokter', 100, { kelompok_rekening_id: 1 })] };
     if (url === URL_SSK_OPS) return { ok: true, rows: [rko('Lain-lain', 200)] };
+    if (url === '/api/kinerja/ssk?tahun=2026&sumber=OPERASIONAL_28122026&versi_tipe=MURNI&versi_seq=0') return { ok: true, rows: [rko('Lain-lain Murni', 150)] };
     return { ok: false, status: 404, message: 'tidak dikenal: ' + url };
   };
   const ambil: AmbilJson = async (url) => { dipanggil.push(url); return jawab(url) as never; };
-  const b = await muatBahanRko('2026', ['GAJI', 'OPERASIONAL_28122026', 'KOSONG'], ambil);
+  const b = await muatBahanRko('2026', ['GAJI', 'OPERASIONAL_28122026', 'KOSONG'], 'berlaku', ambil);
   ok('A1 urutan bagian = urutan tab dinamis, semua ikut', JSON.stringify(b.bagian.map(x => x.sumber)) === '["GAJI","OPERASIONAL_28122026","KOSONG"]');
   ok('A2 versi berlaku: GAJI MURNI, OPS ambil PERUBAHAN-1 (bukan MURNI)', b.bagian[0].versiLabel === 'MURNI'
     && b.bagian[1].versiLabel === 'PERUBAHAN-1' && b.bagian[1].versi?.tipe === 'PERUBAHAN' && b.bagian[1].versi?.seq === 1);
@@ -52,16 +53,30 @@ console.log('\n── A. muatBahanRko: sumber dinamis, versi berlaku, kelompok r
   ok('A5 sumber tanpa versi: kosong, label —, tanpa permintaan SSK', b.bagian[2].rows.length === 0
     && b.bagian[2].versi === null && b.bagian[2].versiLabel === '—' && !dipanggil.some(u => u.includes('sumber=KOSONG&versi_tipe')));
   ok('A6 tidak ada yang gagal', b.gagal.length === 0, JSON.stringify(b.gagal));
-  const kosong = await muatBahanRko('2026', [], async () => { throw new Error('tidak boleh dipanggil'); });
+  const kosong = await muatBahanRko('2026', [], 'berlaku', async () => { throw new Error('tidak boleh dipanggil'); });
   ok('A7 tanpa sumber aktif: tanpa permintaan apa pun', kosong.bagian.length === 0 && kosong.gagal.length === 0);
   const ambilGagal: AmbilJson = async (url) => (url.includes('versi-list')
     ? { ok: true, items: [{ versi_tipe: 'MURNI', versi_seq: 0 }] }
     : url.includes('/api/kinerja/ssk?')
       ? { ok: false, status: 500, message: 'rusak' }
       : { ok: true, rows: [] }) as never;
-  const bg = await muatBahanRko('2026', ['BLUD'], ambilGagal);
+  const bg = await muatBahanRko('2026', ['BLUD'], 'berlaku', ambilGagal);
   ok('A8 gagal muat satu sumber: tercatat, versi tetap terbaca, baris kosong',
     bg.gagal.length === 1 && bg.gagal[0].sumber === 'BLUD' && bg.bagian[0].versiLabel === 'MURNI' && bg.bagian[0].rows.length === 0);
+  const bMurni = await muatBahanRko('2026', ['OPERASIONAL_28122026'], 'murni', ambil);
+  ok('A9 pilihan Murni mengambil versi MURNI tiap sumber', bMurni.bagian[0].versiLabel === 'MURNI'
+    && bMurni.bagian[0].versi?.seq === 0 && bMurni.bagian[0].rows[0].uraian === 'Lain-lain Murni');
+  const dipanggilTanpaMurni: string[] = [];
+  const ambilTanpaMurni: AmbilJson = async (url) => {
+    dipanggilTanpaMurni.push(url);
+    return (url.includes('versi-list')
+      ? { ok: true, items: [{ versi_tipe: 'PERUBAHAN', versi_seq: 1 }] }
+      : { ok: true, rows: [] }) as never;
+  };
+  const bt = await muatBahanRko('2026', ['OBAT'], 'murni', ambilTanpaMurni);
+  ok('A10 sumber tanpa versi Murni ditandai, tanpa permintaan SSK',
+    bt.bagian[0].versi === null && bt.bagian[0].versiLabel === '—' && bt.bagian[0].tanpaVersiMurni === true
+    && !dipanggilTanpaMurni.some(u => u.includes('/api/kinerja/ssk?')));
 }
 
 console.log('\n── B. Nama sheet, nama berkas, label kop ──');
@@ -85,6 +100,13 @@ console.log('\n── B. Nama sheet, nama berkas, label kop ──');
   const d1 = X.dokSsk(baris, 'OPERASIONAL_28122026', '2026', 'MURNI', undefined, [], 'LAINNYA');
   ok('B6 dokSsk tanpa label tetap RKO kode (bentuk lama tidak berubah)', d0.kop.judul === 'RKO OPERASIONAL_28122026');
   ok('B7 dokSsk dengan label tab: kop pakai nama tab', d1.kop.judul === 'RKO LAINNYA');
+  const wbLabel = await X.buatWorkbookSsk({ rows: baris, sumber: 'OPERASIONAL_28122026', tahun: '2026', versi: 'MURNI', label: 'LAINNYA' });
+  const isiLabel: string[] = [];
+  wbLabel.worksheets[0].eachRow(r => r.eachCell(c => isiLabel.push(String(c.value ?? ''))));
+  ok('B8 RKO satuan berlabel: nama sheet & kop memakai nama tab', wbLabel.worksheets[0].name === 'SSK LAINNYA'
+    && isiLabel.includes('RKO LAINNYA') && !isiLabel.some(v => v.includes('OPERASIONAL_28122026')));
+  const wbTanpaLabel = await X.buatWorkbookSsk({ rows: baris, sumber: 'BLUD', tahun: '2026' });
+  ok('B9 RKO satuan tanpa label tetap bentuk lama', wbTanpaLabel.worksheets[0].name === 'SSK BLUD');
 }
 
 console.log('\n── C. Berkas sungguhan: Excel banyak sheet, PDF satu halaman awal per tab ──');
@@ -132,7 +154,7 @@ console.log('\n── D. Layar Cetak: tab RKO, preview, unduhan memakai sumber d
   ok('D1 view RKO ada dan memuat bahan RKO saat dibuka',
     /cetakView === 'rko'/.test(ct) && /muatBahanRko\(tahun, kodeAktif/.test(ct) && /setCetakView\(cetakView === 'rko' \? 'detail' : 'rko'\)/.test(ct));
   ok('D2 semua tab dinamis dirender di preview (bukan daftar tetap)',
-    /rkoBagian\.map\(b =>/.test(ct) && /labelSumber\(b\.sumber, aktif\)/.test(ct)
+    /rkoBagianTampil\.map\(b =>/.test(ct) && /labelSumber\(b\.sumber, aktif\)/.test(ct)
     && /dokSsk\(b\.rows, b\.sumber, tahun/.test(ct));
   ok('D3 tombol Excel, PDF, Print tersedia di toolbar RKO',
     /doExportRkoExcel/.test(ct) && /doExportRkoPdf/.test(ct) && /exportRkoSemuaExcel\(paramRko\(\)\)/.test(ct)
@@ -143,6 +165,30 @@ console.log('\n── D. Layar Cetak: tab RKO, preview, unduhan memakai sumber d
     && /gambarTabelPdf\(doc, autoTable, dok, \{ halamanBaru: !pertama/.test(ex));
   const doc = baca('docs/konsep/kinerja/CONCEPT-kinerja-cetak-rko.md');
   ok('D5 konsep Cetak RKO terdokumentasi', doc.includes('Cetak RKO') && doc.includes('satu sheet per tab'));
+  ok('D6 RKO: pemilih versi Berlaku/Murni + pemilih tab membatasi preview & unduhan',
+    /SoftSelect<PilihanVersiRekap>/.test(ct) && /onGantiPilihanVersi\(v\)/.test(ct)
+    && /rkoBagianTampil = rkoTabPilih === null/.test(ct) && /centangTabRko/.test(ct)
+    && /muatBahanRko\(tahun, kodeAktif, pilihanVersi/.test(ct));
+}
+
+console.log('\n── E. RKO satuan memakai nama tab; impor tetap mengenali sumber ──');
+{
+  const { sumberRkoDariNama, parseRkoImport } = await import('../lib/data/kinerja-import-rko');
+  const alias = [{ kode: 'OPERASIONAL_28122026', nama: 'LAINNYA' }];
+  ok('E1 nama tab dikenali sebagai sumber saat impor',
+    sumberRkoDariNama('SSK LAINNYA', ['OPERASIONAL_28122026'], alias) === 'OPERASIONAL_28122026');
+  const X = await import('../app/(dashboard)/kinerja/_exports');
+  const wb = await X.buatWorkbookSsk({ rows: [rko('Belanja Lain', 500)], sumber: 'OPERASIONAL_28122026', tahun: '2026', label: 'LAINNYA' });
+  const hasil = await parseRkoImport(Buffer.from(await wb.xlsx.writeBuffer()), ['OPERASIONAL_28122026'], undefined, alias);
+  ok('E2 impor berkas RKO satuan bernama tab: sumber terbaca', hasil.rows.length === 1 && hasil.sumberSheet === 'OPERASIONAL_28122026',
+    JSON.stringify({ n: hasil.rows.length, sumberSheet: hasil.sumberSheet }));
+  const SskTab = tanpaKomentar(baca('app/(dashboard)/kinerja/_tabs/SskTab.tsx'));
+  ok('E3 tombol Excel/PDF RKO satuan mengirim nama tab',
+    /labelSumber\(activeSumber, aktif\)/.test(SskTab)
+    && /exportSskExcel\(\{ rows: sskRows,[^\n]*label: labelEkspor/.test(SskTab)
+    && /exportSskPdf\s*\(\{ rows: sskRows,[^\n]*label: labelEkspor/.test(SskTab));
+  const drv = baca('lib/data/laporan-drive-kinerja.ts');
+  ok('E4 salinan Drive RKO ikut memakai nama sumber', /buatWorkbookSsk\(\{[^\n]*label \}\)/.test(drv));
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`);

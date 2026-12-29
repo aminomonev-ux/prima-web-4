@@ -16,7 +16,7 @@ import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import { bulanBerdata } from '@/lib/kinerja/cetak-detail';
 import { labelVersi, pickVersiAktif, type PilihanVersiRekap } from '@/lib/kinerja/versi';
 import { CRR_BULAN_LABELS } from '@/app/(dashboard)/kinerja/_utils';
-import { sumberTerdaftar } from '@/lib/data/kinerja-sumber';
+import { sumberTerdaftar, sumberAda } from '@/lib/data/kinerja-sumber';
 import { buatWorkbookRekap, buatWorkbookRekapIndikator, buatWorkbookRealisasi, buatWorkbookSsk, LABEL_TOTAL_REKAP } from '@/app/(dashboard)/kinerja/_exports';
 import type { SumberSSK } from '@/app/(dashboard)/kinerja/_types';
 import { tanggalHariIniWIB } from '@/lib/shared/waktu-wib';
@@ -219,13 +219,15 @@ export const penyediaKinerja: PenyediaLaporan = {
       const slot = await bacaVersiListSsk(String(tahun), sumber);
       const versi = jenis === 'rko' ? pickVersiAktif(slot) : slot.find(x => x.versi_tipe === 'MURNI') ?? null;
       if (!versi) return { lewat: jenis === 'rko' ? 'RKO belum ada' : 'tidak punya versi Murni' };
-      const [rows, kelompokBelanja, kelompokRekening] = await Promise.all([
+      const [rows, kelompokBelanja, kelompokRekening, infoSumber] = await Promise.all([
         getSskRows(String(tahun), sumber, versi.versi_tipe, versi.versi_seq),
         getKelompokBelanjaRows(),
         getKelompokRekeningRows(String(tahun), sumber),
+        sumberAda(sumber),
       ]);
       if (rows.length === 0) return { lewat: 'RKO kosong' };
-      return { wb: await buatWorkbookSsk({ rows, sumber, tahun: String(tahun), versi: labelVersi(versi.versi_tipe, versi.versi_seq), kelompokBelanja, kelompokRekening }) };
+      const label = infoSumber.nama.trim() || undefined;
+      return { wb: await buatWorkbookSsk({ rows, sumber, tahun: String(tahun), versi: labelVersi(versi.versi_tipe, versi.versi_seq), kelompokBelanja, kelompokRekening, label }) };
     }
 
     throw new Error(`Berkas E-Anggaran tidak dikenal: ${b.kunci}`);

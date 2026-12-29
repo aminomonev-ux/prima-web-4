@@ -152,13 +152,24 @@ export function dokSsk(
   };
 }
 
-/** Workbook RKO — tombol Unduh RKO DAN salinan Drive (lib/data/laporan-drive-kinerja.ts). */
-export function buatWorkbookSsk(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
-  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
-  return workbookSatuLembar(dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening), `SSK ${sumber}`);
+export interface SskExportParams {
+  rows: SskRow[];
+  sumber: SumberSSK;
+  tahun: string;
+  versi?: string;
+  kelompokBelanja?: KelompokBelanjaRingkas[];
+  kelompokRekening?: KelompokRekeningRingkas[];
+  label?: string;
 }
 
-export async function exportSskExcel(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
+/** Workbook RKO — tombol Unduh RKO DAN salinan Drive (lib/data/laporan-drive-kinerja.ts). */
+export function buatWorkbookSsk(params: SskExportParams) {
+  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening, label } = params;
+  const namaSheet = namaSheetRko(`SSK ${label || sumber}`);
+  return workbookSatuLembar(dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening, label), namaSheet);
+}
+
+export async function exportSskExcel(params: SskExportParams) {
   await downloadWorkbook(await buatWorkbookSsk(params), `SSK-${params.sumber}-${params.tahun}.xlsx`);
 }
 
@@ -171,9 +182,9 @@ export function opsiTabelPdfMuat<D extends object>(doc: D, dok: DokTabel): OpsiP
   return { huruf: 4, pad: 0.4 };
 }
 
-export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; tahun: string; versi?: string; kelompokBelanja?: KelompokBelanjaRingkas[]; kelompokRekening?: KelompokRekeningRingkas[] }) {
-  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
-  const dok = dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening);
+export async function exportSskPdf(params: SskExportParams) {
+  const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening, label } = params;
+  const dok = dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening, label);
   await unduhPdf(dok, `SSK-${sumber}-${tahun}.pdf`, 'a3', d => opsiTabelPdfMuat(d, dok));
 }
 

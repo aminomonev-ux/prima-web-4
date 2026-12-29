@@ -493,7 +493,7 @@ bab('M. Bentuk kode — modal & route');
   benar('peringatan berkas Perubahan di versi MURNI', /\{berkasPerubahan && versiLabel === 'MURNI' && \(/.test(md));
   benar('pilihan pasangan diteruskan ke pencocok', /bandingkanRko\(rowsSekarang, rekeningRows, rowsBerkas, pasangan(?:, kelompokRekening)?\)/.test(md));
   benar('Timpa menyebut realisasi yang jadi yatim', /jadi yatim/.test(md));
-  benar('route memvalidasi pemetaan dengan Zod sebelum dipakai', /PetaRkoSchema\.safeParse\(json\)/.test(rt) && /parseRkoImport\(buf, daftarKode, paksa\)/.test(rt));
+  benar('route memvalidasi pemetaan dengan Zod sebelum dipakai', /PetaRkoSchema\.safeParse\(json\)/.test(rt) && /parseRkoImport\(buf, daftarKode, paksa, daftarNama\)/.test(rt));
 }
 
 // ── N. Berkas RKO keuangan asli (dilewati kalau tidak ada) ──────────────────

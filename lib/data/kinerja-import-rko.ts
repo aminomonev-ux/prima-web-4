@@ -201,13 +201,22 @@ function sheetGrid(ws: ExcelJS.Worksheet): Grid {
   return { teks, mentah };
 }
 
-/** "RKO BLUD" / "RKO_BLUD_2026-09-02" → 'BLUD'. Garis bawah dijadikan spasi dulu. */
-export function sumberRkoDariNama(teks: string, daftarKode: readonly string[]): SumberSSK | null {
-  const t = teks.toUpperCase().replace(/[^A-Z0-9]+/g, ' ');
-  const urut = [...daftarKode]
-    .map(kode => ({ kode, pola: kode.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim() }))
-    .filter(x => x.pola.length > 0)
-    .sort((a, b) => b.pola.length - a.pola.length);
+export interface AliasSumberRko { kode: SumberSSK; nama?: string | null }
+
+/** "RKO BLUD" / "RKO_BLUD_2026-09-02" → 'BLUD'. Nama tab (alias) ikut dikenali, mis. "SSK LAINNYA" → kode tab. */
+export function sumberRkoDariNama(
+  teks: string,
+  daftarKode: readonly string[],
+  daftarNama: readonly AliasSumberRko[] = [],
+): SumberSSK | null {
+  const t = teks.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const urut = daftarKode.flatMap(kode => {
+    const nama = daftarNama.find(x => x.kode === kode)?.nama ?? '';
+    const pola = [kode, nama]
+      .map(s => s.toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim())
+      .filter(x => x.length > 0);
+    return [...new Set(pola)].map(p => ({ kode, pola: p }));
+  }).sort((a, b) => b.pola.length - a.pola.length);
   return urut.find(x => new RegExp(`\\b${x.pola}\\b`).test(t))?.kode ?? null;
 }
 
@@ -254,10 +263,10 @@ function judulDi(teks: string[][], header: number, dua: boolean): string[] {
   return dua ? judulGabung(teks[header] ?? [], teks[header + 1] ?? []) : teks[header] ?? [];
 }
 
-function bacaSheet(grid: Grid, nama: string, daftarKode: readonly string[], paksa?: PetaRko): { hasil: ParseRkoResult; skor: number } {
+function bacaSheet(grid: Grid, nama: string, daftarKode: readonly string[], daftarNama: readonly AliasSumberRko[], paksa?: PetaRko): { hasil: ParseRkoResult; skor: number } {
   const { teks, mentah } = grid;
   const source = `Sheet "${sanitizeImportText(nama)}"`;
-  const sumberSheet = sumberRkoDariNama(nama, daftarKode);
+  const sumberSheet = sumberRkoDariNama(nama, daftarKode, daftarNama);
   const warnings: string[] = [];
   const kosongPeta: PetaRko = { sheet: nama, header: 0, dua: false, uraian: 0, kode: null, pagu: null, bulan: KUNCI_BULAN.map(() => null) };
   const kosong = { hasil: { rows: [], warnings, sumberSheet, source, mapping: { uraian: '-', pagu: '-', bulan: [] }, peta: kosongPeta, kolom: [], kelompok: [] }, skor: 0 };
@@ -338,7 +347,7 @@ function bacaSheet(grid: Grid, nama: string, daftarKode: readonly string[], paks
  * `paksa` = pemetaan yang dibetulkan pemakai di modal: sheet, baris judul, dan kolomnya
  * dipakai apa adanya, tanpa menebak lagi.
  */
-export async function parseRkoImport(buf: Buffer, daftarKode: readonly string[], paksa?: PetaRko): Promise<ParseRkoResult> {
+export async function parseRkoImport(buf: Buffer, daftarKode: readonly string[], paksa?: PetaRko, daftarNama: readonly AliasSumberRko[] = []): Promise<ParseRkoResult> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
   if ((wb.worksheets?.length ?? 0) > MAX_SHEETS) {
@@ -348,7 +357,7 @@ export async function parseRkoImport(buf: Buffer, daftarKode: readonly string[],
   if (paksa) {
     const ws = wb.worksheets.find(w => w.name === paksa.sheet);
     if (!ws) throw new Error(`Sheet "${sanitizeImportText(paksa.sheet)}" tidak ada di berkas ini.`);
-    const { hasil } = bacaSheet(sheetGrid(ws), ws.name, daftarKode, paksa);
+    const { hasil } = bacaSheet(sheetGrid(ws), ws.name, daftarKode, daftarNama, paksa);
     if (hasil.rows.length === 0) throw new Error('Dengan pemetaan ini tidak ada baris RKO terbaca — periksa kolom Nama rekening.');
     return hasil;
   }
@@ -357,7 +366,7 @@ export async function parseRkoImport(buf: Buffer, daftarKode: readonly string[],
   // yang barisnya banyak tidak boleh mengalahkan sheet RKO yang judulnya jelas.
   let terbaik: { hasil: ParseRkoResult; skor: number } | null = null;
   for (const ws of wb.worksheets) {
-    const b = bacaSheet(sheetGrid(ws), ws.name, daftarKode);
+    const b = bacaSheet(sheetGrid(ws), ws.name, daftarKode, daftarNama);
     if (b.hasil.rows.length === 0) continue;
     if (!terbaik || b.skor > terbaik.skor || (b.skor === terbaik.skor && b.hasil.rows.length > terbaik.hasil.rows.length)) terbaik = b;
   }
