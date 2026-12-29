@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchJson } from '@/lib/shared/api';
 import { fmtNumDisplay as fmtNum } from '@/lib/shared/utils';
-import { tulisPersen } from '@/lib/shared/desimal';
+import { tulisPersen, tulisDesimal } from '@/lib/shared/desimal';
 import SoftSelect from '@/components/ui/SoftSelect';
 import PrimaButton from '@/components/ui/PrimaButton';
 import PillTab, { PillTabGroup } from '@/components/kinerja/PillTab';
@@ -20,8 +20,10 @@ import { labelSumber } from '@/lib/kinerja/sumber';
 import { hitungRekap, bulanTersedia, type ItemSskAktif } from '@/lib/kinerja/rekap';
 import { hitungJumlahBulan, bulanBerdata, tandaYatim, catatanYatimBulan } from '@/lib/kinerja/cetak-detail';
 import { exportRealisasiExcel, exportRealisasiPdf, exportRekapExcel, exportRekapPdf,
-  exportRekapIndikatorExcel, exportRekapIndikatorPdf,
+  exportRekapIndikatorExcel, exportRekapIndikatorPdf, dokSsk, exportRkoSemuaExcel, exportRkoSemuaPdf,
   exportBundelExcel, exportBundelPdf, PENANDA_TANGAN, LABEL_TOTAL_REKAP, periodeRekap, catatanTanpaVersi, type BagianDetail } from '../_exports';
+import { muatBahanRko, type BahanRko } from '@/lib/kinerja/muat-rko';
+import { kolomAngka, type KolomDok, type NilaiSel } from '@/lib/shared/tabel-dokumen';
 import { hitungRekapIndikator } from '@/lib/kinerja/rekap-indikator';
 import BukaDiDrive from '@/components/drive/BukaDiDrive';
 import { uiTheme } from '@/lib/theme';
@@ -34,6 +36,17 @@ import { salinanKinerjaRekap, TINGKAT_INDIKATOR, LABEL_TINGKAT_INDIKATOR, type T
 import { salinanKinerjaDetail } from '@/lib/lkjip/sumber/kinerja-detail';
 import { opsiKelompokBelanja, saringItemKelompok, namaKelompokPilih } from '@/lib/kinerja/kelompok-belanja';
 import { opsiKelompokRekening, saringItemKelompokRekening, namaKelompokRekeningFilter, kelompokRekeningDitampilkan, kedalamanDukungKelompokRekening } from '@/lib/kinerja/angka-rekening';
+
+const teksSelLayar = (k: KolomDok, v: NilaiSel): string => {
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  switch (k.jenis) {
+    case 'rupiah': case 'angka': return fmtNum(v);
+    case 'persen': return tulisPersen(v);
+    case 'desimal': return tulisDesimal(v);
+    default: return String(v);
+  }
+};
 
 interface Props {
   realisasiRows: RealRow[];
@@ -106,7 +119,10 @@ export default function CetakTab({
   const theme = tema(realisasiSumber);
 
   // State lokal panel (filter UI)
-  const [cetakView, setCetakView] = useState<'detail'|'rekap'|'indikator'>('detail');
+  const [cetakView, setCetakView] = useState<'detail'|'rekap'|'indikator'|'rko'>('detail');
+  const [rkoBahan, setRkoBahan] = useState<BahanRko | null>(null);
+  const [rkoLoading, setRkoLoading] = useState(false);
+  const rkoGiliranRef = useRef(0);
   const [cetakBulan, setCetakBulan] = useState<number | 'semua'>('semua');
   const [rekapBulan, setRekapBulan] = useState<number>(0);
   const [rekapDepth, setRekapDepth] = useState<'program'|'kegiatan'|'subkegiatan'|'ssk'|'full'>('ssk');
@@ -135,6 +151,27 @@ export default function CetakTab({
     setKelompokRekMap(Object.fromEntries(hasil) as Partial<Record<SumberSSK, KelompokRekeningRow[]>>);
   }, [tahun, kodeAktif]);
   useEffect(() => { queueMicrotask(() => void muatKelompokRek()); }, [muatKelompokRek]);
+  // Bahan Cetak RKO semua tab dimuat saat view RKO dibuka (atau tahun/sumber aktif berubah).
+  const muatRko = useCallback(async () => {
+    const giliran = ++rkoGiliranRef.current;
+    setRkoLoading(true);
+    setRkoBahan(null);
+    try {
+      const bahan = await muatBahanRko(tahun, kodeAktif, url => fetchJson<unknown>(url));
+      if (giliran !== rkoGiliranRef.current) return;
+      setRkoBahan(bahan);
+    } catch {
+      if (giliran === rkoGiliranRef.current) setRkoBahan({ bagian: [], gagal: [] });
+    } finally {
+      if (giliran === rkoGiliranRef.current) setRkoLoading(false);
+    }
+  }, [tahun, kodeAktif]);
+  useEffect(() => {
+    if (cetakView !== 'rko') return;
+    let batal = false;
+    queueMicrotask(() => { if (!batal) void muatRko(); });
+    return () => { batal = true; };
+  }, [cetakView, muatRko]);
   // Kode sumber yang dinonaktifkan/dihapus tidak ikut bundel.
   useEffect(() => {
     queueMicrotask(() => setBundelSumber(prev => prev.filter(sm => kodeAktif.includes(sm))));
@@ -181,6 +218,20 @@ export default function CetakTab({
   };
   const bulanRekapPilih = rekapBulan === 0 ? bulanBawaan() : rekapBulan;
   const masterKelompok = useMemo(() => masterOpts.kelompokBelanja ?? [], [masterOpts.kelompokBelanja]);
+  const rkoBagian = rkoBahan?.bagian ?? [];
+  const rkoAda = rkoBagian.length > 0;
+  const rkoVersi = rkoBagian.filter(b => b.versiLabel !== '—')
+    .map(b => `${labelSumber(b.sumber, aktif)} ${b.versiLabel}`).join(' · ');
+  const paramRko = () => ({
+    bagian: rkoBagian.map(b => ({
+      sumber: b.sumber, label: labelSumber(b.sumber, aktif), rows: b.rows,
+      ...(b.versiLabel !== '—' ? { versi: b.versiLabel } : {}),
+      kelompokRekening: b.kelompokRekening,
+    })),
+    tahun, kelompokBelanja: masterKelompok,
+  });
+  const doExportRkoExcel = () => exportRkoSemuaExcel(paramRko());
+  const doExportRkoPdf   = () => exportRkoSemuaPdf(paramRko());
   const opsiKelompok = useMemo(() => opsiKelompokBelanja(masterKelompok), [masterKelompok]);
   const labelKelompok = namaKelompokPilih(kelompokPilih, masterKelompok);
   // Pilihan Kelompok Rekening Rekap = gabungan master semua sumber.
@@ -366,6 +417,10 @@ export default function CetakTab({
             onClick={() => { const next = cetakView === 'indikator' ? 'detail' : 'indikator'; setCetakView(next); if (next === 'indikator') onFetchAll(); }}>
             Per Indikator Renaksi
           </PillTab>
+          <PillTab active={cetakView === 'rko'} isLight={isLight}
+            onClick={() => setCetakView(cetakView === 'rko' ? 'detail' : 'rko')}>
+            RKO
+          </PillTab>
         </PillTabGroup>
       </div>
 
@@ -531,7 +586,34 @@ export default function CetakTab({
             </div>
           </div>
         );
-      })() : cetakView === 'detail' ? (
+      })() : cetakView === 'rko' ? (
+      <div className="no-print" style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'12px 16px', marginBottom:'14px', display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:'8px' }}>
+        <div>
+          <div style={{ fontSize:'13px', fontWeight:700, color:cTextPrimary }}>
+            <Printer size="1em" style={{ marginRight:'6px', color:theme.color, display:'inline', verticalAlign:'-0.125em' }} />
+            Cetak RKO Semua Tab — {tahun}
+          </div>
+          <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>
+            {rkoAda ? `${rkoBagian.length} tab RKO · versi berlaku tiap sumber` : 'Belum ada sumber E-Anggaran aktif'}
+          </div>
+          {rkoVersi && (
+            <div style={{ fontSize:'10px', color:cTextSub, marginTop:'2px' }}>
+              <GitBranch size="1em" style={{ marginRight:'4px', display:'inline', verticalAlign:'-0.125em' }} />{rkoVersi}
+            </div>
+          )}
+          {rkoBahan && rkoBahan.gagal.length > 0 && (
+            <div style={{ fontSize:'10px', color:'#B45309', marginTop:'2px' }}>
+              Gagal dimuat: {rkoBahan.gagal.map(g => labelSumber(g.sumber, aktif)).join(', ')}
+            </div>
+          )}
+        </div>
+        <div style={{ display:'flex', gap:'6px', flexWrap:'wrap', alignItems:'center' }}>
+          <PrimaButton variant="purple" iconLeft={<Printer size={14} />} onClick={() => window.print()}>Print</PrimaButton>
+          <DownloadButton variant="excel" label="Excel" onClick={doExportRkoExcel} disabled={!rkoAda || rkoLoading} />
+          <DownloadButton variant="pdf" label="PDF" onClick={doExportRkoPdf} disabled={!rkoAda || rkoLoading} />
+        </div>
+      </div>
+      ) : cetakView === 'detail' ? (
       <div className="no-print" style={{ background:cSurfaceForm, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'12px 16px', marginBottom:'14px', display:'flex', flexDirection:'column', gap:'8px' }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:'8px' }}>
           <div>
@@ -593,7 +675,73 @@ export default function CetakTab({
       </div>
       ) : null}
 
-      {cetakView === 'indikator' ? (() => {
+      {cetakView === 'rko' ? (() => {
+        if (rkoLoading) return (
+          <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>Memuat data RKO semua tab...</div>
+        );
+        if (!rkoBahan || rkoBagian.length === 0) return (
+          <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>
+            Belum ada sumber E-Anggaran aktif. Aktifkan sumber di menu Pengaturan.
+          </div>
+        );
+        const thK: React.CSSProperties = { padding:'5px 7px', border:`1px solid ${cBorder}`, fontWeight:700, fontSize:'10px', color: isLight?'#5B21B6':'#E6F1FB', background:cTableHeadBg, whiteSpace:'nowrap', textAlign:'center' };
+        const tdK = (align: 'left'|'right'|'center' = 'right', tebal = false): React.CSSProperties => ({
+          padding:'5px 7px', border:`1px solid ${cBorder}`, fontSize:'10px', color:cTextPrimary, textAlign: align, fontWeight: tebal ? 800 : 400, verticalAlign:'middle',
+        });
+        return (
+          <div>
+            {rkoBagian.map(b => {
+              const label = labelSumber(b.sumber, aktif);
+              const dok = dokSsk(b.rows, b.sumber, tahun, b.versiLabel === '—' ? undefined : b.versiLabel, masterKelompok, b.kelompokRekening, label);
+              return (
+                <div key={b.sumber} className="print-page" style={{ background:cSurface, border:`1px solid ${cBorder}`, borderRadius:'12px', padding:'20px', marginBottom:'20px', boxShadow: isLight?'0 4px 16px rgba(0,0,0,.06)':'0 4px 16px rgba(0,0,0,.3)' }}>
+                  <div style={{ textAlign:'center', marginBottom:'14px', borderBottom:`2px solid ${theme.color}`, paddingBottom:'12px' }}>
+                    <div style={{ fontSize:'13px', fontWeight:800, color:cTextPrimary, textTransform:'uppercase' }}>RUMAH SAKIT JIWA DAERAH DR. AMINO GONDOHUTOMO</div>
+                    <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>PROVINSI JAWA TENGAH</div>
+                    <div style={{ fontSize:'13px', fontWeight:800, color:theme.color, marginTop:'8px', textTransform:'uppercase' }}>RENCANA KERJA DAN ANGGARAN (RKO) {label}</div>
+                    <div style={{ fontSize:'11px', color:cTextSub, marginTop:'2px' }}>TAHUN {tahun} · SSK {b.versiLabel}</div>
+                  </div>
+                  {b.rows.length === 0 ? (
+                    <div style={{ padding:'24px', textAlign:'center', color:cTextSub, fontSize:'12px' }}>
+                      {b.versiLabel === '—' ? `Belum ada RKO untuk ${label} tahun ${tahun}.` : `Belum ada baris RKO ${label} versi ${b.versiLabel} tahun ${tahun}.`}
+                    </div>
+                  ) : (
+                    <div className="kinerja-tabel-scroll">
+                      <table style={{ minWidth:'max-content', borderCollapse:'collapse', fontSize:'10px' }}>
+                        <thead>
+                          <tr>{dok.kolom.map((k, i) => <th key={i} style={{ ...thK, textAlign: k.jenis === 'uraian' || k.jenis === 'teks' ? 'left' : 'center' }}>{k.judul}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                          {dok.baris.map((baris, ri) => {
+                            const n = Math.min(baris.gabungKiri ?? 0, dok.kolom.length);
+                            const tebal = !!baris.total || !!baris.tebal;
+                            return (
+                              <tr key={ri} style={{ background: baris.total ? 'rgba(12,68,124,.4)' : cSurface }}>
+                                {n >= 2 ? (
+                                  <>
+                                    <td colSpan={n} style={tdK('left', tebal)}>
+                                      {String(baris.sel.slice(0, n).find(v => v != null && v !== '') ?? '')}
+                                    </td>
+                                    {dok.kolom.slice(n).map((k, ci) => (
+                                      <td key={ci} style={tdK(kolomAngka(k) ? 'right' : 'left', tebal)}>{teksSelLayar(k, baris.sel[ci + n])}</td>
+                                    ))}
+                                  </>
+                                ) : dok.kolom.map((k, ci) => (
+                                  <td key={ci} style={tdK(k.jenis === 'nomor' ? 'center' : kolomAngka(k) ? 'right' : 'left', tebal)}>{teksSelLayar(k, baris.sel[ci])}</td>
+                                ))}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })() : cetakView === 'indikator' ? (() => {
         // ── PER INDIKATOR RENAKSI (§10.3): item SSK bertanda dikelompokkan per indikator ──
         if (bulanRekapPilih === 0 || !rekapIndikatorTampil) return (
           <div style={{ padding:'40px', textAlign:'center', color:cTextSub, background:cSurface, borderRadius:'12px', border:`1px solid ${cBorder}` }}>

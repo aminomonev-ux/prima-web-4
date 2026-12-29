@@ -84,6 +84,7 @@ export function dokSsk(
   rows: SskRow[], sumber: SumberSSK, tahun: string, versi?: string,
   kelompokBelanja?: KelompokBelanjaRingkas[],
   kelompokRekening?: KelompokRekeningRingkas[],
+  label?: string,
 ): DokTabel {
   const jumlah = (f: (r: SskRow) => number) => rows.reduce((t, r) => t + (Number(f(r)) || 0), 0);
   const paguTotal = jumlah(r => r.pagu);
@@ -137,7 +138,7 @@ export function dokSsk(
     rows.forEach((r, i) => barisIsi.push(barisSatu(r, i + 1)));
   }
   return {
-    kop: kop(`RKO ${sumber}`, periodeTahun(tahun), versi ? `SSK ${versi}` : null),
+    kop: kop(`RKO ${label || sumber}`, periodeTahun(tahun), versi ? `SSK ${versi}` : null),
     kolom: kolomDasar,
     baris: [
       ...barisIsi,
@@ -174,6 +175,85 @@ export async function exportSskPdf(params: { rows: SskRow[]; sumber: SumberSSK; 
   const { rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening } = params;
   const dok = dokSsk(rows, sumber, tahun, versi, kelompokBelanja, kelompokRekening);
   await unduhPdf(dok, `SSK-${sumber}-${tahun}.pdf`, 'a3', d => opsiTabelPdfMuat(d, dok));
+}
+
+// ─── Cetak RKO — semua tab dalam SATU berkas ──────────────────────────────────
+// Excel = satu SHEET per tab (nama tab dinamis, dibersihkan & dibuat unik).
+// PDF = satu BERKAS; tiap tab mulai di halaman baru (halaman berikutnya bila
+// tabelnya panjang), kop & versi sendiri.
+
+export interface BagianRkoEkspor {
+  sumber: SumberSSK;
+  /** Nama tab (sumber dinamis); kop & nama sheet memakai ini bila ada. */
+  label?: string;
+  rows: SskRow[];
+  versi?: string;
+  kelompokRekening?: KelompokRekeningRingkas[];
+}
+
+export interface RkoSemuaParams {
+  bagian: BagianRkoEkspor[];
+  tahun: string;
+  kelompokBelanja?: KelompokBelanjaRingkas[];
+}
+
+/** Nama sheet Excel dari nama tab: buang karakter terlarang, batasi 31 huruf, jadikan unik. */
+export function namaSheetRko(label: string, dipakai: Set<string> = new Set()): string {
+  const bersih = (label || 'RKO').replace(/[\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim() || 'RKO';
+  const dasar = bersih.slice(0, 31);
+  let nama = dasar;
+  let n = 2;
+  while (dipakai.has(nama.toLowerCase())) {
+    const akhiran = ` (${n++})`;
+    nama = `${dasar.slice(0, 31 - akhiran.length)}${akhiran}`;
+  }
+  dipakai.add(nama.toLowerCase());
+  return nama;
+}
+
+export function namaBerkasRkoSemua(tahun: string, ekstensi: 'xlsx' | 'pdf') {
+  return `RKO-SemuaSumber-${tahun}.${ekstensi}`;
+}
+
+export function dokRkoBagian(bagian: BagianRkoEkspor, params: Pick<RkoSemuaParams, 'tahun' | 'kelompokBelanja'>): DokTabel {
+  return dokSsk(bagian.rows, bagian.sumber, params.tahun, bagian.versi,
+    params.kelompokBelanja, bagian.kelompokRekening, bagian.label);
+}
+
+/** Workbook Cetak RKO: satu sheet per tab, urutan mengikuti daftar sumber aktif. */
+export async function buatWorkbookRkoSemua(params: RkoSemuaParams) {
+  const ExcelJSLib = await loadExcelJs();
+  const wb = new ExcelJSLib.Workbook();
+  const dipakai = new Set<string>();
+  for (const bagian of params.bagian) {
+    const nama = namaSheetRko(bagian.label || bagian.sumber, dipakai);
+    tulisTabelExcel(wb.addWorksheet(nama), dokRkoBagian(bagian, params));
+  }
+  return wb;
+}
+
+export async function exportRkoSemuaExcel(params: RkoSemuaParams) {
+  if (params.bagian.length === 0) return;
+  await downloadWorkbook(await buatWorkbookRkoSemua(params), namaBerkasRkoSemua(params.tahun, 'xlsx'));
+}
+
+/** Halaman RKO ke PDF — dipisah supaya isinya bisa diuji tanpa `doc.save`. */
+export function gambarRkoSemuaPdf(doc: Dok, autoTable: AutoTable, params: RkoSemuaParams) {
+  let pertama = true;
+  for (const bagian of params.bagian) {
+    const dok = dokRkoBagian(bagian, params);
+    gambarTabelPdf(doc, autoTable, dok, { halamanBaru: !pertama, ...opsiTabelPdfMuat(doc, dok) });
+    pertama = false;
+  }
+}
+
+export async function exportRkoSemuaPdf(params: RkoSemuaParams) {
+  if (params.bagian.length === 0) return;
+  const { jsPDF, autoTable } = await loadPdf();
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' });
+  gambarRkoSemuaPdf(doc, autoTable, params);
+  kakiDokPdf(doc, MODUL_KINERJA);
+  doc.save(namaBerkasRkoSemua(params.tahun, 'pdf'));
 }
 
 // ─── Kop dokumen ──────────────────────────────────────────────────────────────
