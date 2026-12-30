@@ -8,6 +8,7 @@ import { sql } from '@/lib/data/db';
 import { jenisPerubahan } from '@/lib/renaksi/pemakai';
 import type { GantiNama } from '@/lib/renaksi/ganti-nama';
 import { RaMasihPunyaRabError } from '@/lib/data/renaksi-rab-kait';
+import { PjTidakDikenalError } from '@/lib/data/renaksi-pj';
 import {
   ListQuerySchema,
   UpsertRencanaAksiSchema,
@@ -122,6 +123,9 @@ export async function POST(req: NextRequest) {
     // 500 akan membuat orang mengira fiturnya rusak, padahal pilihannya yang salah.
     if (e instanceof RaIndukIndikatorError) {
       return NextResponse.json({ ok: false, error: e.message, code: 'INDUK_INDIKATOR_TIDAK_SAH' }, { status: 400 });
+    }
+    if (e instanceof PjTidakDikenalError) {
+      return NextResponse.json({ ok: false, error: e.message, code: 'PJ_TIDAK_DIKENAL' }, { status: 400 });
     }
     // Pagu Murni yang dibekukan babak Perubahan = 409 (keadaan tahunnya), sisanya isian yang salah.
     if (e instanceof RaPaguError) {

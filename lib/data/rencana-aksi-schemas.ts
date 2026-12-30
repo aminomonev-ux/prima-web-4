@@ -113,6 +113,8 @@ export const UpsertRencanaAksiSchema = z.object({
   // Tautan ke baris indikator INDUK (migration-renaksi-induk-indikator). NULL = belum diisi —
   // data lama & impor memang tidak membawanya, dan layarlah yang mewajibkannya untuk baris baru.
   induk_indikator_id: z.coerce.number().int().positive().nullable().optional(),
+  // Tag PJ (migration-045): NULL = tanpa tag. Absen = jangan sentuh (pemanggil lama).
+  pj_id: z.number().int().positive().nullable().optional(),
   // L51: optimistic lock untuk edit by id (form Data Entry). null/absent = create/legacy.
   expected_version: z.coerce.number().int().min(0).nullable().optional(),
 }).superRefine((v, ctx) => {
@@ -144,6 +146,21 @@ export const UpsertRencanaAksiSchema = z.object({
 });
 
 export type UpsertRencanaAksiInput = z.infer<typeof UpsertRencanaAksiSchema>;
+
+// ─── Master PJ (global, migration-045) ──────────────────────────────────────
+
+export const PjBodySchema = z.object({
+  rows: z.array(z.object({
+    id: z.number().int().positive().optional(),
+    nama: z.string().trim().min(1, 'Nama wajib').max(255),
+    jabatan: z.string().trim().min(1, 'Jabatan wajib').max(255),
+    unit_kerja: z.string().trim().min(1, 'Unit kerja wajib').max(255),
+    nip: z.string().trim().max(50).nullable().optional(),
+    blud_pj_label: z.string().trim().max(255).nullable().optional(),
+    active: z.boolean(),
+  })).max(500),
+});
+export type PjBodyInput = z.infer<typeof PjBodySchema>;
 
 // ─── Update quarter (Indikator Kinerja → modal TW) ─────────────────────────
 // `expected_version` wajib untuk optimistic locking (lihat lib/data/rencana-aksi.ts).

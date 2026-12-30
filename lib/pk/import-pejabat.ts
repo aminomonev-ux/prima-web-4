@@ -77,7 +77,7 @@ function sanitizeText(s: string, maxLen: number): string {
 // Normalisasi teks unit → token set. Sinonim gelar struktural dua arah
 // (file formal panjang ↔ kanonik pendek pk_unit_kerja). Urutan replace penting:
 // "kepala sub bagian" sebelum "kepala bagian".
-function unitTokens(s: string): Set<string> {
+export function unitTokens(s: string): Set<string> {
   let t = ' ' + s.toLowerCase() + ' ';
   t = t
     .replace(/\bkepala\s+sub\s*bagian\b/g, ' kasubbag ')

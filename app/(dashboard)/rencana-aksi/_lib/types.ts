@@ -21,6 +21,8 @@ export interface RaRow {
   indikator: string;
   /** Soft-FK `rencana_aksi.id` — baris indikator induk yang dijabarkan. NULL = belum diisi (data lama & impor). */
   induk_indikator_id: number | null;
+  /** FK `renaksi_pj.id` — tag PJ baris ini. NULL = tanpa tag (warisan dilihat saat tampil). */
+  pj_id?: number | null;
   jenis: RaJenis;
   satuan: string;
   target_rpjmd: number;

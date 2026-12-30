@@ -83,6 +83,61 @@ console.log('B. Aturan murni PJ')
   ok('B10 label PJ rapi', labelPj(daftarPj[0]) === 'Budi — Kasubbag (Kabag Umum)')
 }
 
+console.log('C. Data layer dan API')
+{
+  const dataFile = 'lib/data/renaksi-pj.ts'
+  const routeFile = 'app/api/rencana-aksi/pj/route.ts'
+  const importRoute = 'app/api/rencana-aksi/pj/import/route.ts'
+  const importLib = 'lib/renaksi/import-pj.ts'
+  ok('C1 berkas data layer, route, dan parser impor ada',
+    [dataFile, routeFile, importRoute, importLib].every(f => existsSync(new URL(`../${f}`, import.meta.url))))
+  if (existsSync(new URL(`../${dataFile}`, import.meta.url))) {
+    const data = tanpaKomentar(sumber(dataFile))
+    ok('C2 simpan PJ pakai transaksi + cek unit + deteksi duplikat',
+      data.includes('withTransaction') && data.includes('pk_unit_kerja') && data.includes('cariDuplikatPj'))
+    ok('C3 tidak ada loop INSERT lepas', !/for\s*\([^)]*\)\s*\{[^}]*await\s+(tx|sql)`\s*INSERT/i.test(data))
+  }
+  if (existsSync(new URL(`../${routeFile}`, import.meta.url))) {
+    const route = tanpaKomentar(sumber(routeFile))
+    ok('C4 route Master PJ memakai guard + izin data-entry + audit',
+      route.includes('guard()') && route.includes("tolakKecualiEdit(g.session, 'data-entry')")
+      && route.includes('rencanaAksiRateLimit') && route.includes('RA_SAVE_PJ'))
+    ok('C5 route GET memakai izin lihat', route.includes('tolakKecualiLihat'))
+  }
+  if (existsSync(new URL(`../${importRoute}`, import.meta.url))) {
+    const route = tanpaKomentar(sumber(importRoute))
+    ok('C6 route impor: guard, sniff magic, audit pratinjau',
+      route.includes('guard()') && route.includes("tolakKecualiEdit(g.session, 'data-entry')")
+      && route.includes('fileTypeFromBuffer') && route.includes('RA_IMPORT_PJ_PREVIEW')
+      && route.includes('parsePjImport'))
+  }
+  if (existsSync(new URL(`../${importLib}`, import.meta.url))) {
+    const lib = tanpaKomentar(sumber(importLib))
+    ok('C7 parser impor memakai nilaiSelExcel dan mengekspor parsePjImport',
+      lib.includes('nilaiSelExcel') && lib.includes('export async function parsePjImport'))
+  }
+  const { UpsertRencanaAksiSchema } = await import('../lib/data/rencana-aksi-schemas')
+  const dasar = { tahun: 2026, level: 'program' as const, program: 'P', sasaran: 'S', indikator: 'I' }
+  ok('C8 skema upsert menerima pj_id null / angka, menolak string',
+    UpsertRencanaAksiSchema.safeParse({ ...dasar, pj_id: null }).success
+    && UpsertRencanaAksiSchema.safeParse({ ...dasar, pj_id: 12 }).success
+    && !UpsertRencanaAksiSchema.safeParse({ ...dasar, pj_id: '12' }).success)
+  const ra = tanpaKomentar(sumber('lib/data/rencana-aksi.ts'))
+  ok('C9 upsert memvalidasi PJ dan menulis pj_id di semua jalur',
+    ra.includes('pastikanPjSah') && (ra.match(/pj_id/g) ?? []).length >= 3)
+  ok('C10 RaRow memuat pj_id', sumber('app/(dashboard)/rencana-aksi/_lib/types.ts').includes('pj_id'))
+  ok('C11 duplikasi tahun ikut menyalin tag pj_id',
+    /INSERT INTO rencana_aksi[\s\S]*induk_indikator_id, pj_id[\s\S]*SELECT[\s\S]*induk_indikator_id, pj_id/.test(ra))
+  const { parsePjImport } = await import('../lib/renaksi/import-pj')
+  const csv = Buffer.from('Nama;Jabatan;Unit Kerja;NIP;Label BLUD\nBudi;Kasubbag;Kabag Umum;198001012005011001;Kasubbag Umum\nAni;Staf;Unit Entah;;\n', 'utf8')
+  const hasil = await parsePjImport(csv, 'csv', ['Kabag Umum', 'Kasubbag TU'])
+  ok('C12 parser CSV mengenali header dan mencocokkan unit',
+    hasil.rows.length === 2 && hasil.rows[0].nama === 'Budi'
+    && hasil.rows[0].unitMatch === 'auto' && hasil.rows[0].unit_kerja === 'Kabag Umum'
+    && hasil.rows[1].unitMatch === 'unmatched'
+    && hasil.rows[1].warnings.some(w => /tidak dikenali/i.test(w)), JSON.stringify(hasil.rows))
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(x => `  - ${x}`).join('\n')); process.exit(1) }
 process.exit(0)

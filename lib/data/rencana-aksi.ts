@@ -14,6 +14,7 @@ import { muatRincianPagu, statusPaguPerubahan, tulisRincianPagu, RaPaguError } f
 import { pagarPaguRenaksi, potretPaguRenaksi } from './pagu-renaksi-rko';
 import type { PelanggaranPagu } from '@/lib/kinerja/pagu-renaksi';
 import { jalarkanNamaRab, rabMilikSub, salinRabTahun, RaMasihPunyaRabError } from './renaksi-rab-kait';
+import { pastikanPjSah } from '@/lib/data/renaksi-pj';
 
 /** Tautan indikator induk yang tidak sah — 400, bukan 500: yang salah pilihannya, bukan servernya. */
 export class RaIndukIndikatorError extends Error {
@@ -227,6 +228,8 @@ export interface RaRow {
   indikator: string;
   /** Soft-FK `rencana_aksi.id` — baris indikator induk yang dijabarkan. NULL = belum diisi (data lama & impor). */
   induk_indikator_id: number | null;
+  /** FK `renaksi_pj.id` — tag PJ baris ini. NULL = tanpa tag. (Opsional di tipe agar fixture lama tetap sah.) */
+  pj_id?: number | null;
   jenis: 'Akumulatif' | 'Progres Positif' | 'Progres Negatif' | 'Pengulangan';
   satuan: string;
   target_rpjmd: number;
@@ -306,6 +309,7 @@ function normNumerics(r: RaRow): void {
   r.q3_target = Number(r.q3_target); r.q3_realisasi = angkaAtauKosong(r.q3_realisasi);
   r.q4_target = Number(r.q4_target); r.q4_realisasi = angkaAtauKosong(r.q4_realisasi);
   r.anggaran_nominal = r.anggaran_nominal == null ? null : Number(r.anggaran_nominal);
+  r.pj_id = r.pj_id == null ? null : Number(r.pj_id);
 }
 
 export async function listRencanaAksi(tahun: number, level: RaLevel): Promise<RaRow[]> {
@@ -315,7 +319,7 @@ export async function listRencanaAksi(tahun: number, level: RaLevel): Promise<Ra
            jenis, satuan, target_rpjmd, target_tahunan,
            q1_target, q1_realisasi, q2_target, q2_realisasi,
            q3_target, q3_realisasi, q4_target, q4_realisasi, anggaran_nominal,
-           bulan_target, bulan_realisasi, induk_indikator_id, version, kode
+           bulan_target, bulan_realisasi, induk_indikator_id, pj_id, version, kode
     FROM rencana_aksi
     WHERE tahun = ${tahun} AND level = ${level}
     ORDER BY program, kegiatan, sub_kegiatan, indikator
@@ -339,7 +343,7 @@ export async function getRencanaAksiById(id: number): Promise<RaRow | null> {
            jenis, satuan, target_rpjmd, target_tahunan,
            q1_target, q1_realisasi, q2_target, q2_realisasi,
            q3_target, q3_realisasi, q4_target, q4_realisasi, anggaran_nominal,
-           bulan_target, bulan_realisasi, induk_indikator_id, version, kode
+           bulan_target, bulan_realisasi, induk_indikator_id, pj_id, version, kode
     FROM rencana_aksi WHERE id = ${id}
   `);
   if (row) {
@@ -559,9 +563,11 @@ export async function upsertRencanaAksi(
     // dinilai terhadap RKO E-Anggaran — aturan & kunci yang sama dengan Simpan RKO.
     const periksaPagu = lama.level === 'sub-kegiatan' || !!gantiNama;
     let paguDitembus: PelanggaranPagu[] = [];
+    const pjDikirim = data.pj_id !== undefined;
     await withTransaction(async ({ tx, conn }) => {
       await kunciTahunRenaksi(tx, Number(lama.tahun));
       await assertIndukIndikator(tx, data);
+      await pastikanPjSah(data.pj_id ?? null, tx);
       const paguSebelum = periksaPagu ? await potretPaguRenaksi(tx, Number(lama.tahun)) : null;
       const res = await tx`
         UPDATE rencana_aksi SET
@@ -590,6 +596,7 @@ export async function upsertRencanaAksi(
           bulan_target         = ${bulanTargetJson},
           induk_indikator_id   = IF(${indukBerubah ? 1 : 0} = 1, ${data.induk_indikator_id ?? null},
                                     COALESCE(${data.induk_indikator_id ?? null}, induk_indikator_id)),
+          pj_id                = IF(${pjDikirim ? 1 : 0} = 1, ${data.pj_id ?? null}, pj_id),
           version              = version + 1,
           updated_by           = ${userId}
         WHERE id = ${id}
@@ -635,6 +642,8 @@ export async function upsertRencanaAksi(
   return await withTransaction(async ({ tx, conn }) => {
     await kunciTahunRenaksi(tx, data.tahun);
     await assertIndukIndikator(tx, data);
+    const pjDikirim = data.pj_id !== undefined;
+    await pastikanPjSah(data.pj_id ?? null, tx);
     // Baris baru tak pernah MENURUNKAN pagu sub kegiatan; yang bisa membuatnya "melampaui" hanya
     // tabrakan (tahun, level, indikator) yang menimpa rincian baris lama lewat ODKU.
     const paguSebelum = data.level === 'sub-kegiatan' && data.pagu_rincian !== undefined
@@ -645,7 +654,7 @@ export async function upsertRencanaAksi(
        program, kegiatan, sub_kegiatan, indikator, jenis, satuan,
        target_rpjmd, target_tahunan,
        q1_target, q2_target, q3_target, q4_target, bulan_target,
-       induk_indikator_id, created_by, updated_by)
+       induk_indikator_id, pj_id, created_by, updated_by)
     VALUES (
       ${data.tahun}, ${data.level}, ${data.kode ?? null}, ${data.sasaran ?? null}, ${data.tujuan ?? null},
       ${data.outcome_program ?? null}, ${data.outcome_kegiatan ?? null}, ${data.outcome_sub_kegiatan ?? null},
@@ -653,7 +662,7 @@ export async function upsertRencanaAksi(
       ${data.indikator}, ${data.jenis}, ${data.satuan},
       ${data.target_rpjmd}, ${data.target_tahunan},
       ${dq1}, ${dq2}, ${dq3}, ${dq4}, ${bulanTargetJson},
-      ${data.induk_indikator_id ?? null},
+      ${data.induk_indikator_id ?? null}, ${data.pj_id ?? null},
       ${userId}, ${userId}
     ) AS new
     ON DUPLICATE KEY UPDATE
@@ -677,6 +686,7 @@ export async function upsertRencanaAksi(
       q4_target            = new.q4_target,
       bulan_target         = new.bulan_target,
       induk_indikator_id   = COALESCE(new.induk_indikator_id, rencana_aksi.induk_indikator_id),
+      pj_id                = IF(${pjDikirim ? 1 : 0} = 1, new.pj_id, rencana_aksi.pj_id),
       version              = rencana_aksi.version + 1,
       updated_by           = new.updated_by
   ` as Array<{ insertId: number }>;
@@ -1166,11 +1176,11 @@ export async function duplicateYear(
         (tahun, level, kode, sasaran, tujuan, outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
          program, kegiatan, sub_kegiatan, indikator, jenis, satuan,
          target_rpjmd, target_tahunan, q1_target, q2_target, q3_target, q4_target,
-         anggaran_nominal, bulan_target, induk_indikator_id, created_by, updated_by)
+         anggaran_nominal, bulan_target, induk_indikator_id, pj_id, created_by, updated_by)
       SELECT ${toTahun}, level, kode, sasaran, tujuan, outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
          program, kegiatan, sub_kegiatan, indikator, jenis, satuan,
          target_rpjmd, target_tahunan, q1_target, q2_target, q3_target, q4_target,
-         anggaran_nominal, bulan_target, induk_indikator_id, ${userId}, ${userId}
+         anggaran_nominal, bulan_target, induk_indikator_id, pj_id, ${userId}, ${userId}
       FROM rencana_aksi
       WHERE tahun = ${fromTahun}
     ` as unknown as Array<{ affectedRows?: number }>;
