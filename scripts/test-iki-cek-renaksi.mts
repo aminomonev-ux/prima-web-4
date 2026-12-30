@@ -8,6 +8,7 @@ import {
 } from '../lib/iki/pasangkan-renaksi'
 import type { PetaPeran, BentukBerperan } from '../lib/iki/peran'
 import type { TabelCell } from '../lib/lkjip/tabel'
+import { susunLaporanCek, terapkanStandar } from '../lib/iki/cek-renaksi'
 import type { IkiRhk, RenaksiImportRow } from '../app/(dashboard)/iki/_lib/types'
 
 let lulus = 0
@@ -32,6 +33,14 @@ const kartu = (indeks: number, o: Partial<KartuCek> = {}): KartuCek => ({
 const dok = (id: number, o: Partial<DokCek> = {}): DokCek => ({
   id, tahun: '2027', varian: 'STANDAR', status: 'DRAFT', pucuk: false, kedalaman: 1,
   induk_id: null, customLengkap: true, kartu: [], ...o,
+})
+
+const rhkIki = (noUrut: number, o: Partial<IkiRhk> = {}): IkiRhk => ({
+  no_urut: noUrut, rhk_intervensi: 'Atasan', rhk: 'RHK lama', aspek_a: 'Kuantitatif', aspek_b: 'Akumulatif',
+  aspek_c: 'Utama', indikator: 'Indikator lama', target_tahunan: '1', formulasi: 'formula',
+  ekspektasi: 'ekspektasi', renaksi_id: null, atasan_rhk_id: 7,
+  triwulan: [1, 2, 3, 4].map(q => ({ triwulan: q as 1 | 2 | 3 | 4, target_tw: '1', uraian: `uraian ${q}`, target_aksi: 'aksi' })),
+  ...o,
 })
 
 const R_SAS = ra(10, 'sasaran', { rhk: 'Sasaran Mutu', nama: 'Sasaran Mutu', indikator: 'Indikator Sasaran', parent: 'Tujuan Utama' })
@@ -318,6 +327,74 @@ console.log('\nB. Pembanding kolom')
   ok('kartuCekDariRhk memetakan kartu RHK', kartuDariRhk.length === 1 && kartuDariRhk[0].kode === 'K1'
     && kartuDariRhk[0].rhk === 'Meningkatnya mutu layanan' && kartuDariRhk[0].cara === 'Akumulatif'
     && kartuDariRhk[0].punya.tw === true)
+}
+
+console.log('\nC. Laporan & penerapan STANDAR/DIREKTUR')
+{
+  const lap = susunLaporanCek('2027', [wadir, direktur], RENAKSI)
+  ok('B1 laporan: urut pohon pucuk dulu, ringkas dijumlah, renaksi ringkas ikut',
+    lap.tahun === '2027' && lap.dokumen.map(d => d.id).join() === '1,2'
+    && lap.ringkas.dokumen === 2 && lap.ringkas.draft === 2 && lap.ringkas.final === 0 && lap.ringkas.kartu === 3
+    && lap.ringkas.belum_tertaut === 2 && lap.ringkas.tidak_ketemu === 1
+    && lap.dokumen[0].ringkas.kartu === 2 && lap.dokumen[1].ringkas.belum_tertaut === 1
+    && lap.renaksi.length === RENAKSI.length && lap.renaksi.find(r => r.renaksi_id === 20)?.rhk === 'Meningkatnya mutu layanan',
+    JSON.stringify(lap.ringkas))
+
+  const row = ra(70, 'program', {
+    rhk: 'RHK baru', indikator: 'Indikator baru', jenis: 'Progres Positif', target_tahunan: '20',
+    target_tw: ['5', '5', '5', '5'],
+  })
+  const asli = [rhkIki(1, { renaksi_id: 70 })]
+  const d70 = dok(30, { kartu: kartuCekDariRhk(asli) })
+  const pas = [{ kartu: kartuCekDariRhk(asli)[0], status: 'beda' as const, renaksi_id: 70, calon: [], kolom: bandingKartu(kartuCekDariRhk(asli)[0], row) }]
+  const h2 = terapkanStandar(asli, pas, [{ indeks: 0, aksi: 'samakan' }], [d70], d70, [row])
+  ok('B2 samakan menimpa kolom isi & TW, mempertahankan milik kartu',
+    h2.ok && h2.samakan === 1 && h2.tautkan === 0
+    && h2.rhk[0].rhk === 'RHK baru' && h2.rhk[0].indikator === 'Indikator baru'
+    && h2.rhk[0].aspek_b === 'Progres Positif' && h2.rhk[0].target_tahunan === '20'
+    && h2.rhk[0].triwulan.every(t => t.target_tw === '5')
+    && h2.rhk[0].triwulan.every((t, i) => t.uraian === `uraian ${i + 1}` && t.target_aksi === 'aksi')
+    && h2.rhk[0].formulasi === 'formula' && h2.rhk[0].ekspektasi === 'ekspektasi'
+    && h2.rhk[0].no_urut === 1 && h2.rhk[0].rhk_intervensi === 'Atasan' && h2.rhk[0].atasan_rhk_id === 7
+    && h2.rhk[0].renaksi_id === 70,
+    JSON.stringify(h2))
+
+  const h3 = terapkanStandar(asli, pas, [{ indeks: 0, aksi: 'tautkan' }], [d70], d70, [row])
+  ok('B3 tautkan hanya mengisi renaksi_id',
+    h3.ok && h3.tautkan === 1 && h3.samakan === 0
+    && h3.rhk[0].renaksi_id === 70 && h3.rhk[0].rhk === 'RHK lama'
+    && h3.rhk[0].triwulan[0].target_tw === '1' && h3.rhk[0].triwulan[0].uraian === 'uraian 1',
+    JSON.stringify(h3))
+
+  const dManual = dok(31, {
+    pucuk: true, kedalaman: 0, varian: 'DIREKTUR', kartu: [
+      kartu(0, { kode: 'K1', rhk: 'Tidak ada', indikator: 'Tidak ada' }),
+      kartu(1, { kode: 'K2', rhk: 'Tidak ada dua', indikator: 'Tidak ada dua' }),
+    ],
+  })
+  const dLain = dok(32, {
+    pucuk: true, kedalaman: 0, varian: 'DIREKTUR', kartu: [kartu(0, { kode: 'K1', rhk: 'Lain', indikator: 'Lain' })],
+  })
+  const asli2 = [
+    rhkIki(1, { rhk: 'Tidak ada', indikator: 'Tidak ada' }),
+    rhkIki(2, { rhk: 'Tidak ada dua', indikator: 'Tidak ada dua' }),
+  ]
+  const pas2 = kartuCekDariRhk(asli2).map(k => ({ kartu: k, status: 'tidak_ketemu' as const, renaksi_id: null, calon: RENAKSI.map(r => r.renaksi_id), kolom: [] }))
+  const h4 = terapkanStandar(asli2, pas2, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 50 }], [dManual], dManual, RENAKSI)
+  ok('B4 pilihan manual sah menyambung baris bebas',
+    h4.ok && h4.tautkan === 1 && h4.rhk[0].renaksi_id === 50 && h4.rhk[0].rhk === 'Tidak ada',
+    JSON.stringify(h4))
+  const h4b = terapkanStandar(asli2, pas2, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 9999 }], [dManual], dManual, RENAKSI)
+  ok('B4b pilihan manual tidak sah → ok:false', !h4b.ok && h4b.indeks === 0, JSON.stringify(h4b))
+
+  const h5 = terapkanStandar(asli2, pas2, [
+    { indeks: 0, aksi: 'tautkan', renaksi_id: 50 }, { indeks: 1, aksi: 'tautkan', renaksi_id: 50 },
+  ], [dManual, dLain], dManual, RENAKSI)
+  ok('B5 dua kartu memilih baris sama → pilihan kedua ditolak',
+    !h5.ok && h5.indeks === 1, JSON.stringify(h5))
+  const h5b = terapkanStandar(asli2, pas2, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 50 }], [dManual, dLain], dManual, RENAKSI,
+    [{ dokumen_id: 32, indeks: 0, renaksi_id: 50 }])
+  ok('B5b baris dimiliki lewat pilihanTambahan → ditolak', !h5b.ok && h5b.indeks === 0, JSON.stringify(h5b))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
