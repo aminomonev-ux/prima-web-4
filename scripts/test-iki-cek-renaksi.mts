@@ -941,6 +941,7 @@ const srcIkiClient = readFileSync(new URL('../app/(dashboard)/iki/iki-client.tsx
 const srcPanel = readFileSync(new URL('../app/(dashboard)/iki/CekRenaksiPanel.tsx', import.meta.url), 'utf8')
 const srcLap = readFileSync(new URL('../app/(dashboard)/iki/_components/CekRenaksiLaporan.tsx', import.meta.url), 'utf8')
 const srcPicker = readFileSync(new URL('../app/(dashboard)/iki/_components/PilihBarisRenaksi.tsx', import.meta.url), 'utf8')
+const srcPer = readFileSync(new URL('../app/(dashboard)/iki/_components/CekRenaksiPerDokumen.tsx', import.meta.url), 'utf8')
 const srcKlien = readFileSync(new URL('../app/(dashboard)/iki/_lib/cek-renaksi-klien.ts', import.meta.url), 'utf8')
 const srcGlobals = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
 ok('G1 iki-client memuat tombol Cek isian vs Renaksi dan CekRenaksiPanel',
@@ -975,9 +976,45 @@ const blokCek = (() => {
 })()
 ok('G6 blok .iki-cek-* di globals.css tidak memuat hex baru',
   blokCek.length > 0 && blokCek.includes('.iki-cek-panel') && !/#[0-9a-f]{6}/i.test(blokCek))
-ok('G7 PilihBarisRenaksi dipakai di tampilan Laporan (komponen sama untuk PerDokumen)',
-  srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'")
-  && srcLap.includes('<PilihBarisRenaksi') && srcPicker.includes('kartu.calon.includes'))
+ok('G7 PilihBarisRenaksi dipakai di kedua tampilan (Laporan dan PerDokumen) — komponen yang sama',
+  srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'") && srcLap.includes('<PilihBarisRenaksi')
+  && srcPer.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'") && srcPer.includes('<PilihBarisRenaksi')
+  && srcPicker.includes('kartu.calon.includes'))
+
+console.log('\nH. UI cek Renaksi — Opsi 2 modal per dokumen (statis)')
+ok('H1 CekRenaksiPerDokumen memakai PilihBarisRenaksi sama dan radio aksi per status',
+  srcPer.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'") && srcPer.includes('<PilihBarisRenaksi')
+  && srcPer.includes("label: 'Samakan + tautkan'") && srcPer.includes("label: 'Tautkan saja'")
+  && srcPer.includes("label: 'Biarkan'") && srcPer.includes("label: 'Tautkan'")
+  && srcPer.includes('type="radio"') && srcPer.includes('role="radiogroup"'))
+const bagianSimpan = srcPer.slice(srcPer.indexOf('async function simpanDokumen'), srcPer.indexOf('async function batalkanFinal'))
+ok('H2 Simpan dokumen ini hanya POST satu dokumen dan mengambil version segar lewat GET /api/iki/<id>',
+  srcPer.includes('Simpan dokumen ini')
+  && bagianSimpan.includes('await fetch(`/api/iki/${doc.id}`)')
+  && bagianSimpan.includes('const versiSegar = detail.data?.version')
+  && bagianSimpan.includes('expected_version: versiSegar')
+  && bagianSimpan.includes('kirimTerapkanCek(laporan.tahun, [{')
+  && bagianSimpan.indexOf('await fetch(`/api/iki/${doc.id}`)') >= 0
+  && bagianSimpan.indexOf('await fetch(`/api/iki/${doc.id}`)') < bagianSimpan.indexOf('kirimTerapkanCek(laporan.tahun, [{')
+  && !bagianSimpan.includes('dokumen.map'))
+ok('H3 dokumen FINAL tidak punya input pilihan aktif; Batalkan final hanya untuk bolehBatalkanFinal',
+  srcPer.includes("if (doc.status !== 'DRAFT' || !doc.customLengkap) return []")
+  && srcPer.includes("aktif.status !== 'DRAFT' ?")
+  && srcPer.includes("aktif.status === 'FINAL' &&")
+  && srcPer.includes('bolehBatalkanFinal &&') && srcPer.includes('Batalkan final')
+  && srcPer.includes('batalFinalDokumen(doc.id)'))
+ok('H4 tanpa window.confirm/alert/title=; tombol utama PrimaButton; toast dan confirmDialog dipakai',
+  !srcPer.includes('window.confirm') && !srcPer.includes('window.alert') && !/\balert\(/.test(srcPer)
+  && !/\btitle=/.test(srcPer) && srcPer.includes('PrimaButton')
+  && srcPer.includes('toast.') && srcPer.includes('confirmDialog({'))
+ok('H5 CekRenaksiPanel menukar Laporan/PerDokumen tanpa fetch ulang',
+  srcPanel.includes("useState<'laporan' | 'dokumen'>('laporan')")
+  && srcPanel.includes("import CekRenaksiPerDokumen from './_components/CekRenaksiPerDokumen'")
+  && srcPanel.includes("onClick={() => setTampilan('laporan')}>Laporan</button>")
+  && srcPanel.includes("onClick={() => setTampilan('dokumen')}>Per dokumen</button>")
+  && srcPanel.includes("tampilan === 'laporan' ?")
+  && srcPanel.includes('<CekRenaksiPerDokumen')
+  && (srcPanel.match(/fetch\(/g) ?? []).length === 1)
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => `  - ${g}`).join('\n')); process.exit(1) }

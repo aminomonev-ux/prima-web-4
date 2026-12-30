@@ -6,6 +6,7 @@ import PrimaButton from '@/components/ui/PrimaButton';
 import { bolehBatalkanFinal } from '@/lib/constants';
 import type { LaporanCek } from '@/lib/iki/cek-renaksi';
 import CekRenaksiLaporan from './_components/CekRenaksiLaporan';
+import CekRenaksiPerDokumen from './_components/CekRenaksiPerDokumen';
 import { kirimTerapkanCek } from './_lib/cek-renaksi-klien';
 
 interface Props {
@@ -20,6 +21,7 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
   const [laporan, setLaporan] = useState<LaporanCek | null>(null);
   const [galat, setGalat] = useState('');
   const [putaran, setPutaran] = useState(0);
+  const [tampilan, setTampilan] = useState<'laporan' | 'dokumen'>('laporan');
 
   const muat = useCallback(async () => {
     setMemuat(true);
@@ -63,6 +65,12 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
             <p className="iki-cek-sub">Pasangkan kartu IKI ke Renaksi menurut isi dan tingkat jabatan; CUSTOM lewat peran kolom.</p>
           </div>
           <div className="iki-cek-head-actions">
+            <div className="iki-cek-seg" role="group" aria-label="Tampilan cek">
+              <button type="button" className={tampilan === 'laporan' ? 'on' : ''} aria-pressed={tampilan === 'laporan'}
+                onClick={() => setTampilan('laporan')}>Laporan</button>
+              <button type="button" className={tampilan === 'dokumen' ? 'on' : ''} aria-pressed={tampilan === 'dokumen'}
+                onClick={() => setTampilan('dokumen')}>Per dokumen</button>
+            </div>
             <PrimaButton variant="ghost" size="sm" iconLeft={<RefreshCw size={14} />} disabled={memuat} onClick={() => void muat()}>
               Muat ulang
             </PrimaButton>
@@ -80,13 +88,23 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
               <PrimaButton variant="primary" size="sm" onClick={() => void muat()}>Coba lagi</PrimaButton>
             </div>
           ) : laporan ? (
-            <CekRenaksiLaporan
-              key={`${laporan.tahun}:${putaran}`}
-              laporan={laporan}
-              bolehBatalkanFinal={bolehBatalkanFinal(role)}
-              onMuatUlang={() => void muat()}
-              onTerapkan={(dokumen) => kirimTerapkanCek(tahun, dokumen)}
-            />
+            tampilan === 'laporan' ? (
+              <CekRenaksiLaporan
+                key={`${laporan.tahun}:${putaran}`}
+                laporan={laporan}
+                bolehBatalkanFinal={bolehBatalkanFinal(role)}
+                onMuatUlang={() => void muat()}
+                onTerapkan={(dokumen) => kirimTerapkanCek(tahun, dokumen)}
+              />
+            ) : (
+              <CekRenaksiPerDokumen
+                key={`${laporan.tahun}:${putaran}`}
+                laporan={laporan}
+                bolehBatalkanFinal={bolehBatalkanFinal(role)}
+                onMuatUlang={() => void muat()}
+                onTutup={onClose}
+              />
+            )
           ) : null}
         </div>
       </div>
