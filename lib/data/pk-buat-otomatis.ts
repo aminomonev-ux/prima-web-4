@@ -1,0 +1,281 @@
+// lib/data/pk-buat-otomatis.ts — service BACA-SAJA pratinjau "Buat otomatis Form PK".
+//
+// Membaca Master Program/Sasaran tahun itu, Renaksi + tag PJ, Master PJ, unit kerja,
+// pejabat Pihak Pertama/Kedua, lalu BLUD dari versi DPA/Pergeseran. Tidak menulis tabel
+// apa pun; audit jejak dilakukan route.
+
+import { queryMany, queryOne, sql } from '@/lib/data/db'
+import { listRencanaAksi } from '@/lib/data/rencana-aksi'
+import { listRenaksiPj } from '@/lib/data/renaksi-pj'
+import { getPejabatByUnit } from '@/lib/data/pk'
+import type { PkLevel, PkUnitKerja, PkPejabat } from '@/lib/data/pk'
+import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
+import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
+import {
+  kalimatSumberBlud, versiAwal, type SumberBlud, type VersiBlud,
+} from '@/lib/pk/nominal-blud'
+import {
+  kunciEntitasBaris, klasifikasiBarisRenaksi,
+  type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
+} from '@/lib/pk/buat-otomatis'
+import type { BarisProgramPk, BarisSasaranPk } from '@/lib/pk/selaras-renaksi'
+import { kunciSumber, paguEntitas, type BarisPagu, type RincianPagu } from '@/lib/renaksi/pagu'
+
+export interface InputPratinjauBuatOtomatis {
+  tahun: number
+  unit: string
+  jenis_pk: 'MURNI' | 'PERUBAHAN'
+  penerima_blud?: string | null
+  sumber_blud?: SumberBlud
+  versi_blud?: string
+}
+
+export type HasilPratinjauBuatOtomatis =
+  | { ok: true; pratinjau: PratinjauBuatOtomatis }
+  | {
+      ok: false
+      code: 'UNIT_TIDAK_SAH' | 'MASTER_BELUM_LENGKAP' | 'PK_SUDAH_ADA' | 'VERSI_BLUD_TIDAK_SAH'
+      message: string
+      dokumen_id?: number
+      kurang?: ('program' | 'sasaran')[]
+    }
+
+type UnitRingkas = Pick<PkUnitKerja, 'nama_unit' | 'level' | 'atasan_default' | 'active' | 'selectable_as_pertama'>
+
+const LEVELS = ['tujuan', 'sasaran', 'program', 'kegiatan', 'sub-kegiatan'] as const
+const LEVEL_RENAKSI: Record<PkLevel, 'program' | 'kegiatan' | 'sub-kegiatan'> = {
+  program: 'program', kegiatan: 'kegiatan', subkegiatan: 'sub-kegiatan',
+}
+
+function keBarisPagu(r: BarisPkSumber): BarisPagu {
+  return {
+    id: Number(r.id), level: r.level, program: r.program,
+    kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
+    tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
+    induk_indikator_id: r.induk_indikator_id ?? null,
+    anggaran_nominal: r.anggaran_nominal ?? null,
+    pagu_rincian: r.pagu_rincian ?? null,
+  }
+}
+
+function tentukanPenerimaBludBawaan(
+  klasifikasi: readonly BarisKlasifikasi[],
+  renaksi: readonly BarisPkSumber[],
+  levelPk: PkLevel,
+  barisPagu: readonly BarisPagu[],
+): string | null {
+  const kandidat = new Set<string>()
+  for (const k of klasifikasi) {
+    if (k.status !== 'cocok' || k.alasan.some(a => a.kode === 'entitas_hilang')) continue
+    const levelRa = LEVEL_RENAKSI[levelPk]
+    const barisEntitas = renaksi.filter(r => r.level === levelRa && kunciEntitasBaris(levelPk, r) === k.entitas_key)
+    if (barisEntitas.length === 0) continue
+    const total = paguEntitas(keBarisPagu(barisEntitas[0]), barisPagu)?.total
+    if (total?.perSumber.some(s => kunciSumber(s.sumber) === 'blud' && s.nilai > 0)) {
+      kandidat.add(k.entitas_key)
+    }
+  }
+  return kandidat.size === 1 ? [...kandidat][0] : null
+}
+
+function headerDariPejabat(p1: PkPejabat | null, p2: PkPejabat | null, unitKedua: string | null) {
+  return {
+    unit_kedua: unitKedua ?? '',
+    nama_pertama: p1?.nama ?? '',
+    jabatan_pertama: p1?.jabatan ?? '',
+    pangkat_pertama: p1?.pangkat ?? '',
+    nip_pertama: p1?.nip ?? '',
+    nama_kedua: p2?.nama ?? '',
+    jabatan_kedua: p2?.jabatan ?? '',
+    pangkat_kedua: p2?.pangkat ?? '',
+    nip_kedua: p2?.nip ?? '',
+  }
+}
+
+export async function muatPratinjauBuatOtomatis(
+  input: InputPratinjauBuatOtomatis,
+): Promise<HasilPratinjauBuatOtomatis> {
+  const tahun = Number(input.tahun)
+
+  const units = await queryMany<UnitRingkas>(sql`
+    SELECT nama_unit, level, atasan_default, active, selectable_as_pertama
+    FROM pk_unit_kerja
+    ORDER BY urutan, nama_unit
+  `)
+  const unit = units.find(u => u.nama_unit === input.unit)
+  if (!unit || !unit.active || !unit.selectable_as_pertama) {
+    return {
+      ok: false, code: 'UNIT_TIDAK_SAH',
+      message: `Unit "${input.unit}" tidak sah sebagai Pihak Pertama (tidak aktif atau tidak dapat dipilih).`,
+    }
+  }
+
+  const [masterProgram, masterSasaran] = await Promise.all([
+    queryMany<Pick<BarisProgramPk, 'program' | 'kegiatan' | 'subkegiatan' | 'level'>>(sql`
+      SELECT program, kegiatan, subkegiatan, level
+      FROM pk_program
+      WHERE tahun = ${tahun}
+      ORDER BY program, kegiatan, subkegiatan
+    `),
+    queryMany<BarisSasaranPk>(sql`
+      SELECT program, indikator_program, target_program, satuan_program,
+             kegiatan, indikator_kegiatan, target_kegiatan, satuan_kegiatan,
+             subkegiatan, indikator_subkegiatan, target_subkegiatan, satuan_subkegiatan
+      FROM pk_sasaran
+      WHERE tahun = ${tahun}
+      ORDER BY program, kegiatan, subkegiatan, id
+    `),
+  ])
+  if (masterProgram.length === 0 || masterSasaran.length === 0) {
+    const kurang: ('program' | 'sasaran')[] = []
+    if (masterProgram.length === 0) kurang.push('program')
+    if (masterSasaran.length === 0) kurang.push('sasaran')
+    return {
+      ok: false, code: 'MASTER_BELUM_LENGKAP',
+      message: `Master ${kurang.map(k => k === 'program' ? 'Program' : 'Sasaran').join(' & ')} tahun ${tahun} masih kosong. Impor dari menu Import Renaksi dulu.`,
+      kurang,
+    }
+  }
+
+  const dokumen = await queryOne<{ id: number }>(sql`
+    SELECT id FROM pk_dokumen
+    WHERE tahun = ${tahun} AND unit_pertama = ${unit.nama_unit} AND jenis_pk = ${input.jenis_pk}
+    ORDER BY id LIMIT 1
+  `)
+  if (dokumen) {
+    return {
+      ok: false, code: 'PK_SUDAH_ADA',
+      message: `Dokumen PK ${input.jenis_pk} ${unit.nama_unit} tahun ${tahun} sudah ada (ID ${dokumen.id}). Buka Riwayat untuk menyunting.`,
+      dokumen_id: Number(dokumen.id),
+    }
+  }
+
+  const [tersedia, pjMaster, pejabat1, pejabat2] = await Promise.all([
+    pilihanVersiBlud(tahun),
+    listRenaksiPj(true),
+    getPejabatByUnit(unit.nama_unit, String(tahun)),
+    unit.atasan_default ? getPejabatByUnit(unit.atasan_default, String(tahun)) : Promise.resolve(null),
+  ])
+
+  if (input.sumber_blud || input.versi_blud) {
+    const ada = tersedia.some(v => v.sumber === input.sumber_blud && v.versi === input.versi_blud)
+    if (!input.sumber_blud || !input.versi_blud || !ada) {
+      return {
+        ok: false, code: 'VERSI_BLUD_TIDAK_SAH',
+        message: `Versi BLUD ${input.sumber_blud ?? '-'} ${input.versi_blud ?? '-'} tidak ada untuk tahun ${tahun}.`,
+      }
+    }
+  }
+
+  let sumberBlud: SumberBlud | null = null
+  let versiBlud: string | null = null
+  if (input.sumber_blud && input.versi_blud) {
+    sumberBlud = input.sumber_blud
+    versiBlud = input.versi_blud
+  } else {
+    const pagu = await sumberPaguTahun(sql, tahun)
+    const dariPagu = pagu.sumber === 'KOSONG' || !pagu.versi
+      ? null
+      : tersedia.find(v =>
+          v.versi === pagu.versi
+          && v.sumber === (pagu.sumber === 'DPA' ? 'dpa' : 'pergeseran'))
+    const awal = dariPagu ?? versiAwal(tersedia)
+    if (awal) {
+      sumberBlud = awal.sumber
+      versiBlud = awal.versi
+    }
+  }
+
+  let blud: PratinjauBuatOtomatis['blud']
+  if (!sumberBlud || !versiBlud) {
+    blud = {
+      status: 'VERSI_TIDAK_ADA', total: 0, sumber: null, versi: null,
+      perubahan_ke: null, label: 'Belum ada versi DPA/Pergeseran', tersedia,
+    }
+  } else {
+    const hasil = await nominalBludUnit(unit.nama_unit, tahun, sumberBlud, versiBlud)
+    if (hasil.status === 'OK') {
+      blud = {
+        status: 'OK', total: hasil.total, sumber: sumberBlud, versi: versiBlud,
+        perubahan_ke: hasil.perubahan_ke,
+        label: kalimatSumberBlud(sumberBlud, versiBlud, hasil.perubahan_ke),
+        tersedia,
+      }
+    } else if (hasil.status === 'BELUM_DIPETAKAN') {
+      blud = {
+        status: 'BELUM_DIPETAKAN', total: 0, sumber: sumberBlud, versi: versiBlud,
+        perubahan_ke: null, label: 'Unit belum dipetakan ke PJ BLUD di Master Unit Kerja', tersedia,
+      }
+    } else if (hasil.status === 'UNIT_TIDAK_DIKENAL') {
+      blud = {
+        status: 'UNIT_TIDAK_DIKENAL', total: 0, sumber: sumberBlud, versi: versiBlud,
+        perubahan_ke: null, label: 'Unit kerja tidak dikenal di Master Unit Kerja', tersedia,
+      }
+    } else {
+      blud = {
+        status: 'VERSI_TIDAK_ADA', total: 0, sumber: sumberBlud, versi: versiBlud,
+        perubahan_ke: null, label: 'Versi BLUD tidak ada atau kosong', tersedia,
+      }
+    }
+  }
+
+  const semuaRenaksi = (await Promise.all(LEVELS.map(l => listRencanaAksi(tahun, l)))).flat()
+  const renaksi: BarisPkSumber[] = semuaRenaksi.map(r => {
+    const denganPagu = r as typeof r & { pagu_rincian?: RincianPagu[] | null }
+    return {
+      id: Number(r.id), level: r.level, program: r.program,
+      kegiatan: r.kegiatan, sub_kegiatan: r.sub_kegiatan,
+      tujuan: r.tujuan, sasaran: r.sasaran,
+      induk_indikator_id: r.induk_indikator_id,
+      anggaran_nominal: r.anggaran_nominal,
+      pagu_rincian: denganPagu.pagu_rincian ?? null,
+      outcome_program: r.outcome_program, outcome_kegiatan: r.outcome_kegiatan,
+      outcome_sub_kegiatan: r.outcome_sub_kegiatan,
+      indikator: r.indikator, satuan: r.satuan, target_tahunan: r.target_tahunan,
+    }
+  })
+
+  const rowsPj = renaksi.map(r => ({
+    id: Number(r.id), level: r.level, program: r.program,
+    kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
+    tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
+    induk_indikator_id: r.induk_indikator_id ?? null, pj_id: null as number | null,
+    outcome_program: r.outcome_program ?? null,
+    outcome_kegiatan: r.outcome_kegiatan ?? null,
+    outcome_sub_kegiatan: r.outcome_sub_kegiatan ?? null,
+  }))
+  // pj_id mentah Renaksi tidak ikut BarisPkSumber; ambil ulang dari baris sumber.
+  const pjByRenaksiId = new Map(semuaRenaksi.map(r => [Number(r.id), r.pj_id ?? null]))
+  for (const r of rowsPj) r.pj_id = pjByRenaksiId.get(Number(r.id)) ?? null
+
+  const klasifikasi = klasifikasiBarisRenaksi({
+    rows: rowsPj as Parameters<typeof klasifikasiBarisRenaksi>[0]['rows'],
+    pj: pjMaster,
+    units,
+    unit_terpilih: unit.nama_unit,
+    level_unit: unit.level,
+    masterProgram,
+    masterSasaran,
+  })
+
+  const barisPagu = renaksi.map(keBarisPagu)
+  const penerimaBludBawaan = tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, barisPagu)
+
+  return {
+    ok: true,
+    pratinjau: {
+      tahun,
+      unit: unit.nama_unit,
+      level: unit.level,
+      jenis_pk: input.jenis_pk,
+      header: headerDariPejabat(pejabat1, pejabat2, unit.atasan_default),
+      klasifikasi,
+      renaksi,
+      masterProgram,
+      masterSasaran,
+      blud,
+      penerimaBludBawaan,
+      peringatan: [],
+    },
+  }
+}

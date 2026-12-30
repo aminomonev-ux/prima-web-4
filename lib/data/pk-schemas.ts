@@ -242,6 +242,18 @@ const TahunDokumen = z.string().regex(/^\d{4}$/, 'Tahun dokumen wajib (YYYY)').t
 /** GET blud-nominal?mode=versi — daftar versi DPA & Pergeseran tahun itu. */
 export const BludVersiQuerySchema = z.object({ tahun: TahunDokumen });
 
+/** GET perjanjian-kinerja/buat-otomatis — pratinjau isian form dari Renaksi + Master PJ. */
+export const BuatOtomatisQuerySchema = z.object({
+  tahun: TahunSchema,
+  unit: z.string().trim().min(1, 'Unit kerja wajib').max(255),
+  jenis_pk: JenisPkEnum,
+  penerima_blud: z.string().trim().max(500).optional(),
+  sumber_blud: z.enum(['dpa', 'pergeseran']).optional(),
+  versi_blud: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Versi BLUD harus YYYY-MM-DD').optional(),
+}).refine(q => !!q.sumber_blud === !!q.versi_blud, {
+  message: 'Sumber dan versi BLUD harus diisi bersama',
+});
+
 /**
  * GET blud-nominal — nominal satu unit dari versi yang DIPILIH. Sumber & versi wajib: memilih
  * "yang terbaru" diam-diam di server = foto basi lewat pintu lain (layar menawarkan yang berlaku).
@@ -314,4 +326,5 @@ export type PejabatBody         = z.infer<typeof PejabatBodySchema>;
 export type DokumenCreateBody   = z.infer<typeof DokumenCreateBodySchema>;
 export type DokumenUpdateBody   = z.infer<typeof DokumenUpdateBodySchema>;
 export type PkQuery             = z.infer<typeof PkQuerySchema>;
-export type BludNominalQuery    = z.infer<typeof BludNominalQuerySchema>;
+export type BludNominalQuery    = z.infer<typeof BludNominalQuerySchema>
+export type BuatOtomatisQuery    = z.infer<typeof BuatOtomatisQuerySchema>;

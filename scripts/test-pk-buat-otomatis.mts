@@ -271,5 +271,38 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     JSON.stringify([drafCek0, drafCek1]))
 }
 
+console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
+{
+  const { BuatOtomatisQuerySchema } = await import('../lib/data/pk-schemas')
+  const q0 = BuatOtomatisQuerySchema.safeParse({ tahun: '2026', unit: 'Program A', jenis_pk: 'MURNI' })
+  ok('B1 skema query menerima input dasar', q0.success, JSON.stringify(q0.success ? q0.data : q0.error.issues))
+  ok('B2 skema menolak sumber/versi BLUD yang tidak berpasangan',
+    !BuatOtomatisQuerySchema.safeParse({ tahun: '2026', unit: 'Program A', jenis_pk: 'MURNI', sumber_blud: 'dpa' }).success)
+  ok('B3 skema menerima sumber+versi BLUD berpasangan',
+    BuatOtomatisQuerySchema.safeParse({ tahun: '2026', unit: 'Program A', jenis_pk: 'PERUBAHAN', sumber_blud: 'dpa', versi_blud: '2026-01-05' }).success)
+  ok('B4 skema menolak tahun/versi tidak sah',
+    !BuatOtomatisQuerySchema.safeParse({ tahun: '1999', unit: 'Program A', jenis_pk: 'MURNI' }).success
+    && !BuatOtomatisQuerySchema.safeParse({ tahun: '2026', unit: 'Program A', jenis_pk: 'MURNI', sumber_blud: 'dpa', versi_blud: '5-1-2026' }).success)
+
+  const routePath = 'app/api/perjanjian-kinerja/buat-otomatis/route.ts'
+  const servicePath = 'lib/data/pk-buat-otomatis.ts'
+  const routeSrc = existsSync(routePath) ? readFileSync(routePath, 'utf8') : ''
+  const serviceSrc = existsSync(servicePath) ? readFileSync(servicePath, 'utf8') : ''
+  const urut = ['getSession', 'pkMati', "bolehEditMenu", "'form'", 'pkRateLimit', "'buat-otomatis'", 'muatPratinjauBuatOtomatis({']
+  const posisi = urut.map(s => routeSrc.indexOf(s))
+  ok('B5 route ada dan memakai urutan getSession→pkMati→bolehEditMenu(form)→rate limit→service',
+    routeSrc !== '' && posisi.every(p => p >= 0) && posisi.every((p, i) => i === 0 || p > posisi[i - 1]), JSON.stringify(posisi))
+  ok('B6 route menjawab 409 untuk PK_SUDAH_ADA dan menulis audit PK_BUAT_OTOMATIS_PREVIEW',
+    /PK_BUAT_OTOMATIS_PREVIEW/.test(routeSrc) && /409/.test(routeSrc) && /muatPratinjauBuatOtomatis/.test(routeSrc))
+  ok('B7 service ada dan menolak Master kosong + dokumen ganda dengan dokumen_id',
+    /MASTER_BELUM_LENGKAP/.test(serviceSrc) && /kurang/.test(serviceSrc)
+    && /PK_SUDAH_ADA/.test(serviceSrc) && /dokumen_id/.test(serviceSrc)
+    && /getPejabatByUnit/.test(serviceSrc) && /klasifikasiBarisRenaksi/.test(serviceSrc))
+  ok('B8 service memakai pilihanVersiBlud, sumberPaguTahun, dan nominalBludUnit',
+    /pilihanVersiBlud/.test(serviceSrc) && /sumberPaguTahun/.test(serviceSrc) && /nominalBludUnit/.test(serviceSrc))
+  const auditSrc = readFileSync('lib/security/auditlog.ts', 'utf8')
+  ok('B9 event audit PK_BUAT_OTOMATIS_PREVIEW terdaftar', auditSrc.includes("'PK_BUAT_OTOMATIS_PREVIEW'"))
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => '  - ' + g).join('\n')); process.exit(1) }
