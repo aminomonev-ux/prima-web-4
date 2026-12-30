@@ -3,14 +3,14 @@
 // Jalankan: npx tsx scripts/test-iki-cek-renaksi.mts
 import {
   kunciBarisRenaksi, bandingKartu, bandingIsiKartu, pasangkanSemua, petaPemakaianBaris,
-  sahPilihanManual, kartuCekDariRhk, kartuCekDariTabel, pucukCekCustom,
+  sahPilihanManual, sahSemuaPilihanManual, kartuCekDariRhk, kartuCekDariTabel, pucukCekCustom,
   type DokCek, type KartuCek,
 } from '../lib/iki/pasangkan-renaksi'
 import { readFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
 import type { PetaPeran, BentukBerperan } from '../lib/iki/peran'
 import type { TabelCell } from '../lib/lkjip/tabel'
-import { susunLaporanCek, terapkanStandar, terapkanCustom } from '../lib/iki/cek-renaksi'
+import { susunLaporanCek, terapkanStandar, terapkanCustom, contohSelisihTerap, type LaporanCek } from '../lib/iki/cek-renaksi'
 import { samakanBarisTabel, tautkanBarisTabel, itemDariTabel, isiDariImpor } from '../lib/iki/peran'
 import { bacaTabelCustom, bentukTemplat, tabelSeperti, type TabelCustom } from '../lib/iki/custom'
 import { normalizeCell, sisipBarisSel, hapusBarisSel } from '../lib/lkjip/tabel'
@@ -612,8 +612,12 @@ if (koneksi) {
   const k = koneksi
   const T = '2099', S = '2098', KOSONG = '2097'
   const bersih = async () => {
+    await k.query("DELETE FROM menu_user_access WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'uji.cek.%')")
+    await k.query("DELETE FROM users WHERE username LIKE 'uji.cek.%'")
+    await k.query("DELETE FROM iki_versi WHERE dokumen_id IN (SELECT id FROM iki_dokumen WHERE tahun IN (?,?,?) AND nip LIKE 'CEK2099%')", [T, S, KOSONG])
     await k.query("DELETE FROM iki_dokumen WHERE tahun IN (?,?,?) AND nip LIKE 'CEK2099%'", [T, S, KOSONG])
     await k.query("DELETE FROM rencana_aksi WHERE tahun IN (?,?,?) AND program LIKE 'CEK %'", [T, S, KOSONG])
+    await import('../lib/data/menu-access').then(m => m.bersihkanCacheIzin()).catch(() => {})
   }
   await bersih()
   try {
@@ -903,6 +907,108 @@ if (koneksi) {
       && JSON.stringify(bacaTabelCustom(dE6TanpaBaru?.tabel_custom).rows) === tabelTanpaAwal,
       JSON.stringify({ hasil: resE6.hasil[0], item: itemE6, dok: dokE6Cek?.kartu[0], pemilik: petaE6.pemilik.get(idE6),
         errLain: errE6Lain instanceof Error ? errE6Lain.message : null, errTanpa: errE6Tanpa instanceof Error ? errE6Tanpa.message : null }))
+
+    const [dE2Snap] = await k.query('SELECT pemicu, versi_ke FROM iki_versi WHERE id = ?', [resE2.hasil[0]?.versi_id]) as [Array<{ pemicu: string; versi_ke: number }>, unknown]
+    const vSebelumUndo = await D.getDokumen(hE2Child)
+    await D.restoreVersi(hE2Child, Number(resE2.hasil[0]?.versi_id), userId)
+    const dE2Undo = await D.getDokumen(hE2Child)
+    ok('E7 terapkanCek menyimpan snapshot CEK_RENAKSI; restore versi mengembalikan isi sebelum terapkan',
+      typeof resE2.hasil[0]?.versi_id === 'number' && resE2.hasil[0].versi_id > 0
+      && dE2Snap[0]?.pemicu === 'CEK_RENAKSI' && dE2Snap[0].versi_ke >= 1
+      && dE2Undo?.rhk[0]?.renaksi_id === null && dE2Undo?.rhk[0]?.rhk === 'E2 Child Outcome'
+      && dE2Undo?.rhk[0]?.target_tahunan !== '10%' && dE2Undo!.version !== vSebelumUndo!.version,
+      JSON.stringify({ versiId: resE2.hasil[0]?.versi_id, snap: dE2Snap[0], rid: dE2Undo?.rhk[0]?.renaksi_id, v: [vSebelumUndo?.version, dE2Undo?.version] }))
+
+    console.log('\nE8. Route API cek-renaksi (kotak pasir 2099)')
+    const { NextRequest } = await import('next/server')
+    const { tanganiLaporanCek } = await import('../app/api/iki/cek-renaksi/route')
+    const { tanganiTerapkan } = await import('../app/api/iki/cek-renaksi/terapkan/route')
+    const { tanganiExportCek } = await import('../app/api/iki/cek-renaksi/export/route')
+    const { tanganiBatalFinal } = await import('../app/api/iki/[id]/finalize/route')
+    const { bersihkanCacheIzin } = await import('../lib/data/menu-access')
+    await k.query("DELETE FROM menu_user_access WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'uji.cek.%')")
+    await k.query("DELETE FROM users WHERE username LIKE 'uji.cek.%'")
+    await k.query(`INSERT INTO users (username, email, password_hash, role, status, nama_lengkap) VALUES
+      ('uji.cek.admin', 'uji.cek.admin@lokal', 'x', 'ADMIN', 'AKTIF', 'Uji Cek Admin'),
+      ('uji.cek.lihat', 'uji.cek.lihat@lokal', 'x', 'PROGRAM', 'AKTIF', 'Uji Cek Lihat')`)
+    const [barisUser] = await k.query("SELECT id, username FROM users WHERE username LIKE 'uji.cek.%'") as [Array<{ id: number; username: string }>, unknown]
+    const idU = (nama: string) => Number(barisUser.find(b => b.username === nama)?.id ?? 0)
+    await k.query("INSERT INTO menu_user_access (user_id, app_key, menu_key, izin) VALUES (?, 'iki', 'iki.dokumen', 'LIHAT'), (?, 'iki', 'iki.unduh', 'TIDAK')", [idU('uji.cek.lihat'), idU('uji.cek.lihat')])
+    bersihkanCacheIzin()
+    const sesiAdmin = { userId: idU('uji.cek.admin'), username: 'uji.cek.admin', role: 'ADMIN' }
+    const sesiLihat = { userId: idU('uji.cek.lihat'), username: 'uji.cek.lihat', role: 'PROGRAM' }
+    const mintaPost = (url: string, body: unknown) => new NextRequest(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const urlTerap = 'http://localhost/api/iki/cek-renaksi/terapkan'
+    const idE8 = await tambahRa(T, 'program', 'CEK Program E8', null, null, 'E8 Outcome', 'E8 Indikator')
+    const hE8 = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E8', nip: 'CEK2099-E8', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E8 Doc Outcome', indikator: 'E8 Doc Indikator' }) })
+    const dE8 = await D.getDokumen(hE8)
+    const kirimTerap = (sesi: typeof sesiAdmin, body: unknown) => tanganiTerapkan(mintaPost(urlTerap, body), sesi)
+    const bodiSah = (expected_version: number, renaksi_id: number) => ({
+      tahun: T, dokumen: [{ dokumen_id: hE8, expected_version, pilihan: [{ index: 0, aksi: 'tautkan', renaksi_id }] }],
+    })
+    const resE8Lihat = await kirimTerap(sesiLihat, bodiSah(dE8!.version, idE8))
+    const jE8Lihat = await resE8Lihat.json() as { code?: string; message?: string }
+    const dE8SetelahLihat = await D.getDokumen(hE8)
+    ok('E8a route terapkan 403 untuk pemeran yang hanya Lihat di menu Dokumen (tanpa menulis)',
+      resE8Lihat.status === 403 && jE8Lihat.code === 'MENU_BACA_SAJA'
+      && dE8SetelahLihat?.version === dE8!.version && dE8SetelahLihat.rhk[0]?.renaksi_id === null,
+      JSON.stringify({ status: resE8Lihat.status, j: jE8Lihat, v: dE8SetelahLihat?.version }))
+
+    const resE8Tahun = await kirimTerap(sesiAdmin, bodiSah(dE8!.version, idSama))
+    const jE8Tahun = await resE8Tahun.json() as { code?: string; message?: string }
+    const resE8Manual = await kirimTerap(sesiAdmin, bodiSah(dE8!.version, idE1))
+    const jE8Manual = await resE8Manual.json() as { code?: string; message?: string }
+    const dE8SetelahTolak = await D.getDokumen(hE8)
+    ok('E8b route terapkan 400 PILIHAN_TIDAK_SAH: baris Renaksi tahun lain & baris milik dokumen lain ditolak server',
+      resE8Tahun.status === 400 && jE8Tahun.code === 'PILIHAN_TIDAK_SAH'
+      && resE8Manual.status === 400 && jE8Manual.code === 'PILIHAN_TIDAK_SAH'
+      && dE8SetelahTolak?.version === dE8!.version && dE8SetelahTolak.rhk[0]?.renaksi_id === null,
+      JSON.stringify({ tahun: [resE8Tahun.status, jE8Tahun.code], manual: [resE8Manual.status, jE8Manual.code], v: dE8SetelahTolak?.version }))
+
+    const resE8Bentrok = await kirimTerap(sesiAdmin, bodiSah(dE8!.version - 1, idE8))
+    const jE8Bentrok = await resE8Bentrok.json() as { ok?: boolean; hasil?: { status?: string; version?: number }[] }
+    const dE8SetelahBentrok = await D.getDokumen(hE8)
+    const resE8Ok = await kirimTerap(sesiAdmin, bodiSah(dE8!.version, idE8))
+    const jE8Ok = await resE8Ok.json() as { ok?: boolean; hasil?: { status?: string; versi_id?: number; version?: number }[] }
+    const dE8Baru = await D.getDokumen(hE8)
+    ok('E8c route terapkan: versi basi → hasil bentrok tanpa menimpa; versi segar → berhasil + versi_id untuk undo',
+      resE8Bentrok.status === 200 && jE8Bentrok.ok === true && jE8Bentrok.hasil?.[0]?.status === 'bentrok'
+      && jE8Bentrok.hasil[0].version === dE8!.version && dE8SetelahBentrok?.version === dE8!.version
+      && dE8SetelahBentrok.rhk[0]?.renaksi_id === null
+      && resE8Ok.status === 200 && jE8Ok.ok === true && jE8Ok.hasil?.[0]?.status === 'berhasil'
+      && typeof jE8Ok.hasil[0].versi_id === 'number' && (jE8Ok.hasil[0].versi_id ?? 0) > 0
+      && dE8Baru?.rhk[0]?.renaksi_id === idE8 && dE8Baru.version === dE8!.version + 1,
+      JSON.stringify({ bentrok: jE8Bentrok.hasil?.[0], ok: jE8Ok.hasil?.[0], v: [dE8?.version, dE8Baru?.version] }))
+
+    const resE8Get = await tanganiLaporanCek(new NextRequest(`http://localhost/api/iki/cek-renaksi?tahun=${T}`), sesiLihat)
+    const jE8Get = await resE8Get.json() as { ok?: boolean; tahun?: string; dokumen?: unknown[] }
+    const urlEkspor = (format: string) => new NextRequest(`http://localhost/api/iki/cek-renaksi/export?tahun=${T}&format=${format}`)
+    const resE8EksporTutup = await tanganiExportCek(urlEkspor('xlsx'), sesiLihat)
+    const jE8EksporTutup = await resE8EksporTutup.json() as { code?: string }
+    const resE8Xlsx = await tanganiExportCek(urlEkspor('xlsx'), sesiAdmin)
+    const bytesXlsx = new Uint8Array(await resE8Xlsx.arrayBuffer())
+    const resE8Pdf = await tanganiExportCek(urlEkspor('pdf'), sesiAdmin)
+    const bytesPdf = new Uint8Array(await resE8Pdf.arrayBuffer())
+    const teksPdf = new TextDecoder().decode(bytesPdf.slice(0, 5))
+    ok('E8d route export: menu Unduh ditutup → 403; Admin dapat Excel (PK) & PDF (%PDF) sebagai lampiran',
+      resE8Get.status === 200 && jE8Get.ok === true && jE8Get.tahun === T && Array.isArray(jE8Get.dokumen)
+      && resE8EksporTutup.status === 403 && jE8EksporTutup.code === 'MENU_TERTUTUP'
+      && resE8Xlsx.status === 200 && bytesXlsx[0] === 0x50 && bytesXlsx[1] === 0x4B
+      && (resE8Xlsx.headers.get('content-disposition') ?? '').includes(`Cek_Renaksi_IKI_${T}.xlsx`)
+      && resE8Pdf.status === 200 && teksPdf === '%PDF-'
+      && (resE8Pdf.headers.get('content-type') ?? '').includes('application/pdf'),
+      JSON.stringify({ get: resE8Get.status, tutup: [resE8EksporTutup.status, jE8EksporTutup.code], xlsx: [resE8Xlsx.status, bytesXlsx.length], pdf: [resE8Pdf.status, teksPdf, bytesPdf.length] }))
+
+    const resE8Batal = await tanganiBatalFinal(
+      new NextRequest(`http://localhost/api/iki/${hE4Final}/finalize`, { method: 'DELETE' }), sesiLihat, String(hE4Final))
+    const jE8Batal = await resE8Batal.json() as { message?: string }
+    const dE8Final = await D.getDokumen(hE4Final)
+    ok('E8e batalkan final oleh non-Admin → 403 dan dokumen tetap FINAL',
+      resE8Batal.status === 403 && (jE8Batal.message ?? '').includes('Hanya Admin') && dE8Final?.status === 'FINAL',
+      JSON.stringify({ status: resE8Batal.status, j: jE8Batal, statusDok: dE8Final?.status }))
   } finally {
     await bersih()
     await k.end()
@@ -919,16 +1025,16 @@ const urut = (src: string, ...needles: string[]) => {
   return pos.every(p => p >= 0) && pos.every((p, i) => i === 0 || p > pos[i - 1])
 }
 ok('F1 GET: guard < ikiRateLimit < query schema; hanya baca, tanpa penulisan',
-  urut(srcGet, 'await guard()', 'ikiRateLimit(g.session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse')
+  urut(srcGet, 'await guard()', 'ikiRateLimit(session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse')
   && srcGet.includes('muatLaporanCek') && srcGet.includes("export const dynamic = 'force-dynamic'")
   && srcGet.includes('NextResponse.json({ ok: true, ...laporan })')
   && !srcGet.includes('writeAuditLog') && !srcGet.includes('saveDokumen') && !srcGet.includes('withTransaction') && !/\b(INSERT|UPDATE|DELETE)\b/i.test(srcGet),
-  JSON.stringify({ urut: urut(srcGet, 'await guard()', 'ikiRateLimit(g.session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse') }))
+  JSON.stringify({ urut: urut(srcGet, 'await guard()', 'ikiRateLimit(session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse') }))
 ok('F2 POST: guard < tolakKecualiEdit(dokumen) < ikiRateLimit < safeParse < terapkanCek; audit IKI_UPDATE Cek Renaksi',
-  urut(srcPost, 'await guard()', "tolakKecualiEdit(g.session, 'dokumen')", 'ikiRateLimit(g.session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(')
+  urut(srcPost, 'await guard()', "tolakKecualiEdit(session, 'dokumen')", 'ikiRateLimit(session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(')
   && !srcPost.includes('saveDokumen') && !srcPost.includes("@/lib/data/db") && !/\b(INSERT|UPDATE|DELETE)\b/i.test(srcPost)
   && srcPost.includes('writeAuditLog') && srcPost.includes("eventType: 'IKI_UPDATE'") && srcPost.includes('Cek Renaksi '),
-  JSON.stringify({ urut: urut(srcPost, 'await guard()', "tolakKecualiEdit(g.session, 'dokumen')", 'ikiRateLimit(g.session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(') }))
+  JSON.stringify({ urut: urut(srcPost, 'await guard()', "tolakKecualiEdit(session, 'dokumen')", 'ikiRateLimit(session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(') }))
 const dok101 = Array.from({ length: 101 }, (_, i) => ({ dokumen_id: i + 1, expected_version: 0, pilihan: [] }))
 const pilih501 = Array.from({ length: 501 }, () => ({ index: 0, aksi: 'biarkan' as const }))
 ok('F3 route GET bukan penulis; skema menolak index negatif, aksi asing, dokumen > 100, pilihan > 500',
@@ -972,7 +1078,8 @@ ok('G3 CekRenaksiLaporan memakai confirmDialog, toast, PrimaButton; tanpa window
   && srcPicker.includes('PrimaButton') && !srcPicker.includes('window.confirm') && !/\btitle=/.test(srcPicker))
 ok('G4 Batalkan final hanya di balik bolehBatalkanFinal dan memanggil DELETE /api/iki/<id>/finalize',
   srcLap.includes('bolehBatalkanFinal &&') && srcLap.includes('Batalkan final')
-  && srcLap.includes('jalankanBatalFinal(doc.id)')
+  && srcLap.includes('batalFinalDokumenTerpilih(doc, laporan.tahun)')
+  && srcKlien.includes('jalankanBatalFinal(doc.id)')
   && srcKlien.includes("fetch(`/api/iki/${id}/finalize`, { method: 'DELETE' })"))
 ok('G5 picker hanya menawarkan kartu.calon, menolak terpakai, pilihan manual mengirim renaksi_id',
   srcPicker.includes('kartu.calon.includes(r.renaksi_id)') && srcPicker.includes('terpakai.has(r.renaksi_id)')
@@ -980,7 +1087,7 @@ ok('G5 picker hanya menawarkan kartu.calon, menolak terpakai, pilihan manual men
   && srcLap.includes('renaksi_id: manualId') && srcLap.includes('const pemilik = useMemo')
   && srcKlien.includes('export function petaPemilik') && srcKlien.includes('peta.set')
   && srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'")
-  && srcDataCek.includes('sahPilihanManual('))
+  && srcDataCek.includes('sahSemuaPilihanManual('))
 const blokCek = (() => {
   const a = srcGlobals.indexOf('/* iki-cek mulai')
   const b = srcGlobals.indexOf('/* iki-cek selesai */')
@@ -1014,7 +1121,7 @@ ok('H3 dokumen FINAL tidak punya input pilihan aktif; Batalkan final hanya untuk
   && srcPer.includes("aktif.status !== 'DRAFT' ?")
   && srcPer.includes("aktif.status === 'FINAL' &&")
   && srcPer.includes('bolehBatalkanFinal &&') && srcPer.includes('Batalkan final')
-  && srcPer.includes('jalankanBatalFinal(doc.id)'))
+  && srcPer.includes('batalFinalDokumenTerpilih(doc, laporan.tahun)'))
 ok('H4 tanpa window.confirm/alert/title=; tombol utama PrimaButton; toast dan confirmDialog dipakai',
   !srcPer.includes('window.confirm') && !srcPer.includes('window.alert') && !/\balert\(/.test(srcPer)
   && !/\btitle=/.test(srcPer) && srcPer.includes('PrimaButton')
@@ -1027,6 +1134,89 @@ ok('H5 CekRenaksiPanel menukar Laporan/PerDokumen tanpa fetch ulang',
   && srcPanel.includes("tampilan === 'laporan' ?")
   && srcPanel.includes('<CekRenaksiPerDokumen')
   && (srcPanel.match(/fetch\(/g) ?? []).length === 1)
+const bagianBiarkan = srcPer.slice(srcPer.indexOf('function biarkanSemua'), srcPer.indexOf('function pilihManual'))
+ok('H6 Biarkan semua mematikan centang bawaan (beda/belum tertaut/manual), bukan hanya pilihan yang sudah disentuh',
+  bagianBiarkan.includes("p.status === 'beda' || p.status === 'belum_tertaut' || pilih?.manual === true")
+  && !bagianBiarkan.includes('?.aksi &&'), JSON.stringify(bagianBiarkan.slice(0, 200)))
+
+console.log('\nI. Tindak lanjut cek Renaksi (unit + statis)')
+{
+  const bebas = dok(90, {
+    kedalaman: 2, induk_id: 2, kartu: [
+      kartu(0, { kode: 'K1', rhk_intervensi: 'Meningkatnya pelayanan rujukan', rhk: 'Meningkatnya pelayanan hemodialisis', indikator: 'Jumlah tindakan hemodialisis' }),
+      kartu(1, { kode: 'K2', rhk_intervensi: 'Meningkatnya pelayanan rujukan', rhk: 'Meningkatnya pelayanan gawat darurat', indikator: 'Persentase pasien gawat darurat' }),
+    ],
+  })
+  const doks = [direktur, wadir, bebas]
+  const sah = { dokumen_id: 90, indeks: 0, renaksi_id: 50 }
+  const hBatch = sahSemuaPilihanManual(doks, [sah], RENAKSI)
+  const hBentrok = sahSemuaPilihanManual(doks, [sah, { dokumen_id: 90, indeks: 1, renaksi_id: 50 }], RENAKSI)
+  const hMilik = sahSemuaPilihanManual(doks, [sah, { ...sah, renaksi_id: 20 }], RENAKSI)
+  const hKartu = sahSemuaPilihanManual(doks, [sah, { ...sah, indeks: 9 }], RENAKSI)
+  ok('I1 sahSemuaPilihanManual satu analisis: set sah lolos; bentrok, baris dimiliki, kartu asing ditolak',
+    hBatch.ok === true && hBentrok.ok === false && hMilik.ok === false && hKartu.ok === false
+    && sahPilihanManual(doks, 90, 0, 50, RENAKSI) === true,
+    JSON.stringify({ batch: hBatch, bentrok: hBentrok, milik: hMilik, kartu: hKartu }))
+}
+{
+  const dokLap = {
+    id: 1, jabatan: 'KEPALA BAGIAN', nama: 'Uji', nip: '1', status: 'DRAFT', varian: 'STANDAR', jenis: 'MURNI',
+    pucuk: false, kedalaman: 1, induk_id: null, customLengkap: true, version: 1,
+    ringkas: { kartu: 1, cocok: 0, beda: 1, belum_tertaut: 0, tidak_ketemu: 0, ambigu: 0, tingkat_belum_pasti: 0, peran_belum_ditandai: 0 },
+    pasangan: [{
+      kartu: { indeks: 0, kode: 'K1', rhk: 'RHK IKI', indikator: 'Indikator IKI' }, status: 'beda', renaksi_id: 7, calon: [7],
+      kolom: [
+        { label: 'Target tahunan', kartu: '1', renaksi: '10%', beda: true },
+        { label: 'RHK (outcome)', kartu: 'Sama', renaksi: 'Sama', beda: false },
+      ],
+    }],
+  }
+  const laporanUji = {
+    tahun: '2099', dokumen: [dokLap],
+    ringkas: { dokumen: 1, draft: 1, final: 0, kartu: 1, cocok: 0, beda: 1, belum_tertaut: 0, tidak_ketemu: 0, ambigu: 0, tingkat_belum_pasti: 0, peran_belum_ditandai: 0 },
+    renaksi: [],
+  } as unknown as LaporanCek
+  const cSamakan = contohSelisihTerap(laporanUji, [{ dokumen_id: 1, pilihan: [{ index: 0, aksi: 'samakan' }] }])
+  const cBiarkan = contohSelisihTerap(laporanUji, [{ dokumen_id: 1, pilihan: [{ index: 0, aksi: 'biarkan' }] }])
+  const cTautkan = contohSelisihTerap(laporanUji, [{ dokumen_id: 1, pilihan: [{ index: 0, aksi: 'tautkan' }] }])
+  ok('I2 contohSelisihTerap menyebut selisih nyata yang akan ditimpa; nol untuk biarkan & tautkan saja',
+    cSamakan.total === 1 && cSamakan.baris.length === 1 && cSamakan.baris[0].includes('KEPALA BAGIAN')
+    && cSamakan.baris[0].includes('K1') && cSamakan.baris[0].includes('Target tahunan')
+    && cSamakan.baris[0].includes('10%') && cBiarkan.total === 0 && cBiarkan.baris.length === 0
+    && cTautkan.total === 0 && cTautkan.baris.length === 0,
+    JSON.stringify({ cSamakan, cBiarkan, cTautkan }))
+  const Ekspor = await import('../lib/iki/export-cek-renaksi')
+  const aoa = Ekspor.aoaCekRenaksi(laporanUji)
+  const xlsx = await Ekspor.buildCekRenaksiExcelBytes(laporanUji)
+  const pdf = await Ekspor.buildCekRenaksiPdfBytes(laporanUji)
+  const bX = new Uint8Array(xlsx), bP = new Uint8Array(pdf)
+  ok('I3 ekspor Excel & PDF: AOA memuat kepala+baris, berkas PK/%PDF valid',
+    aoa[3]?.[0] === 'Jabatan' && aoa[4]?.[0] === 'KEPALA BAGIAN' && aoa[4]?.[7] === 'Beda'
+    && aoa[4]?.[10]?.includes('Target tahunan') && bX[0] === 0x50 && bX[1] === 0x4B
+    && new TextDecoder().decode(bP.slice(0, 5)) === '%PDF-' && bP.length > 500,
+    JSON.stringify({ aoa: aoa.slice(3, 5), xlen: bX.length, plen: bP.length }))
+}
+{
+  const srcCocok = readFileSync(new URL('../lib/iki/cocokkan-impor.ts', import.meta.url), 'utf8')
+  const srcEksporRoute = readFileSync(new URL('../app/api/iki/cek-renaksi/export/route.ts', import.meta.url), 'utf8')
+  const srcEditor2 = readFileSync(new URL('../app/(dashboard)/iki/[id]/editor-client.tsx', import.meta.url), 'utf8')
+  ok('I4 cocokkan-impor memakai kunciBarisRenaksi inti yang sama (tanpa kunci lokal duplikat)',
+    srcCocok.includes("from './pasangkan-renaksi'") && srcCocok.includes('kunciBarisRenaksi(')
+    && !srcCocok.includes('kunciNamaRenaksi') && !srcCocok.includes('const kunci ='))
+  ok('I5 route export: guard < tolakKecualiLihat(unduh) < rate limit < schema; audit IKI_DOWNLOAD; xlsx/pdf saja',
+    urut(srcEksporRoute, 'await guard()', "tolakKecualiLihat(session, 'unduh')",
+      "ikiRateLimit(session.userId, 'cek-renaksi-export', 10)", 'ExportCekQuerySchema.safeParse')
+    && srcEksporRoute.includes("eventType: 'IKI_DOWNLOAD'") && srcEksporRoute.includes("z.enum(['xlsx', 'pdf'])")
+    && !srcEksporRoute.includes('saveDokumen') && !srcEksporRoute.includes('withTransaction'))
+  ok('I6 UI tindak lanjut: unduh, hasil persisten+undo, pilih semua beda, dokumen aktif terkendali, lencana selisih',
+    srcPanel.includes('unduhLaporanCek') && srcPanel.includes('pulihkanVersiCek') && srcPanel.includes('versi_id')
+    && srcPanel.includes('onHasil={setHasilTerakhir}') && srcPanel.includes('aktifId={aktifId}')
+    && srcLap.includes('pilihSemuaDok') && srcLap.includes('contohSelisihTerap') && srcLap.includes('onHasil(jawab.hasil.map(barisHasil))')
+    && srcPer.includes('pilihSemuaBeda') && srcPer.includes('biarkanSemua') && srcPer.includes('onHasil([')
+    && srcKlien.includes('bolehUbahDok') && srcKlien.includes('bisaPilihBarisManual')
+    && srcIkiClient.includes('setCekPerlu') && srcIkiClient.includes('className="iki-badge ubah"')
+    && srcEditor2.includes('Sebelum Cek Renaksi') && srcGlobals.includes('.iki-cek-hasil'))
+}
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => `  - ${g}`).join('\n')); process.exit(1) }

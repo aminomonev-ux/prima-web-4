@@ -479,6 +479,19 @@ export function pasangkanSemua(
   return { pasangan, pemakaian };
 }
 
+function sahDiHasil(
+  h: { pasangan: HasilPasang['pasangan']; pemakaian: PetaPemakaian },
+  dokumenId: number,
+  indeksKartu: number,
+  renaksiId: number,
+): boolean {
+  const p = h.pasangan.get(dokumenId)?.find(x => x.kartu.indeks === indeksKartu);
+  if (!p || !p.calon.includes(renaksiId)) return false;
+  if (h.pemakaian.konflik.has(renaksiId)) return false;
+  const owner = h.pemakaian.pemilik.get(renaksiId);
+  return !owner || (owner.dokumen_id === dokumenId && owner.indeks === indeksKartu);
+}
+
 export function sahPilihanManual(
   semuaDok: readonly DokCek[],
   dokumenId: number,
@@ -491,13 +504,38 @@ export function sahPilihanManual(
   if (!dok || !dok.customLengkap) return false;
   if (!dok.kartu.some(k => k.indeks === indeksKartu)) return false;
   if (!renaksi.some(r => r.renaksi_id === renaksiId)) return false;
-  const h = analisis(semuaDok, renaksi, pilihanTambahan);
-  const p = h.pasangan.get(dokumenId)?.find(x => x.kartu.indeks === indeksKartu);
-  if (!p || !p.calon.includes(renaksiId)) return false;
-  if (h.pemakaian.konflik.has(renaksiId)) return false;
-  const owner = h.pemakaian.pemilik.get(renaksiId);
-  if (owner && !(owner.dokumen_id === dokumenId && owner.indeks === indeksKartu)) return false;
-  return true;
+  return sahDiHasil(analisis(semuaDok, renaksi, pilihanTambahan), dokumenId, indeksKartu, renaksiId);
+}
+
+export type HasilSahManual =
+  | { ok: true }
+  | { ok: false; dokumen_id: number; indeks: number; pesan: string };
+
+/** Validasi sekumpulan pilihan manual sekali analisis — ganti `sahPilihanManual` per pilihan (mahal O(n)). */
+export function sahSemuaPilihanManual(
+  semuaDok: readonly DokCek[],
+  pilihan: readonly PilihanManual[],
+  renaksi: readonly RenaksiImportRow[],
+): HasilSahManual {
+  if (!pilihan.length) return { ok: true };
+  const perId = new Set(renaksi.map(r => r.renaksi_id));
+  const perDok = new Map(semuaDok.map(d => [d.id, d]));
+  for (const p of pilihan) {
+    if (!perId.has(p.renaksi_id)) {
+      return { ok: false, dokumen_id: p.dokumen_id, indeks: p.indeks, pesan: 'Baris Renaksi tidak ditemukan di tahun dokumen.' };
+    }
+    const dok = perDok.get(p.dokumen_id);
+    if (!dok || !dok.customLengkap || !dok.kartu.some(k => k.indeks === p.indeks)) {
+      return { ok: false, dokumen_id: p.dokumen_id, indeks: p.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
+    }
+  }
+  const h = analisis(semuaDok, renaksi, pilihan);
+  for (const p of pilihan) {
+    if (!sahDiHasil(h, p.dokumen_id, p.indeks, p.renaksi_id)) {
+      return { ok: false, dokumen_id: p.dokumen_id, indeks: p.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
+    }
+  }
+  return { ok: true };
 }
 
 // ── Pembentuk kartu ──────────────────────────────────────────────────────────

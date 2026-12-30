@@ -9,8 +9,8 @@ import type { LaporanCek, DokLaporanCek } from '@/lib/iki/cek-renaksi';
 import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 import PilihBarisRenaksi from './PilihBarisRenaksi';
 import {
-  jalankanBatalFinal, KELAS_STATUS, kirimTerapkanCek, konfirmasiBatalFinal, kunciKartu, labelDok,
-  petaPemilik, terpakaiUntuk, type PilihanKirim,
+  batalFinalDokumenTerpilih, bisaPilihBarisManual, bolehUbahDok, KELAS_STATUS, kirimTerapkanCek,
+  kunciKartu, labelDok, petaPemilik, terpakaiUntuk, type BarisHasilTerap, type PilihanKirim,
 } from '../_lib/cek-renaksi-klien';
 
 interface Props {
@@ -18,6 +18,10 @@ interface Props {
   bolehBatalkanFinal: boolean;
   onMuatUlang: () => void;
   onTutup: () => void;
+  /** Dokumen aktif dikendalikan Panel supaya tidak hilang sesudah Simpan/muat ulang. */
+  aktifId: number | null;
+  onAktif: (id: number) => void;
+  onHasil: (hasil: BarisHasilTerap[]) => void;
 }
 
 interface PilihanLokal {
@@ -39,14 +43,14 @@ const LABEL_STATUS: Record<StatusKartu, string> = {
 const TW_LABEL = ['I', 'II', 'III', 'IV'];
 
 /** Opsi 2 — modal per dokumen: pohon kiri, perbandingan Sekarang | Renaksi, radio aksi, simpan satu dokumen. */
-export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMuatUlang, onTutup }: Props) {
-  const [aktifId, setAktifId] = useState<number>(() =>
-    laporan.dokumen.find(d => d.status === 'DRAFT')?.id ?? laporan.dokumen[0]?.id ?? 0,
-  );
+export default function CekRenaksiPerDokumen({
+  laporan, bolehBatalkanFinal, onMuatUlang, onTutup, aktifId: aktifIdProp, onAktif, onHasil,
+}: Props) {
   const [pilihan, setPilihan] = useState<Record<number, Record<number, PilihanLokal>>>({});
   const [picker, setPicker] = useState<{ doc: DokLaporanCek; p: PasanganKartu } | null>(null);
   const [sibuk, setSibuk] = useState(false);
 
+  const aktifId = aktifIdProp ?? laporan.dokumen.find(d => d.status === 'DRAFT')?.id ?? laporan.dokumen[0]?.id ?? 0;
   const aktif = laporan.dokumen.find(d => d.id === aktifId) ?? laporan.dokumen[0] ?? null;
   const induk = aktif?.induk_id != null ? laporan.dokumen.find(d => d.id === aktif.induk_id) ?? null : null;
   const renaksiById = useMemo(
@@ -77,6 +81,36 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
       ...prev,
       [docId]: { ...prev[docId], [indeks]: { ...prev[docId]?.[indeks], aksi } },
     }));
+  }
+
+  function pilihSemuaBeda(doc: DokLaporanCek) {
+    if (!bolehUbahDok(doc)) return;
+    setPilihan(prev => {
+      const per = { ...prev[doc.id] };
+      for (const p of doc.pasangan) {
+        if (p.status === 'beda' || p.status === 'belum_tertaut') {
+          per[p.kartu.indeks] = {
+            ...per[p.kartu.indeks],
+            aksi: p.status === 'beda' ? 'samakan' : 'tautkan',
+          };
+        }
+      }
+      return { ...prev, [doc.id]: per };
+    });
+  }
+
+  function biarkanSemua(doc: DokLaporanCek) {
+    if (!bolehUbahDok(doc)) return;
+    setPilihan(prev => {
+      const per = { ...prev[doc.id] };
+      for (const p of doc.pasangan) {
+        const pilih = per[p.kartu.indeks];
+        if (p.status === 'beda' || p.status === 'belum_tertaut' || pilih?.manual === true) {
+          per[p.kartu.indeks] = { ...pilih, aksi: 'biarkan' };
+        }
+      }
+      return { ...prev, [doc.id]: per };
+    });
   }
 
   function pilihManual(doc: DokLaporanCek, p: PasanganKartu, rowId: number) {
@@ -176,6 +210,15 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
         pilihan: pilihanKirim,
       }]);
       const h = jawab.hasil?.[0];
+      onHasil([{
+        dokumen_id: doc.id,
+        nama: labelDok(doc),
+        status: h?.status ?? 'ditolak',
+        samakan: h?.samakan,
+        tautkan: h?.tautkan,
+        pesan: h?.pesan ?? jawab.message,
+        versi_id: h?.versi_id,
+      }]);
       if (jawab.ok && h?.status === 'berhasil') {
         toast.success(`${labelDok(doc)}: ${h.samakan ?? 0} disamakan, ${h.tautkan ?? 0} ditautkan.`);
         onMuatUlang();
@@ -196,11 +239,9 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
   }
 
   async function batalkanFinal(doc: DokLaporanCek) {
-    const ya = await konfirmasiBatalFinal(labelDok(doc), laporan.tahun);
-    if (!ya) return;
     setSibuk(true);
     try {
-      if (await jalankanBatalFinal(doc.id)) onMuatUlang();
+      if (await batalFinalDokumenTerpilih(doc, laporan.tahun)) onMuatUlang();
     } finally {
       setSibuk(false);
     }
@@ -231,7 +272,7 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
                 className={`iki-cek-doc-item${doc.id === aktif?.id ? ' on' : ''}`}
                 data-depth={Math.min(doc.kedalaman, 2)}
                 aria-current={doc.id === aktif?.id ? 'true' : undefined}
-                onClick={() => setAktifId(doc.id)}
+                onClick={() => onAktif(doc.id)}
               >
                 <span className="iki-cek-tree-jab">
                   {labelDok(doc)}
@@ -295,6 +336,17 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
               </div>
             )}
 
+            {bolehUbahDok(aktif) && aktif.pasangan.some(p => p.status === 'beda' || p.status === 'belum_tertaut') && (
+              <div className="iki-cek-doc-bulk">
+                <button type="button" className="iki-cek-linkish" onClick={() => pilihSemuaBeda(aktif)}>
+                  Pilih semua beda
+                </button>
+                <button type="button" className="iki-cek-linkish" onClick={() => biarkanSemua(aktif)}>
+                  Biarkan semua
+                </button>
+              </div>
+            )}
+
             {aktif.pasangan.length === 0 ? (
               <p className="iki-cek-empty-note">Dokumen ini belum punya kartu.</p>
             ) : aktif.pasangan.map(p => {
@@ -305,8 +357,7 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
               const row = rowId != null ? renaksiById.get(rowId) : null;
               const opsi = opsiKartu(aktif, p);
               const aksi = aksiKartu(aktif, p);
-              const bisaPilihManual = aktif.status === 'DRAFT' && aktif.customLengkap
-                && (p.status === 'tidak_ketemu' || p.status === 'ambigu' || p.status === 'tingkat_belum_pasti');
+              const bisaPilihManual = bisaPilihBarisManual(aktif, p);
               const kolom = p.kolom.length ? p.kolom : [
                 { label: 'RHK (outcome)', kartu: kartu.rhk, renaksi: row?.rhk ?? '', beda: Boolean(row && kartu.rhk.trim() !== row.rhk.trim()) },
                 { label: 'Indikator', kartu: kartu.indikator, renaksi: row?.indikator ?? '', beda: Boolean(row && kartu.indikator.trim() !== row.indikator.trim()) },

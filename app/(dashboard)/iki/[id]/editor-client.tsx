@@ -74,7 +74,7 @@ const FITUR_PERAN: FiturPeran = {
 type VersiRow = {
   id: number;
   versi_ke: number;
-  pemicu: 'FINALIZE' | 'UNFINALIZE';
+  pemicu: 'FINALIZE' | 'UNFINALIZE' | 'CEK_RENAKSI';
   created_by_nama: string | null;
   created_at: string;
 };
@@ -582,7 +582,7 @@ export default function EditorClient({ username, role, themePreference, initialD
   async function handleRestore(v: VersiRow) {
     if (!(await confirmDialog({
       title: 'Pulihkan versi',
-      message: `Ganti seluruh isi dokumen dengan snapshot versi #${v.versi_ke} (${v.pemicu === 'FINALIZE' ? 'saat finalisasi' : 'sebelum dibuka kembali'})? Isi saat ini akan tertimpa.`,
+      message: `Ganti seluruh isi dokumen dengan snapshot versi #${v.versi_ke} (${v.pemicu === 'FINALIZE' ? 'saat finalisasi' : v.pemicu === 'CEK_RENAKSI' ? 'sebelum Cek Renaksi diterapkan' : 'sebelum dibuka kembali'})? Isi saat ini akan tertimpa.`,
       variant: 'warning', confirmLabel: 'Pulihkan',
     }))) return;
     setBusy(true);
@@ -1089,7 +1089,7 @@ export default function EditorClient({ username, role, themePreference, initialD
               riwayat.map(v => (
                 <div key={v.id} className="iki-versi-row">
                   <div>
-                    <b>#{v.versi_ke}</b> · {v.pemicu === 'FINALIZE' ? 'Finalisasi' : 'Dibuka kembali'}
+                    <b>#{v.versi_ke}</b> · {v.pemicu === 'FINALIZE' ? 'Finalisasi' : v.pemicu === 'CEK_RENAKSI' ? 'Sebelum Cek Renaksi' : 'Dibuka kembali'}
                     <div className="iki-versi-meta">
                       {new Date(v.created_at).toLocaleString('id-ID')}{v.created_by_nama ? ` · ${v.created_by_nama}` : ''}
                     </div>

@@ -109,6 +109,18 @@ type SumberPilihan =
   | { ok: true; src: RenaksiImportRow }
   | { ok: false; indeks: number; pesan: string };
 
+function siapkanPenerap(
+  pasangan: readonly PasanganKartu[],
+  renaksi: readonly RenaksiImportRow[],
+  pilihanTambahan: readonly PilihanManual[],
+) {
+  return {
+    perId: new Map(renaksi.map(r => [r.renaksi_id, r])),
+    perIndex: new Map(pasangan.map(p => [p.kartu.indeks, p])),
+    tambahan: [...pilihanTambahan],
+  };
+}
+
 function sumberPilihan(
   pilih: PilihanKartu,
   p: PasanganKartu,
@@ -153,10 +165,8 @@ export function terapkanStandar(
   renaksi: readonly RenaksiImportRow[],
   pilihanTambahan: readonly PilihanManual[] = [],
 ): HasilTerapStandar {
-  const perId = new Map(renaksi.map(r => [r.renaksi_id, r]));
-  const perIndex = new Map(pasangan.map(p => [p.kartu.indeks, p]));
+  const { perId, perIndex, tambahan } = siapkanPenerap(pasangan, renaksi, pilihanTambahan);
   const hasil = [...rhkAsli];
-  const tambahan: PilihanManual[] = [...pilihanTambahan];
   let samakan = 0;
   let tautkan = 0;
 
@@ -196,9 +206,7 @@ export function terapkanCustom(
   renaksi: readonly RenaksiImportRow[],
   pilihanTambahan: readonly PilihanManual[] = [],
 ): HasilTerapCustom {
-  const perId = new Map(renaksi.map(r => [r.renaksi_id, r]));
-  const perIndex = new Map(pasangan.map(p => [p.kartu.indeks, p]));
-  const tambahan: PilihanManual[] = [...pilihanTambahan];
+  const { perId, perIndex, tambahan } = siapkanPenerap(pasangan, renaksi, pilihanTambahan);
   let kerja = tabel;
   let samakan = 0;
   let tautkan = 0;
@@ -236,4 +244,36 @@ export function terapkanCustom(
     }
   }
   return { ok: true, tabel: kerja, samakan, tautkan };
+}
+
+export interface ContohSelisih {
+  baris: string[];
+  total: number;
+}
+
+/** Contoh selisih nyata dari pilihan yang akan dikirim — bahan dialog konfirmasi terapkan. */
+export function contohSelisihTerap(
+  laporan: LaporanCek,
+  dokumen: readonly { dokumen_id: number; pilihan: readonly { index: number; aksi: PilihanKartu['aksi'] }[] }[],
+  maks = 6,
+): ContohSelisih {
+  const baris: string[] = [];
+  let total = 0;
+  for (const d of dokumen) {
+    const doc = laporan.dokumen.find(x => x.id === d.dokumen_id);
+    if (!doc) continue;
+    const nama = doc.jabatan?.trim() || `Dokumen #${doc.id}`;
+    for (const pilih of d.pilihan) {
+      if (pilih.aksi !== 'samakan') continue;
+      const pas = doc.pasangan.find(x => x.kartu.indeks === pilih.index);
+      if (!pas) continue;
+      const beda = pas.kolom.filter(k => k.beda);
+      total += beda.length;
+      for (const k of beda) {
+        if (baris.length >= maks) break;
+        baris.push(`${nama} · ${pas.kartu.kode} ${k.label}: ${k.kartu || '—'} → ${k.renaksi || '—'}`);
+      }
+    }
+  }
+  return { baris, total };
 }

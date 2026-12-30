@@ -132,7 +132,7 @@ Aturan pasangan (semua murni, hanya pasangan tunggal):
 
 | Berkas | Peran |
 |---|---|
-| `lib/iki/pasangkan-renaksi.ts` (baru, MURNI) | Inti pemasangan bertingkat + pembanding kolom. Dipakai laporan, penerapan, salin lintas tahun, dan (menyusul) impor Excel. |
+| `lib/iki/pasangkan-renaksi.ts` (baru, MURNI) | Inti pemasangan bertingkat + pembanding kolom. Dipakai laporan, penerapan, salin lintas tahun, dan impor Excel (`kunciBarisRenaksi`). |
 | `lib/iki/cek-renaksi.ts` (baru, MURNI) | Menyusun laporan per dokumen (status, selisih, ringkasan) dari pohon + Renaksi + dokumen. |
 | `app/api/iki/cek-renaksi/route.ts` | `GET ?tahun=2027` — baca; `guard()` + izin baca IKI + `ikiRateLimit` + `TahunSchema`. |
 | `app/api/iki/cek-renaksi/terapkan/route.ts` | `POST` — tulis; `guard()` + `tolakKecualiEdit('dokumen')` + `ikiRateLimit`; baca ulang dokumen & Renaksi, hitung ulang pasangan, panggil `saveDokumen` per dokumen. |
@@ -142,7 +142,7 @@ Aturan pasangan (semua murni, hanya pasangan tunggal):
 | `app/api/iki/[id]/finalize/route.ts` | **Tidak diubah** — tombol "Batalkan final" memakai `DELETE` yang sudah ada (`bolehBatalkanFinal` + menu `finalisasi` + audit `IKI_UNFINALIZE`). |
 | `app/(dashboard)/iki/iki-client.tsx` | Tombol "Cek isian vs Renaksi {tahun}" + sakelar tampilan. |
 | Komponen laporan Opsi 1 + modal Opsi 2 | Dua tampilan dari satu payload `GET`. |
-| `app/api/iki/import-renaksi/route.ts` / `lib/iki/cocokkan-impor.ts` | Tidak diubah di tahap 1; menyusul memakai inti yang sama agar aturan cocok tidak bercabang. |
+| `app/api/iki/import-renaksi/route.ts` / `lib/iki/cocokkan-impor.ts` | Impor memakai `kunciBarisRenaksi` dari inti yang sama agar aturan cocok tidak bercabang. |
 
 - **Berhenti di form (L78)**: satu-satunya jalur tulis tetap `saveDokumen` (CAS versi, tolak
   FINAL, cek referensi Renaksi, audit `IKI_UPDATE`). Route terapkan tidak menulis SQL sendiri.
@@ -194,9 +194,14 @@ Aturan pasangan (semua murni, hanya pasangan tunggal):
    `renaksi_id` di sel anchor dan tautan itu bertahan setelah baris disisip/dihapus; tanpa kolom
    peran → status `peran belum ditandai`.
 
-Uji route (pola kotak pasir tahun 2099 seperti suite IKI lain): 403 tanpa izin edit, 409 versi
-berubah, penolakan Renaksi tahun lain, pemilih manual divalidasi server, batalkan final ditolak
-bukan-Admin.
+Uji route (pola kotak pasir tahun 2099 seperti suite IKI lain): 403 tanpa izin edit, versi
+berubah (hasil `bentrok`), penolakan Renaksi tahun lain, pemilih manual divalidasi server, batalkan
+final ditolak bukan-Admin, laporan/ekspor Excel-PDF dijaga izin menu Unduh.
+
+Tindak lanjut: laporan hasil terapkan bertahan lintas muat ulang di panel dengan tombol Batalkan
+(pulihkan snapshot `iki_versi` berpemicu `CEK_RENAKSI`), ekspor Excel/PDF lewat
+`GET /api/iki/cek-renaksi/export`, lencana jumlah selisih pada tombol di beranda, tombol "Pilih
+semua beda"/"Biarkan semua" per dokumen, dan lencana pemicu `CEK_RENAKSI` di riwayat versi editor.
 
 ---
 

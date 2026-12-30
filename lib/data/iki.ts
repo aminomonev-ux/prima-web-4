@@ -90,10 +90,12 @@ export type IkiDokumenDetail = IkiDokumenRow & {
   atasan_stale: boolean;
 };
 
+export type IkiVersiPemicu = 'FINALIZE' | 'UNFINALIZE' | 'CEK_RENAKSI';
+
 export type IkiVersiMeta = {
   id: number;
   versi_ke: number;
-  pemicu: 'FINALIZE' | 'UNFINALIZE';
+  pemicu: IkiVersiPemicu;
   created_by_nama: string | null;
   created_at: string;
 };
@@ -751,11 +753,11 @@ const VERSI_RETENTION = 20;
  */
 export async function snapshotVersi(
   dokumenId: number,
-  pemicu: 'FINALIZE' | 'UNFINALIZE',
+  pemicu: IkiVersiPemicu,
   userId: number,
-): Promise<void> {
+): Promise<number> {
   const detail = await getDokumen(dokumenId);
-  if (!detail) return;
+  if (!detail) return 0;
 
   // L8/CQ-01 — memberi nomor lalu menyisipkannya itu DUA pernyataan, jadi keduanya
   // wajib di dalam satu transaksi dan di bawah satu kunci. Yang dikunci baris
@@ -771,6 +773,7 @@ export async function snapshotVersi(
   // snapshot LENYAP tanpa ada yang tahu, sementara orangnya mengira versinya
   // tersimpan. Jendelanya baru benar-benar terbuka sejak retensi di bawah berhenti
   // selalu melempar (L66).
+  let idSnapshot = 0;
   await withTransaction(async ({ tx }) => {
     await tx`SELECT id FROM iki_dokumen WHERE id = ${dokumenId} FOR UPDATE`;
     const mx = await tx`
@@ -778,10 +781,11 @@ export async function snapshotVersi(
     ` as Array<{ n: number }>;
     const versiKe = Number(mx[0]?.n ?? 1);
 
-    await tx`
+    const ins = await tx`
       INSERT INTO iki_versi (dokumen_id, versi_ke, pemicu, snapshot, created_by)
       VALUES (${dokumenId}, ${versiKe}, ${pemicu}, ${JSON.stringify(detail)}, ${userId})
-    `;
+    ` as unknown as Array<{ insertId?: number }>;
+    idSnapshot = Number(ins[0]?.insertId ?? 0);
 
     // L66 — `sqlInt` WAJIB di LIMIT. mysql2 menolak `LIMIT ?` pada prepared statement
     // (ER_WRONG_ARGUMENTS); diuji ke MySQL yang dipakai, bukan diduga. Sampai
@@ -798,6 +802,7 @@ export async function snapshotVersi(
       )
     `;
   });
+  return idSnapshot;
 }
 
 /** List riwayat metadata-only (anti-lemot — snapshot JSON tidak ikut). */

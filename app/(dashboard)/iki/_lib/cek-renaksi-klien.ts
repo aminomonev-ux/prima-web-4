@@ -2,7 +2,7 @@
 import { toast } from 'sonner';
 import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import type { DokLaporanCek } from '@/lib/iki/cek-renaksi';
-import type { StatusKartu } from '@/lib/iki/pasangkan-renaksi';
+import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 
 type AksiCek = 'samakan' | 'tautkan' | 'biarkan';
 
@@ -63,7 +63,27 @@ export interface HasilTerap {
   samakan?: number;
   tautkan?: number;
   pesan?: string;
+  versi_id?: number;
 }
+
+/** Satu baris laporan hasil terapkan yang bertahan lintas muat ulang panel. */
+export interface BarisHasilTerap {
+  dokumen_id: number;
+  nama: string;
+  status: HasilTerap['status'];
+  samakan?: number;
+  tautkan?: number;
+  pesan?: string;
+  versi_id?: number;
+}
+
+export const bolehUbahDok = (doc: Pick<DokLaporanCek, 'status' | 'customLengkap'>) =>
+  doc.status === 'DRAFT' && doc.customLengkap;
+
+export const bisaPilihBarisManual = (
+  doc: Pick<DokLaporanCek, 'status' | 'customLengkap'>,
+  p: Pick<PasanganKartu, 'status'>,
+) => bolehUbahDok(doc) && (p.status === 'tidak_ketemu' || p.status === 'ambigu' || p.status === 'tingkat_belum_pasti');
 
 export interface JawabTerap {
   status: number;
@@ -134,4 +154,55 @@ export async function jalankanBatalFinal(id: number): Promise<boolean> {
   }
   toast.success('Status final dibatalkan.');
   return true;
+}
+
+/** Konfirmasi lalu batalkan final satu dokumen — dipakai kedua tampilan cek. */
+export async function batalFinalDokumenTerpilih(doc: DokLaporanCek, tahun: string): Promise<boolean> {
+  const ya = await konfirmasiBatalFinal(labelDok(doc), tahun);
+  if (!ya) return false;
+  return jalankanBatalFinal(doc.id);
+}
+
+/** POST /api/iki/<id>/versi/<versiId>/restore — pulihkan snapshot sebelum Cek Renaksi diterapkan. */
+export async function pulihkanVersiCek(
+  dokumenId: number,
+  versiId: number,
+): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const res = await fetch(`/api/iki/${dokumenId}/versi/${versiId}/restore`, { method: 'POST' });
+    let json: unknown = null;
+    try { json = await res.json(); } catch { /* bukan JSON */ }
+    const j = (json && typeof json === 'object' ? json : {}) as { ok?: boolean; message?: string };
+    return { ok: res.ok && j.ok === true, message: j.message };
+  } catch {
+    return { ok: false, message: 'Gagal terhubung ke server.' };
+  }
+}
+
+/** GET /api/iki/cek-renaksi/export — unduh hasil cek sebagai Excel/PDF. */
+export async function unduhLaporanCek(
+  tahun: string,
+  format: 'xlsx' | 'pdf',
+): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const res = await fetch(`/api/iki/cek-renaksi/export?tahun=${encodeURIComponent(tahun)}&format=${format}`);
+    if (!res.ok) {
+      let pesan = 'Gagal mengunduh laporan cek.';
+      try {
+        const j = await res.json() as { message?: string };
+        if (j.message) pesan = j.message;
+      } catch { /* bukan JSON */ }
+      return { ok: false, message: pesan };
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Cek_Renaksi_IKI_${tahun}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Gagal terhubung ke server.' };
+  }
 }

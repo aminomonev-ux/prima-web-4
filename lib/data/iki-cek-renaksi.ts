@@ -4,14 +4,14 @@ import type { IkiDokumen, IkiRhk } from '@/app/(dashboard)/iki/_lib/types';
 import type { SaveDokumenInput } from '@/lib/data/iki-schemas';
 import { bacaTabelCustom, type TabelCustom } from '@/lib/iki/custom';
 import {
-  pasangkanSemua, sahPilihanManual, type PilihanManual,
+  pasangkanSemua, sahSemuaPilihanManual, type PilihanManual,
 } from '@/lib/iki/pasangkan-renaksi';
 import {
   susunLaporanCek, terapkanCustom, terapkanStandar, type LaporanCek, type PilihanKartu,
 } from '@/lib/iki/cek-renaksi';
 import { bacaRenaksiUntukIki } from './iki-renaksi';
 import {
-  bacaDokCekTahun, getDokumen, saveDokumen,
+  bacaDokCekTahun, getDokumen, saveDokumen, snapshotVersi,
   IkiFinalError, IkiVersionConflictError,
 } from './iki';
 
@@ -38,6 +38,8 @@ export interface HasilTerapDok {
   samakan?: number;
   tautkan?: number;
   pesan?: string;
+  /** Id snapshot `iki_versi` sebelum diterapkan — untuk membatalkan hasil. */
+  versi_id?: number;
 }
 
 export class PilihanTidakSahError extends Error {
@@ -86,8 +88,8 @@ export async function terapkanCek(
   const perRenaksi = new Set(renaksi.map(r => r.renaksi_id));
   const { pasangan } = pasangkanSemua(semuaDok, renaksi);
 
-  // 1. Validasi semua pilihan manual lebih dulu — tidak ada dokumen ditulis bila ada yang tidak sah.
-  const validasiTambahan: PilihanManual[] = [];
+  // 1. Validasi semua pilihan manual lebih dulu — sekali analisis untuk seluruh gelombang.
+  const manualCek: PilihanManual[] = [];
   for (const req of permintaan) {
     const dokCek = perDok.get(req.dokumen_id);
     if (!dokCek) throw new PilihanTidakSahError(req.dokumen_id, 0, 'Dokumen tidak ada di tahun Renaksi.');
@@ -99,17 +101,15 @@ export async function terapkanCek(
         throw new PilihanTidakSahError(req.dokumen_id, pilih.indeks, 'Peran kolom RHK dan Indikator belum ditandai.');
       }
       if (pilih.renaksi_id != null) {
-        const rowId = pilih.renaksi_id;
-        if (!perRenaksi.has(rowId)) {
+        if (!perRenaksi.has(pilih.renaksi_id)) {
           throw new PilihanTidakSahError(req.dokumen_id, pilih.indeks, 'Baris Renaksi tidak ditemukan di tahun dokumen.');
         }
-        if (!sahPilihanManual(semuaDok, req.dokumen_id, pilih.indeks, rowId, renaksi, validasiTambahan)) {
-          throw new PilihanTidakSahError(req.dokumen_id, pilih.indeks, 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.');
-        }
-        validasiTambahan.push({ dokumen_id: req.dokumen_id, indeks: pilih.indeks, renaksi_id: rowId });
+        manualCek.push({ dokumen_id: req.dokumen_id, indeks: pilih.indeks, renaksi_id: pilih.renaksi_id });
       }
     }
   }
+  const sahManual = sahSemuaPilihanManual(semuaDok, manualCek, renaksi);
+  if (!sahManual.ok) throw new PilihanTidakSahError(sahManual.dokumen_id, sahManual.indeks, sahManual.pesan);
 
   // 2. Proses tiap dokumen dengan versi segar dari server.
   const hasil: HasilTerapDok[] = [];
@@ -164,9 +164,13 @@ export async function terapkanCek(
         samakan = res.samakan;
         tautkan = res.tautkan;
       }
+      // Snapshot sebelum ditimpa (best-effort) — sumber tombol "Batalkan" hasil terapkan.
+      let versiId: number | undefined;
+      try { versiId = await snapshotVersi(req.dokumen_id, 'CEK_RENAKSI', userId); }
+      catch (err) { console.error('[IKI Cek Renaksi Snapshot Error]', err); }
       const input = inputSimpanDari(fresh as unknown as IkiDokumen, kebaruan, Number(fresh.version));
       const version = await saveDokumen(req.dokumen_id, input, userId);
-      hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan, tautkan });
+      hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan, tautkan, versi_id: versiId });
       for (const p of req.pilihan) {
         if (p.aksi !== 'biarkan' && p.renaksi_id != null) {
           pilihanSukses.push({ dokumen_id: req.dokumen_id, indeks: p.indeks, renaksi_id: p.renaksi_id });

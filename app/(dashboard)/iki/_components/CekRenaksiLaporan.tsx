@@ -5,18 +5,20 @@ import { ChevronDown, ChevronRight, ExternalLink, Lock, Search } from 'lucide-re
 import { toast } from 'sonner';
 import PrimaButton from '@/components/ui/PrimaButton';
 import { confirmDialog } from '@/components/ui/ConfirmDialog';
-import type { LaporanCek, DokLaporanCek, PilihanKartu } from '@/lib/iki/cek-renaksi';
+import { contohSelisihTerap, type LaporanCek, type DokLaporanCek, type PilihanKartu } from '@/lib/iki/cek-renaksi';
 import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 import PilihBarisRenaksi from './PilihBarisRenaksi';
 import {
-  jalankanBatalFinal, KELAS_STATUS, kirimTerapkanCek, konfirmasiBatalFinal, kunciKartu, labelDok,
-  petaPemilik, terpakaiUntuk, type DokumenKirim, type PilihanKirim,
+  batalFinalDokumenTerpilih, bisaPilihBarisManual, bolehUbahDok, KELAS_STATUS, kirimTerapkanCek, kunciKartu,
+  labelDok, petaPemilik, terpakaiUntuk, type BarisHasilTerap, type DokumenKirim, type HasilTerap,
+  type PilihanKirim,
 } from '../_lib/cek-renaksi-klien';
 
 interface Props {
   laporan: LaporanCek;
   bolehBatalkanFinal: boolean;
   onMuatUlang: () => void;
+  onHasil: (hasil: BarisHasilTerap[]) => void;
 }
 
 type Saring = 'semua' | StatusKartu;
@@ -37,7 +39,7 @@ const LABEL_STATUS: Record<StatusKartu, string> = {
 };
 
 /** Opsi 1 — laporan penuh cek IKI vs Renaksi: ringkasan, saring, kartu per dokumen, aksi terapkan. */
-export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatUlang }: Props) {
+export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatUlang, onHasil }: Props) {
   const [saring, setSaring] = useState<Saring>('semua');
   const [cari, setCari] = useState('');
   const [lipat, setLipat] = useState<Set<number>>(new Set());
@@ -77,6 +79,20 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
     const k = kunciKartu(doc.id, p.kartu.indeks);
     setPilihan(prev => ({ ...prev, [k]: { dipilih: true, manual: rowId } }));
     setPicker(null);
+  }
+
+  function pilihSemuaDok(doc: DokLaporanCek) {
+    if (!bolehUbahDok(doc)) return;
+    setPilihan(prev => {
+      const next = { ...prev };
+      for (const p of doc.pasangan) {
+        if (p.status === 'beda' || p.status === 'belum_tertaut') {
+          const k = kunciKartu(doc.id, p.kartu.indeks);
+          next[k] = { ...next[k], dipilih: true };
+        }
+      }
+      return next;
+    });
   }
 
   function cocokSaring(p: PasanganKartu) {
@@ -139,9 +155,13 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
       const tautkan = d.pilihan.length - samakan;
       return `${doc ? labelDok(doc) : `Dokumen #${d.dokumen_id}`} — ${d.pilihan.length} kartu: ${samakan} disamakan, ${tautkan} ditautkan`;
     });
+    const contoh = contohSelisihTerap(laporan, dokumen);
+    const potonganContoh = contoh.baris.length
+      ? `\n\nContoh selisih (${contoh.baris.length} dari ${contoh.total} sel):\n${contoh.baris.join('\n')}`
+      : '';
     const ya = await confirmDialog({
       title: `Terapkan ke dokumen DRAFT?`,
-      message: `Perubahan berikut akan ditulis ke dokumen IKI ${laporan.tahun}. Kartu yang disamakan ikut ditautkan ke baris Renaksi ${laporan.tahun}.\n\n${rincian.join('\n')}`,
+      message: `Perubahan berikut akan ditulis ke dokumen IKI ${laporan.tahun}. Kartu yang disamakan ikut ditautkan ke baris Renaksi ${laporan.tahun}.\n\n${rincian.join('\n')}${potonganContoh}`,
       confirmLabel: mode === 'tautkan' ? 'Tautkan sekarang' : 'Terapkan sekarang',
       variant: mode === 'tautkan' ? 'primary' : 'warning',
     });
@@ -149,10 +169,22 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
     setSibuk(true);
     try {
       const jawab = await kirimTerapkanCek(laporan.tahun, dokumen);
+      const namaDok = (id: number) => {
+        const doc = laporan.dokumen.find(x => x.id === id);
+        return doc ? labelDok(doc) : `Dokumen #${id}`;
+      };
+      const barisHasil = (h: HasilTerap): BarisHasilTerap => ({
+        dokumen_id: h.dokumen_id,
+        nama: namaDok(h.dokumen_id),
+        status: h.status,
+        samakan: h.samakan,
+        tautkan: h.tautkan,
+        pesan: h.pesan,
+        versi_id: h.versi_id,
+      });
       if (jawab.ok && jawab.hasil) {
         for (const h of jawab.hasil) {
-          const doc = laporan.dokumen.find(d => d.id === h.dokumen_id);
-          const nama = doc ? labelDok(doc) : `Dokumen #${h.dokumen_id}`;
+          const nama = namaDok(h.dokumen_id);
           if (h.status === 'berhasil') {
             toast.success(`${nama}: ${h.samakan ?? 0} disamakan, ${h.tautkan ?? 0} ditautkan.`);
           } else if (h.status === 'bentrok') {
@@ -163,8 +195,12 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
             toast.error(`${nama}: ${h.pesan ?? 'pilihan ditolak.'}`);
           }
         }
+        onHasil(jawab.hasil.map(barisHasil));
       } else {
         toast.error(jawab.message ?? 'Gagal menerapkan pilihan.');
+        onHasil([{
+          dokumen_id: 0, nama: `Cek Renaksi ${laporan.tahun}`, status: 'ditolak', pesan: jawab.message,
+        }]);
       }
       if (jawab.status !== 400) onMuatUlang();
     } catch {
@@ -175,11 +211,9 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
   }
 
   async function batalkanFinal(doc: DokLaporanCek) {
-    const ya = await konfirmasiBatalFinal(labelDok(doc), laporan.tahun);
-    if (!ya) return;
     setSibuk(true);
     try {
-      if (await jalankanBatalFinal(doc.id)) onMuatUlang();
+      if (await batalFinalDokumenTerpilih(doc, laporan.tahun)) onMuatUlang();
     } finally {
       setSibuk(false);
     }
@@ -308,6 +342,13 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
                     <span>Peran kolom RHK dan Indikator belum ditandai. Tandai kolomnya lebih dulu di dokumen.</span>
                   </div>
                 )}
+                {bolehUbahDok(doc) && baris.some(p => p.status === 'beda' || p.status === 'belum_tertaut') && (
+                  <div className="iki-cek-doc-bulk">
+                    <button type="button" className="iki-cek-linkish" onClick={() => pilihSemuaDok(doc)}>
+                      Pilih semua beda
+                    </button>
+                  </div>
+                )}
                 {baris.length === 0 ? (
                   <p className="iki-cek-note">Tidak ada kartu yang cocok dengan saringan ini.</p>
                 ) : (
@@ -328,10 +369,9 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
                           const kunci = kunciKartu(doc.id, kartu.indeks);
                           const manualId = manualKartu(doc, p);
                           const row = manualId != null ? renaksiById.get(manualId) : (p.renaksi_id != null ? renaksiById.get(p.renaksi_id) : null);
-                          const tampilBisa = doc.status === 'DRAFT' && doc.customLengkap
+                          const tampilBisa = bolehUbahDok(doc)
                             && (p.status === 'beda' || p.status === 'belum_tertaut' || manualId != null);
-                          const bisaPilihManual = doc.status === 'DRAFT' && doc.customLengkap
-                            && (p.status === 'tidak_ketemu' || p.status === 'ambigu' || p.status === 'tingkat_belum_pasti');
+                          const bisaPilihManual = bisaPilihBarisManual(doc, p);
                           const beda = p.kolom.filter(k => k.beda);
                           return (
                             <tr key={kunci}>

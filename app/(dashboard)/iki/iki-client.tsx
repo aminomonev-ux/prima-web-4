@@ -59,6 +59,7 @@ export default function IkiClient({ username, role, themePreference, initialRows
   const [showCreate, setShowCreate] = useState(false);
   const [showImportExcel, setShowImportExcel] = useState(false);
   const [cekOpen, setCekOpen] = useState(false);
+  const [cekPerlu, setCekPerlu] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<FormBuat>({
     tahun: tahunSekarang, varian: 'STANDAR', jenis: 'MURNI', nama: '', nip: '', jabatan: '', pangkat: '', templat_id: null, bentuk_awal: 'STANDAR',
@@ -154,6 +155,23 @@ export default function IkiClient({ username, role, themePreference, initialRows
     return [...s].sort().reverse();
   }, [tahunData, tahunSekarang]);
   const [tahun, setTahun] = useState(() => (tahunAwal && railTahun.includes(tahunAwal) ? tahunAwal : tahunData[0] ?? tahunSekarang));
+  // Lencana jumlah selisih yang perlu tindakan pada tombol Cek isian vs Renaksi.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/iki/cek-renaksi?tahun=${encodeURIComponent(tahun)}`);
+        let json: { ok?: boolean; ringkas?: { beda?: number; tidak_ketemu?: number; ambigu?: number; tingkat_belum_pasti?: number; peran_belum_ditandai?: number } } = {};
+        try { json = await res.json(); } catch { /* bukan JSON */ }
+        if (alive && json.ok && json.ringkas) {
+          const r = json.ringkas;
+          setCekPerlu((r.beda ?? 0) + (r.tidak_ketemu ?? 0) + (r.ambigu ?? 0)
+            + (r.tingkat_belum_pasti ?? 0) + (r.peran_belum_ditandai ?? 0));
+        }
+      } catch { /* hitungan opsional */ }
+    })();
+    return () => { alive = false; };
+  }, [tahun, cekOpen]);
   const [search, setSearch] = useState('');
   // Bawaan selalu Pohon dan sengaja tidak diingat: kalau diingat, sekali memilih Kartu
   // membuatnya jadi bawaan bagi orang itu (keputusan pemilik, konsep beranda §7).
@@ -590,6 +608,7 @@ export default function IkiClient({ username, role, themePreference, initialRows
                 <PrimaButton variant="purple" size="sm" iconLeft={<ClipboardCheck size={14} />}
                   onClick={() => setCekOpen(true)}>
                   Cek isian vs Renaksi {tahun}
+                  {cekPerlu != null && cekPerlu > 0 && <span className="iki-badge ubah">{cekPerlu}</span>}
                 </PrimaButton>
                 {view === 'pohon' && adaBawahan && !search && (
                   <span className="iki-plipat-semua">

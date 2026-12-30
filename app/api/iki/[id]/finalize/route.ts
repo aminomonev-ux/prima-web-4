@@ -9,7 +9,7 @@ import {
 } from '@/lib/data/iki';
 import { bacaRenaksiUntukIki } from '@/lib/data/iki-renaksi';
 import { bandingKartuRenaksi, jumlahPerubahanKartu } from '@/app/(dashboard)/iki/_lib/banding-renaksi';
-import { guard, tolakKecualiEdit } from '../../_guard';
+import { guard, tolakKecualiEdit, type GuardedSession } from '../../_guard';
 import { bolehBatalkanFinal } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
@@ -62,28 +62,33 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await guard();
   if (!g.ok) return g.res;
-  if (!bolehBatalkanFinal(g.session.role)) {
+  return tanganiBatalFinal(req, g.session, (await params).id);
+}
+
+/** Isi handler DELETE sesudah guard — diekspor supaya bisa diuji tanpa cookie sesi. */
+export async function tanganiBatalFinal(req: NextRequest, session: GuardedSession, idMentah: string): Promise<NextResponse> {
+  if (!bolehBatalkanFinal(session.role)) {
     return NextResponse.json({ ok: false, message: 'Hanya Admin yang bisa membuka dokumen FINAL.' }, { status: 403 });
   }
-  const tolakMenu = await tolakKecualiEdit(g.session, 'finalisasi');
+  const tolakMenu = await tolakKecualiEdit(session, 'finalisasi');
   if (tolakMenu) return tolakMenu;
-  const limited = await ikiRateLimit(g.session.userId, 'unfinalize', 10);
+  const limited = await ikiRateLimit(session.userId, 'unfinalize', 10);
   if (limited) return limited;
 
-  const id = safeInt((await params).id, 0);
+  const id = safeInt(idMentah, 0);
   if (id <= 0) return NextResponse.json({ ok: false, message: 'ID tidak valid' }, { status: 400 });
   try {
-    await unfinalizeDokumen(id, g.session.userId);
+    await unfinalizeDokumen(id, session.userId);
   } catch (err) {
     if (err instanceof IkiNotFoundError) return NextResponse.json({ ok: false, message: err.message }, { status: 404 });
     console.error('[IKI Unfinalize Error]', err);
     return NextResponse.json({ ok: false, message: 'Terjadi kesalahan server.' }, { status: 500 });
   }
   // Riwayat: abadikan kondisi FINAL sebelum dibuka — best-effort
-  try { await snapshotVersi(id, 'UNFINALIZE', g.session.userId); }
+  try { await snapshotVersi(id, 'UNFINALIZE', session.userId); }
   catch (err) { console.error('[IKI Snapshot Versi Error]', err); }
   await writeAuditLog({
-    req, eventType: 'IKI_UNFINALIZE', userId: g.session.userId, username: g.session.username,
+    req, eventType: 'IKI_UNFINALIZE', userId: session.userId, username: session.username,
     detail: `Buka kembali (FINAL→DRAFT) dokumen IKI id=${id}`,
   });
   return NextResponse.json({ ok: true });

@@ -3,16 +3,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { TerapkanCekSchema, ikiRateLimit } from '@/lib/data/iki-schemas';
 import { PilihanTidakSahError, terapkanCek } from '@/lib/data/iki-cek-renaksi';
-import { guard, tolakKecualiEdit } from '../../_guard';
+import { guard, tolakKecualiEdit, type GuardedSession } from '../../_guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   const g = await guard();
   if (!g.ok) return g.res;
-  const tolakMenu = await tolakKecualiEdit(g.session, 'dokumen');
+  return tanganiTerapkan(req, g.session);
+}
+
+/** Isi handler sesudah guard — diekspor supaya bisa diuji tanpa cookie sesi. */
+export async function tanganiTerapkan(req: NextRequest, session: GuardedSession): Promise<NextResponse> {
+  const tolakMenu = await tolakKecualiEdit(session, 'dokumen');
   if (tolakMenu) return tolakMenu;
-  const limited = await ikiRateLimit(g.session.userId, 'cek-renaksi-terapkan', 5);
+  const limited = await ikiRateLimit(session.userId, 'cek-renaksi-terapkan', 5);
   if (limited) return limited;
 
   const raw = await req.json().catch(() => null);
@@ -35,15 +40,15 @@ export async function POST(req: NextRequest) {
           renaksi_id: p.renaksi_id ?? null,
         })),
       })),
-      g.session.userId,
+      session.userId,
     );
     for (const h of hasil) {
       if (h.status !== 'berhasil' || ((h.samakan ?? 0) + (h.tautkan ?? 0) === 0)) continue;
       await writeAuditLog({
         req,
         eventType: 'IKI_UPDATE',
-        userId: g.session.userId,
-        username: g.session.username,
+        userId: session.userId,
+        username: session.username,
         detail: `Cek Renaksi ${parsed.data.tahun}: dokumen #${h.dokumen_id}, ${h.samakan ?? 0} disamakan, ${h.tautkan ?? 0} ditautkan, versi ${h.version ?? '-'}`,
       });
     }

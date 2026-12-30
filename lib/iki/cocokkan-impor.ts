@@ -1,8 +1,8 @@
 // lib/iki/cocokkan-impor.ts — tautkan RHK hasil impor Excel IKI ke baris Renaksi (butir 9).
 // PURE. Kunci sama dengan bandingKartuRenaksi (nama RHK + indikator), hanya pasangan TUNGGAL.
 
-import { kunciNamaRenaksi } from '@/lib/kinerja/asal-renaksi';
-import { rapikanIndikator, rapikanNamaEntitas } from '@/lib/shared/nama-resmi';
+import { rapikanNamaEntitas } from '@/lib/shared/nama-resmi';
+import { kunciBarisRenaksi } from './pasangkan-renaksi';
 
 export interface ImporRhkMin { rhk: string; indikator: string }
 export interface ImporGroupMin { rhk_intervensi?: string | null; rhkList: readonly ImporRhkMin[] }
@@ -14,9 +14,6 @@ export interface RenaksiCocokRow {
   parent?: string | null;
   nama?: string | null;
 }
-
-const kunci = (rhk: string, indikator: string) =>
-  `${kunciNamaRenaksi(rhk.replace(/\s+/g, ' ').trim())}|${rapikanIndikator(indikator.replace(/\s+/g, ' ').trim()).toLowerCase()}`;
 
 export interface HasilCocokImpor {
   /** Peta `${grup}:${indeksRhk}` → renaksi_id untuk pasangan tunggal. */
@@ -43,8 +40,8 @@ export function cocokkanImporKeRenaksi(
   groups.forEach((g, gi) => {
     g.rhkList.forEach((r, ri) => {
       total++;
-      const k = kunci(r.rhk, r.indikator);
-      let calon = renaksiRows.filter(x => kunci(x.rhk, x.indikator) === k);
+      const k = kunciBarisRenaksi(r.rhk, r.indikator);
+      let calon = renaksiRows.filter(x => kunciBarisRenaksi(x.rhk, x.indikator) === k);
       if (calon.length > 1 && varian === 'STANDAR' && (g.rhk_intervensi ?? '').trim()) {
         const atas = rapikanNamaEntitas(g.rhk_intervensi ?? '').toLowerCase();
         const persempit = calon.filter(x =>

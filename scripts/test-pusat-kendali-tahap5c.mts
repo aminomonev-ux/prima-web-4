@@ -60,16 +60,17 @@ const TULIS: MenuIki[] = ['dokumen', 'finalisasi', 'templat']
 // ── C. Route ─────────────────────────────────────────────────────────────────
 {
   const r = periksaPagarMenu('iki')
-  cek(`C1 semua handler tulis (${r.handler.length}) berpagar menu`, r.handler.length === 13 && r.salah.length === 0, r.salah.join('; '))
+  cek(`C1 semua handler tulis (${r.handler.length}) berpagar menu`, r.handler.length === 14 && r.salah.length === 0, r.salah.join('; '))
   const HARAP: Record<string, string> = {
     '. POST': "tolakKecualiEdit(g.session, 'dokumen')", '. DELETE': "tolakKecualiEdit(g.session, 'dokumen')",
     '[id] PUT': "tolakKecualiEdit(g.session, 'dokumen')", '[id]/duplicate POST': "tolakKecualiEdit(g.session, 'dokumen')",
     '[id]/versi/[versiId]/restore POST': "tolakKecualiEdit(g.session, 'dokumen')", 'salin-tahun POST': "tolakKecualiEdit(g.session, 'dokumen')",
     'import-excel POST': "tolakKecualiEdit(g.session, 'dokumen')",
-    '[id]/finalize POST': "tolakKecualiEdit(g.session, 'finalisasi')", '[id]/finalize DELETE': "tolakKecualiEdit(g.session, 'finalisasi')",
+    '[id]/finalize POST': "tolakKecualiEdit(g.session, 'finalisasi')", '[id]/finalize DELETE': "tolakKecualiEdit(session, 'finalisasi')",
     'templat POST': "tolakKecualiEdit(g.session, 'templat')", 'templat PATCH': "tolakKecualiEdit(g.session, 'templat')",
     'templat DELETE': "tolakKecualiEdit(g.session, 'templat')",
     'export-log POST': "tolakKecualiLihat(g.session, 'unduh')",
+    'cek-renaksi/terapkan POST': "tolakKecualiEdit(session, 'dokumen')",
   }
   const salah = r.handler.filter((h) => !HARAP[h.id] || !h.badan.includes(HARAP[h.id])).map((h) => h.id)
   cek('C2 tiap handler memakai menu yang benar', salah.length === 0, salah.join(','))
@@ -77,7 +78,7 @@ const TULIS: MenuIki[] = ['dokumen', 'finalisasi', 'templat']
   for (const h of r.handler) {
     const iMenu = h.badan.search(/tolakKecuali(Edit|Lihat)\(/)
     // Lantai yang MENOLAK hanya di buka FINAL; `. DELETE` memakai peran untuk memilih apakah FINAL ikut dihapus.
-    const iLantai = h.id === '[id]/finalize DELETE' ? h.badan.indexOf('bolehBatalkanFinal(g.session.role)') : -1
+    const iLantai = h.id === '[id]/finalize DELETE' ? h.badan.indexOf('bolehBatalkanFinal(session.role)') : -1
     const iLaju = h.badan.indexOf('ikiRateLimit(')
     const iJson = h.badan.search(/req\.(json|formData)\(/)
     if (!(h.badan.indexOf('await guard()') < iMenu && iLantai < iMenu && (iLaju < 0 || iLaju > iMenu) && (iJson < 0 || iJson > iMenu))) urut.push(h.id)
@@ -85,7 +86,7 @@ const TULIS: MenuIki[] = ['dokumen', 'finalisasi', 'templat']
   cek('C3 urutan: guard → lantai admin → izin menu → batas laju & isian', urut.length === 0, urut.join(','))
   const fz = kode('app/api/iki/[id]/finalize/route.ts')
   const del = fz.slice(fz.indexOf('export async function DELETE('))
-  cek('C4 buka FINAL = lantai SA/ADMIN DAN izin Finalisasi', del.includes('bolehBatalkanFinal(g.session.role)') && del.includes("tolakKecualiEdit(g.session, 'finalisasi')"))
+  cek('C4 buka FINAL = lantai SA/ADMIN DAN izin Finalisasi', del.includes('bolehBatalkanFinal(session.role)') && del.includes("tolakKecualiEdit(session, 'finalisasi')"))
   const g = kode('app/api/iki/_guard.ts')
   cek('C5 penolakan memakai `message` (bentuk balasan modul) dan membedakan Tutup/Lihat', g.includes("code: tertutup ? 'MENU_TERTUTUP' : 'MENU_BACA_SAJA'") && g.includes('message: tertutup'))
 }
