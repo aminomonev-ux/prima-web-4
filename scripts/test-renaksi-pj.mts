@@ -43,6 +43,46 @@ if (existsSync(new URL(`../${migPath}`, import.meta.url))) {
     .every(e => pantau.includes(e)))
 }
 
+console.log('B. Aturan murni PJ')
+{
+  const { pjEfektifBaris, cariDuplikatPj, peringatanTagPj, labelPj } =
+    await import('../lib/renaksi/pj')
+  const b = (x: Record<string, unknown> = {}) => ({
+    id: 1, level: 'sub-kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+    tujuan: null, sasaran: null, induk_indikator_id: null, pj_id: null, ...x,
+  }) as Parameters<typeof pjEfektifBaris>[0]
+  const rows = [
+    b({ id: 10, level: 'tujuan', program: 'Tujuan X', kegiatan: null, sub_kegiatan: null, pj_id: 1 }),
+    b({ id: 11, level: 'sasaran', program: 'Sasaran X', tujuan: 'Tujuan X', kegiatan: null, sub_kegiatan: null }),
+    b({ id: 12, level: 'program', program: 'Program A', sasaran: 'Sasaran X', kegiatan: null, sub_kegiatan: null }),
+    b({ id: 13, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 2 }),
+    b({ id: 14, level: 'sub-kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A' }),
+  ]
+  ok('B1 baris tanpa tag & tanpa leluhur → tidak_ada', pjEfektifBaris(b({ id: 99, program: 'P Lain' }), rows).asal === 'tidak_ada')
+  const warisi = pjEfektifBaris(rows[4], rows)
+  ok('B2 sub mewarisi tag kegiatan', warisi.pj_id === 2 && warisi.asal === 'warisan' && warisi.dari?.level === 'kegiatan', JSON.stringify(warisi))
+  const berantai = pjEfektifBaris(b({ id: 15, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan B', sub_kegiatan: null }), rows)
+  ok('B3 warisan berantai sampai tujuan', berantai.pj_id === 1 && berantai.dari?.level === 'tujuan', JSON.stringify(berantai))
+  const konflik = pjEfektifBaris(rows[4], [
+    ...rows,
+    b({ id: 16, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 3 }),
+  ])
+  ok('B4 dua tag berbeda di leluhur → konflik, bukan ditebak', konflik.asal === 'konflik' && konflik.pj_id === null && konflik.kandidat.length === 2, JSON.stringify(konflik))
+  const sendiri = pjEfektifBaris({ ...rows[4], pj_id: 7 }, rows)
+  ok('B5 tag sendiri menang atas leluhur', sendiri.pj_id === 7 && sendiri.asal === 'sendiri')
+
+  const daftarPj = [{ id: 1, nama: 'Budi', jabatan: 'Kasubbag', unit_kerja: 'Kabag Umum', nip: '198001012005011001', blud_pj_label: null, active: true }]
+  ok('B6 duplikat nama+jabatan+unit ditolak', cariDuplikatPj({ nama: ' budi ', jabatan: 'KASUBBAG', unit_kerja: 'Kabag Umum', active: true }, daftarPj).length === 1)
+  ok('B7 NIP sama ditolak', cariDuplikatPj({ nama: 'Lain', jabatan: 'Lain', unit_kerja: 'Unit Lain', nip: '198001012005011001', active: true }, daftarPj).some(s => /NIP/i.test(s)))
+  ok('B8 baris yang sama (id sendiri) tidak dianggap duplikat', cariDuplikatPj({ id: 1, nama: 'Budi', jabatan: 'Kasubbag', unit_kerja: 'Kabag Umum', nip: '198001012005011001', active: true }, daftarPj).length === 0)
+  const units = [{ nama_unit: 'Kabag Umum', level: 'kegiatan' as const, active: true }, { nama_unit: 'Kasubbag X', level: 'subkegiatan' as const, active: true }]
+  const pjNonaktif = { id: 2, nama: 'Ani', jabatan: 'Kasubbag X', unit_kerja: 'Kasubbag X', nip: null, blud_pj_label: 'Label Hilang', active: false }
+  const peringatan = peringatanTagPj('program', pjNonaktif, units, [])
+  ok('B9 peringatan nonaktif, unit lebih dalam, label BLUD tak dipetakan',
+    peringatan.some(s => /nonaktif/i.test(s)) && peringatan.some(s => /lebih dalam/i.test(s)) && peringatan.some(s => /peta/i.test(s)), JSON.stringify(peringatan))
+  ok('B10 label PJ rapi', labelPj(daftarPj[0]) === 'Budi — Kasubbag (Kabag Umum)')
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(x => `  - ${x}`).join('\n')); process.exit(1) }
 process.exit(0)

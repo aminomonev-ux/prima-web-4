@@ -1,0 +1,164 @@
+// lib/renaksi/pj.ts — Master PJ global dan warisan tag PJ Renaksi. MURNI, aman-klien.
+// Konsep: docs/konsep/pk/CONCEPT-pk-buat-otomatis-pj.md §2–§3.
+
+export interface PjMaster {
+  id: number
+  nama: string
+  jabatan: string
+  unit_kerja: string
+  nip: string | null
+  blud_pj_label: string | null
+  active: boolean
+}
+
+export interface PjInput {
+  id?: number
+  nama: string
+  jabatan: string
+  unit_kerja: string
+  nip?: string | null
+  blud_pj_label?: string | null
+  active: boolean
+}
+
+export type PjLevel = 'tujuan' | 'sasaran' | 'program' | 'kegiatan' | 'sub-kegiatan'
+
+export interface BarisPjHierarki {
+  id: number
+  level: PjLevel
+  program: string
+  kegiatan: string | null
+  sub_kegiatan: string | null
+  tujuan?: string | null
+  sasaran?: string | null
+  induk_indikator_id: number | null
+  pj_id: number | null
+}
+
+export interface PjEfektif {
+  pj_id: number | null
+  asal: 'sendiri' | 'warisan' | 'tidak_ada' | 'konflik'
+  dari: { level: PjLevel; nama: string } | null
+  kandidat: number[]
+}
+
+const TINGKAT: Record<PjLevel, number> = {
+  tujuan: 0, sasaran: 1, program: 2, kegiatan: 3, 'sub-kegiatan': 4,
+}
+
+const namaEntitas = (r: BarisPjHierarki): string =>
+  r.level === 'kegiatan' ? (r.kegiatan ?? r.program)
+  : r.level === 'sub-kegiatan' ? (r.sub_kegiatan ?? r.program)
+  : r.program
+
+const samaTeks = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase() && (a ?? '').trim() !== ''
+
+function leluhurEntitas(baris: BarisPjHierarki, rows: readonly BarisPjHierarki[]): BarisPjHierarki[] {
+  const id = baris.id
+  const beda = (r: BarisPjHierarki) => r.id !== id
+  switch (baris.level) {
+    case 'sasaran':
+      if (!baris.tujuan?.trim()) return []
+      return rows.filter(r => beda(r) && r.level === 'tujuan' && samaTeks(r.program, baris.tujuan))
+    case 'program':
+      if (!baris.sasaran?.trim()) return []
+      return rows.filter(r => beda(r) && r.level === 'sasaran' && samaTeks(r.program, baris.sasaran))
+    case 'kegiatan':
+      return rows.filter(r => beda(r) && r.level === 'program' && samaTeks(r.program, baris.program))
+    case 'sub-kegiatan':
+      return rows.filter(r =>
+        beda(r) && r.level === 'kegiatan'
+        && samaTeks(r.program, baris.program)
+        && samaTeks(r.kegiatan, baris.kegiatan))
+    default:
+      return []
+  }
+}
+
+export function pjEfektifBaris(baris: BarisPjHierarki, rows: readonly BarisPjHierarki[]): PjEfektif {
+  if (baris.pj_id != null) {
+    return { pj_id: baris.pj_id, asal: 'sendiri', dari: null, kandidat: [baris.pj_id] }
+  }
+  let kini = baris
+  const dilihat = new Set<number>([baris.id])
+  while (TINGKAT[kini.level] > 0) {
+    const leluhur = leluhurEntitas(kini, rows)
+    if (leluhur.length === 0) break
+    const kandidat = [...new Set(leluhur.map(r => r.pj_id).filter((n): n is number => n != null))]
+    const entitas = { level: leluhur[0].level, nama: namaEntitas(leluhur[0]) }
+    if (kandidat.length > 1) {
+      return { pj_id: null, asal: 'konflik', dari: entitas, kandidat: kandidat.sort((a, b) => a - b) }
+    }
+    if (kandidat.length === 1) {
+      return { pj_id: kandidat[0], asal: 'warisan', dari: entitas, kandidat }
+    }
+    const naik = leluhur.find(r => !dilihat.has(r.id))
+    if (!naik) break
+    dilihat.add(naik.id)
+    kini = naik
+  }
+  return { pj_id: null, asal: 'tidak_ada', dari: null, kandidat: [] }
+}
+
+const rapikan = (s: string | null | undefined): string => (s ?? '').trim().toLowerCase()
+const rapikanNip = (s: string | null | undefined): string => {
+  const angka = (s ?? '').replace(/\D/g, '')
+  return angka || rapikan(s)
+}
+
+export function cariDuplikatPj(kandidat: PjInput, daftar: readonly PjMaster[]): string[] {
+  const alasan: string[] = []
+  for (const x of daftar) {
+    if (kandidat.id != null && x.id === kandidat.id) continue
+    if (rapikan(kandidat.nama) === rapikan(x.nama)
+      && rapikan(kandidat.jabatan) === rapikan(x.jabatan)
+      && rapikan(kandidat.unit_kerja) === rapikan(x.unit_kerja)) {
+      alasan.push(`Nama, jabatan, dan unit sudah ada (ID ${x.id}).`)
+    }
+    const nipBaru = rapikanNip(kandidat.nip)
+    if (nipBaru && nipBaru === rapikanNip(x.nip)) {
+      alasan.push(`NIP sudah terdaftar (ID ${x.id}).`)
+    }
+  }
+  return [...new Set(alasan)]
+}
+
+export interface UnitPjRingkas {
+  nama_unit: string
+  level: 'program' | 'kegiatan' | 'subkegiatan'
+  active: boolean
+}
+
+const TINGKAT_UNIT: Record<UnitPjRingkas['level'], number> = {
+  program: 2, kegiatan: 3, subkegiatan: 4,
+}
+
+export function peringatanTagPj(
+  levelBaris: PjLevel,
+  pj: PjMaster,
+  units: readonly UnitPjRingkas[],
+  mappingBlud: readonly { unit_pk: string; blud_pj_label: string }[],
+): string[] {
+  const out: string[] = []
+  if (!pj.active) out.push(`PJ "${pj.nama}" nonaktif.`)
+  const unit = units.find(u => rapikan(u.nama_unit) === rapikan(pj.unit_kerja))
+  if (!unit) {
+    out.push(`Unit PJ "${pj.unit_kerja}" tidak ada di Master Unit Kerja.`)
+  } else {
+    if (!unit.active) out.push(`Unit PJ "${pj.unit_kerja}" nonaktif.`)
+    if (TINGKAT_UNIT[unit.level] > TINGKAT[levelBaris]) {
+      out.push(`Unit PJ "${pj.unit_kerja}" (${unit.level}) lebih dalam daripada level baris ${levelBaris}.`)
+    }
+  }
+  const label = rapikan(pj.blud_pj_label)
+  if (label) {
+    const mapped = mappingBlud.some(m => rapikan(m.unit_pk) === rapikan(pj.unit_kerja) && rapikan(m.blud_pj_label) === label)
+    if (!mapped) out.push(`Label BLUD "${pj.blud_pj_label}" tidak ada di peta BLUD unit "${pj.unit_kerja}".`)
+  }
+  return out
+}
+
+export function labelPj(pj: Pick<PjMaster, 'nama' | 'jabatan' | 'unit_kerja'>): string {
+  return `${pj.nama} — ${pj.jabatan} (${pj.unit_kerja})`
+}
