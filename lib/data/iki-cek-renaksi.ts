@@ -4,7 +4,7 @@ import type { IkiDokumen, IkiRhk, RenaksiImportRow } from '@/app/(dashboard)/iki
 import type { SaveDokumenInput } from '@/lib/data/iki-schemas';
 import { bacaTabelCustom, type TabelCustom } from '@/lib/iki/custom';
 import {
-  pasangkanSemua, sahPilihanManual, type DokCek, type PilihanManual,
+  pasangkanSemua, sahPilihanManual, type PilihanManual,
 } from '@/lib/iki/pasangkan-renaksi';
 import {
   susunLaporanCek, terapkanCustom, terapkanStandar, type LaporanCek, type PilihanKartu,
