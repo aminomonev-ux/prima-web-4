@@ -3998,4 +3998,8 @@ img[src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAA
   .iki-cek-tree { grid-row: auto; max-height: 190px; border-right: 0; border-bottom: 1px solid var(--cek-hairline); }
   .iki-cek-dok-foot { grid-column: 1; }
 }
+@media (max-width: 600px) {
+  .iki-cek-body { padding-bottom: 16px; }
+  .iki-cek-actionbar { position: static; margin: 14px -18px 0; }
+}
 /* iki-cek selesai */

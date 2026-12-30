@@ -109,8 +109,8 @@ export default function EditorClient({ username, role, themePreference, initialD
   const adaPeranIsi = !!tabel && Object.keys(tabel.peran).some(k => k !== 'triwulan');
   const [modalTemplat, setModalTemplat] = useState<{ nama: string; bawaIsi: boolean; menyimpan: boolean } | null>(null);
 
-  // Rencana Aksi berubah? Hanya DRAFT non-CUSTOM (dokumen FINAL diam — keputusan pemilik;
-  // CUSTOM tidak punya tautan per baris). Dibandingkan dengan ISI LAYAR lewat renaksi_id.
+  // Rencana Aksi berubah? Hanya DRAFT (FINAL diam — keputusan pemilik). STANDAR lewat
+  // bandingRa, CUSTOM lewat bandingCustom (tautan `rid` per baris).
   const [renaksiKini, setRenaksiKini] = useState<{ tahun: string; rows: RenaksiImportRow[] } | null>(null);
   const [perbaruiBuka, setPerbaruiBuka] = useState(false);
   const [perbaruiAtasanBuka, setPerbaruiAtasanBuka] = useState(false);

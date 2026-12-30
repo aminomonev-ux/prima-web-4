@@ -8,7 +8,7 @@ import type { SaveDokumenInput } from '@/lib/data/iki-schemas';
 import { pilihDokumenAtasan, rencanaSalinTahun, susunPohon } from '@/lib/iki/beranda';
 import { bacaTabelCustom, tabelCustomAwal, tabelSeperti, type BentukSeperti, type TabelCustom } from '@/lib/iki/custom';
 import { rhkAtasanDariTabel, tautkanBarisTabel, type BentukBerperan } from '@/lib/iki/peran';
-import { kartuCekDariRhk, kartuCekDariTabel, pasangkanSemua, type DokCek } from '@/lib/iki/pasangkan-renaksi';
+import { kartuCekDariRhk, kartuCekDariTabel, pasangkanSemua, pucukCekCustom, type DokCek } from '@/lib/iki/pasangkan-renaksi';
 import { bacaRenaksiUntukIki } from '@/lib/data/iki-renaksi';
 import type { IkiRhk, IkiTriwulan } from '@/app/(dashboard)/iki/_lib/types';
 import type { IkiVarian } from '@/lib/iki/layout';
@@ -294,7 +294,7 @@ export async function bacaDokCekTahun(tahun: string, q: Penanya = sql): Promise<
         tabel = bacaTabelCustom(null);
       }
       const k = kartuCekDariTabel(tabel as BentukBerperan);
-      const pucuk = info.pucuk || (tabel.ttd === 'DIREKTUR' && indukId == null);
+      const pucuk = pucukCekCustom(tabel, indukId);
       return { id, tahun: String(d.tahun), varian: 'CUSTOM', status, pucuk, kedalaman: info.kedalaman, induk_id: indukId, customLengkap: k.lengkap, kartu: k.kartu,
         nama: d.nama, nip: d.nip, jabatan: d.jabatan, jenis: d.jenis, version: Number(d.version) };
     }
@@ -459,7 +459,7 @@ export async function duplicateDokumen(
         const indukId = atasanTarget;
         const parent = indukId != null ? dokTarget.find(d => d.id === indukId) : null;
         const pucukSalinan = src.varian === 'DIREKTUR'
-          || (src.varian === 'CUSTOM' && tabelBersih?.ttd === 'DIREKTUR' && indukId == null);
+          || (src.varian === 'CUSTOM' && pucukCekCustom(tabelBersih, indukId));
         const kandidat: DokCek = {
           id: -1, tahun: tahunTarget, varian: src.varian, status: 'DRAFT', pucuk: pucukSalinan,
           kedalaman: parent ? parent.kedalaman + 1 : 0, induk_id: indukId,

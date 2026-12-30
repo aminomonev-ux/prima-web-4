@@ -162,7 +162,11 @@ console.log('\nF. Saringan Renaksi lewat tautan indikator')
   ok('F14 RHK atasan dimuat dari dokumen atasan saat mode isi grup', /if \(!adaIsiGrup \|\| !atasanDokumenId\) return;[\s\S]*?import-atasan\?dokumen_id=\$\{atasanDokumenId\}/.test(ed))
   ok('F15 caller meneruskan seluruh RHK dokumen', ed.includes('semua: doc.rhk,'))
   const rute = readFileSync(new URL('../app/api/iki/import-renaksi/route.ts', import.meta.url), 'utf8')
-  ok('F16 route import-renaksi memulangkan induk_indikator_id', (rute.match(/induk_indikator_id/g) ?? []).length >= 2)
+  const dataRenaksi = readFileSync(new URL('../lib/data/iki-renaksi.ts', import.meta.url), 'utf8')
+  ok('F16 route import-renaksi memulangkan induk_indikator_id lewat bacaRenaksiUntukIki',
+    rute.includes('const rows = await bacaRenaksiUntukIki(tahun);')
+    && rute.includes('NextResponse.json({ ok: true, tahun, rows })')
+    && dataRenaksi.includes('induk_indikator_id: r.induk_indikator_id == null ? null : Number(r.induk_indikator_id)'))
   const data = readFileSync(new URL('../lib/data/iki.ts', import.meta.url), 'utf8')
   ok('F17 RHK atasan membawa renaksi_id', data.includes('SELECT id AS atasan_rhk_id, renaksi_id, no_urut'))
 }

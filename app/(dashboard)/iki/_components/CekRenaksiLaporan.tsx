@@ -9,7 +9,8 @@ import type { LaporanCek, DokLaporanCek, PilihanKartu } from '@/lib/iki/cek-rena
 import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 import PilihBarisRenaksi from './PilihBarisRenaksi';
 import {
-  batalFinalDokumen, type DokumenKirim, type JawabTerap, type PilihanKirim,
+  jalankanBatalFinal, KELAS_STATUS, konfirmasiBatalFinal, kunciKartu, labelDok, petaPemilik,
+  terpakaiUntuk, type DokumenKirim, type JawabTerap, type PilihanKirim,
 } from '../_lib/cek-renaksi-klien';
 
 interface Props {
@@ -37,22 +38,6 @@ const LABEL_STATUS: Record<StatusKartu, string> = {
   cocok: 'Cocok',
 };
 
-const KELAS_STATUS: Record<StatusKartu, string> = {
-  beda: 'beda',
-  belum_tertaut: 'belum',
-  tidak_ketemu: 'tidak',
-  ambigu: 'ambigu',
-  tingkat_belum_pasti: 'tingkat',
-  peran_belum_ditandai: 'peran',
-  cocok: 'cocok',
-};
-
-const kunciKartu = (dokumenId: number, indeks: number) => `${dokumenId}:${indeks}`;
-
-function labelDok(doc: DokLaporanCek) {
-  return doc.jabatan?.trim() || `Dokumen #${doc.id}`;
-}
-
 /** Opsi 1 — laporan penuh cek IKI vs Renaksi: ringkasan, saring, kartu per dokumen, aksi terapkan. */
 export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatUlang, onTerapkan }: Props) {
   const [saring, setSaring] = useState<Saring>('semua');
@@ -67,18 +52,10 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
     [laporan.renaksi],
   );
 
-  const pemilik = useMemo(() => {
-    const peta = new Map<number, string>();
-    for (const doc of laporan.dokumen) {
-      for (const p of doc.pasangan) {
-        if (p.renaksi_id != null) peta.set(p.renaksi_id, kunciKartu(doc.id, p.kartu.indeks));
-      }
-    }
-    for (const [k, v] of Object.entries(pilihan)) {
-      if (v.manual != null) peta.set(v.manual, k);
-    }
-    return peta;
-  }, [laporan.dokumen, pilihan]);
+  const pemilik = useMemo(() => petaPemilik(
+    laporan.dokumen,
+    Object.entries(pilihan).flatMap(([kunci, p]) => (p.dipilih && p.manual != null ? [{ kunci, renaksi_id: p.manual }] : [])),
+  ), [laporan.dokumen, pilihan]);
 
   function defaultDipilih(doc: DokLaporanCek, p: PasanganKartu) {
     return doc.status === 'DRAFT' && doc.customLengkap && (p.status === 'beda' || p.status === 'belum_tertaut');
@@ -102,14 +79,6 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
     const k = kunciKartu(doc.id, p.kartu.indeks);
     setPilihan(prev => ({ ...prev, [k]: { dipilih: true, manual: rowId } }));
     setPicker(null);
-  }
-
-  function terpakaiUntuk(kunciSendiri: string) {
-    const set = new Set<number>();
-    for (const [id, pemilikKunci] of pemilik) {
-      if (pemilikKunci !== kunciSendiri) set.add(id);
-    }
-    return set;
   }
 
   function cocokSaring(p: PasanganKartu) {
@@ -208,24 +177,11 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
   }
 
   async function batalkanFinal(doc: DokLaporanCek) {
-    const ya = await confirmDialog({
-      title: 'Batalkan final dokumen ini?',
-      message: `Dokumen ${labelDok(doc)} ${laporan.tahun} akan kembali menjadi DRAFT. Riwayat versi FINAL tetap disimpan. Hanya Admin; tindakan tercatat di audit.`,
-      confirmLabel: 'Batalkan final',
-      variant: 'danger',
-    });
+    const ya = await konfirmasiBatalFinal(labelDok(doc), laporan.tahun);
     if (!ya) return;
     setSibuk(true);
     try {
-      const jawab = await batalFinalDokumen(doc.id);
-      if (!jawab.ok) {
-        toast.error(jawab.message ?? 'Gagal membatalkan final.');
-        return;
-      }
-      toast.success('Status final dibatalkan.');
-      onMuatUlang();
-    } catch {
-      toast.error('Gagal terhubung ke server.');
+      if (await jalankanBatalFinal(doc.id)) onMuatUlang();
     } finally {
       setSibuk(false);
     }
@@ -485,7 +441,7 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
         <PilihBarisRenaksi
           kartu={picker.p}
           renaksi={laporan.renaksi}
-          terpakai={terpakaiUntuk(kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
+          terpakai={terpakaiUntuk(pemilik, kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
           onPilih={id => pilihManual(picker.doc, picker.p, id)}
           onTutup={() => setPicker(null)}
         />

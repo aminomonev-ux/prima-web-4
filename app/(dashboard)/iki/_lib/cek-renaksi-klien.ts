@@ -1,5 +1,48 @@
 // Helper klien bersama untuk panel cek IKI vs Renaksi (Opsi 1 laporan & Opsi 2 per dokumen).
+import { toast } from 'sonner';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
+import type { DokLaporanCek } from '@/lib/iki/cek-renaksi';
+import type { StatusKartu } from '@/lib/iki/pasangkan-renaksi';
+
 export type AksiCek = 'samakan' | 'tautkan' | 'biarkan';
+
+export const KELAS_STATUS: Record<StatusKartu, string> = {
+  beda: 'beda',
+  belum_tertaut: 'belum',
+  tidak_ketemu: 'tidak',
+  ambigu: 'ambigu',
+  tingkat_belum_pasti: 'tingkat',
+  peran_belum_ditandai: 'peran',
+  cocok: 'cocok',
+};
+
+export const kunciKartu = (dokumenId: number, indeks: number) => `${dokumenId}:${indeks}`;
+
+export function labelDok(doc: Pick<DokLaporanCek, 'jabatan' | 'id'>): string {
+  return doc.jabatan?.trim() || `Dokumen #${doc.id}`;
+}
+
+export function petaPemilik(
+  dokumen: readonly DokLaporanCek[],
+  manual: readonly { kunci: string; renaksi_id: number }[] = [],
+): Map<number, string> {
+  const peta = new Map<number, string>();
+  for (const doc of dokumen) {
+    for (const p of doc.pasangan) {
+      if (p.renaksi_id != null) peta.set(p.renaksi_id, kunciKartu(doc.id, p.kartu.indeks));
+    }
+  }
+  for (const m of manual) peta.set(m.renaksi_id, m.kunci);
+  return peta;
+}
+
+export function terpakaiUntuk(pemilik: ReadonlyMap<number, string>, kunciSendiri: string): Set<number> {
+  const set = new Set<number>();
+  for (const [id, pemilikKunci] of pemilik) {
+    if (pemilikKunci !== kunciSendiri) set.add(id);
+  }
+  return set;
+}
 
 export interface PilihanKirim {
   index: number;
@@ -71,5 +114,29 @@ export async function batalFinalDokumen(id: number): Promise<JawabBatalFinal> {
     return { status: res.status, ok: res.ok && j.ok === true, message: j.message };
   } catch {
     return { status: 0, ok: false, message: 'Gagal terhubung ke server.' };
+  }
+}
+
+export async function konfirmasiBatalFinal(nama: string, tahun: string): Promise<boolean> {
+  return confirmDialog({
+    title: 'Batalkan final dokumen ini?',
+    message: `Dokumen ${nama} ${tahun} akan kembali menjadi DRAFT. Riwayat versi FINAL tetap disimpan. Hanya Admin; tindakan tercatat di audit.`,
+    confirmLabel: 'Batalkan final',
+    variant: 'danger',
+  });
+}
+
+export async function jalankanBatalFinal(id: number): Promise<boolean> {
+  try {
+    const jawab = await batalFinalDokumen(id);
+    if (!jawab.ok) {
+      toast.error(jawab.message ?? 'Gagal membatalkan final.');
+      return false;
+    }
+    toast.success('Status final dibatalkan.');
+    return true;
+  } catch {
+    toast.error('Gagal terhubung ke server.');
+    return false;
   }
 }

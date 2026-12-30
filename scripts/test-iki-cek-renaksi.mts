@@ -3,7 +3,7 @@
 // Jalankan: npx tsx scripts/test-iki-cek-renaksi.mts
 import {
   kunciBarisRenaksi, bandingKartu, bandingIsiKartu, pasangkanSemua, petaPemakaianBaris,
-  sahPilihanManual, kartuCekDariRhk, kartuCekDariTabel,
+  sahPilihanManual, kartuCekDariRhk, kartuCekDariTabel, pucukCekCustom,
   type DokCek, type KartuCek,
 } from '../lib/iki/pasangkan-renaksi'
 import { readFileSync } from 'node:fs'
@@ -330,6 +330,12 @@ console.log('\nB. Pembanding kolom')
 }
 
 {
+  ok('A13 CUSTOM pucuk: tanpa atasan dan ttd DIREKTUR atau tanpa peran RHK atasan',
+    pucukCekCustom({ ttd: 'DIREKTUR', peran: { rhk: 1, indikator: 2 } }, null) === true
+    && pucukCekCustom({ ttd: 'BIASA', peran: { rhk: 1, indikator: 2 } }, null) === true
+    && pucukCekCustom({ ttd: 'BIASA', peran: { rhk: 1, indikator: 2, rhk_intervensi: 0 } }, null) === false
+    && pucukCekCustom({ ttd: 'DIREKTUR', peran: { rhk: 1, indikator: 2 } }, 5) === false
+    && pucukCekCustom(null, null) === false)
   ok('kunci baris Renaksi: spasi & penanda dibuang',
     kunciBarisRenaksi(' Meningkatnya  Mutu ', '(1) Jumlah tindakan') === kunciBarisRenaksi('meningkatnya mutu', 'Jumlah tindakan'))
   const rhk: IkiRhk[] = [{
@@ -410,6 +416,11 @@ console.log('\nC. Laporan & penerapan STANDAR/DIREKTUR')
   const h5b = terapkanStandar(asli2, pas2, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 50 }], [dManual, dLain], dManual, RENAKSI,
     [{ dokumen_id: 32, indeks: 0, renaksi_id: 50 }])
   ok('B5b baris dimiliki lewat pilihanTambahan → ditolak', !h5b.ok && h5b.indeks === 0, JSON.stringify(h5b))
+  const petaGanti = petaPemakaianBaris([direktur, wadir], RENAKSI, [{ dokumen_id: 1, indeks: 0, renaksi_id: 21 }])
+  ok('B6 pilihan manual kartu sendiri membebaskan pasangan otomatis lamanya',
+    !petaGanti.pemilik.has(20) && petaGanti.pemilik.get(21)?.dokumen_id === 1
+    && petaGanti.pemilik.get(21)?.asal === 'pilihan',
+    JSON.stringify({ pemilik: [...petaGanti.pemilik.entries()] }))
 }
 
 console.log('\nD. CUSTOM — peran kolom, tautan rid per baris')
@@ -961,12 +972,13 @@ ok('G3 CekRenaksiLaporan memakai confirmDialog, toast, PrimaButton; tanpa window
   && srcPicker.includes('PrimaButton') && !srcPicker.includes('window.confirm') && !/\btitle=/.test(srcPicker))
 ok('G4 Batalkan final hanya di balik bolehBatalkanFinal dan memanggil DELETE /api/iki/<id>/finalize',
   srcLap.includes('bolehBatalkanFinal &&') && srcLap.includes('Batalkan final')
-  && srcLap.includes('batalFinalDokumen(doc.id)')
+  && srcLap.includes('jalankanBatalFinal(doc.id)')
   && srcKlien.includes("fetch(`/api/iki/${id}/finalize`, { method: 'DELETE' })"))
 ok('G5 picker hanya menawarkan kartu.calon, menolak terpakai, pilihan manual mengirim renaksi_id',
   srcPicker.includes('kartu.calon.includes(r.renaksi_id)') && srcPicker.includes('terpakai.has(r.renaksi_id)')
   && srcPicker.includes('disabled={dipakai}') && srcPicker.includes('onPilih(pilihan)')
-  && srcLap.includes('renaksi_id: manualId') && srcLap.includes('const pemilik = useMemo') && srcLap.includes('peta.set')
+  && srcLap.includes('renaksi_id: manualId') && srcLap.includes('const pemilik = useMemo')
+  && srcKlien.includes('export function petaPemilik') && srcKlien.includes('peta.set')
   && srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'")
   && srcDataCek.includes('sahPilihanManual('))
 const blokCek = (() => {
@@ -1002,7 +1014,7 @@ ok('H3 dokumen FINAL tidak punya input pilihan aktif; Batalkan final hanya untuk
   && srcPer.includes("aktif.status !== 'DRAFT' ?")
   && srcPer.includes("aktif.status === 'FINAL' &&")
   && srcPer.includes('bolehBatalkanFinal &&') && srcPer.includes('Batalkan final')
-  && srcPer.includes('batalFinalDokumen(doc.id)'))
+  && srcPer.includes('jalankanBatalFinal(doc.id)'))
 ok('H4 tanpa window.confirm/alert/title=; tombol utama PrimaButton; toast dan confirmDialog dipakai',
   !srcPer.includes('window.confirm') && !srcPer.includes('window.alert') && !/\balert\(/.test(srcPer)
   && !/\btitle=/.test(srcPer) && srcPer.includes('PrimaButton')

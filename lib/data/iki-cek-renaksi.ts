@@ -1,6 +1,6 @@
 // lib/data/iki-cek-renaksi.ts — lapis data server cek IKI vs Renaksi.
 // Validasi pilihan memakai pemakaian baris bersama; penyimpanan tetap lewat `saveDokumen` (L78).
-import type { IkiDokumen, IkiRhk, RenaksiImportRow } from '@/app/(dashboard)/iki/_lib/types';
+import type { IkiDokumen, IkiRhk } from '@/app/(dashboard)/iki/_lib/types';
 import type { SaveDokumenInput } from '@/lib/data/iki-schemas';
 import { bacaTabelCustom, type TabelCustom } from '@/lib/iki/custom';
 import {
@@ -79,11 +79,12 @@ export async function terapkanCek(
   tahun: string,
   permintaan: readonly PermintaanTerapDok[],
   userId: number,
-): Promise<{ hasil: HasilTerapDok[]; renaksi: readonly RenaksiImportRow[] }> {
+): Promise<{ hasil: HasilTerapDok[] }> {
   const semuaDok = await bacaDokCekTahun(tahun);
   const renaksi = await bacaRenaksiUntukIki(tahun);
   const perDok = new Map(semuaDok.map(d => [d.id, d]));
   const perRenaksi = new Set(renaksi.map(r => r.renaksi_id));
+  const { pasangan } = pasangkanSemua(semuaDok, renaksi);
 
   // 1. Validasi semua pilihan manual lebih dulu — tidak ada dokumen ditulis bila ada yang tidak sah.
   const validasiTambahan: PilihanManual[] = [];
@@ -137,9 +138,11 @@ export async function terapkanCek(
       hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version: fresh.version, samakan: 0, tautkan: 0 });
       continue;
     }
-    const { pasangan } = pasangkanSemua(semuaDok, renaksi);
     const pasanganDok = pasangan.get(req.dokumen_id) ?? [];
     try {
+      let version = 0;
+      let samakan = 0;
+      let tautkan = 0;
       if (dokCek.varian === 'CUSTOM') {
         const tabel = bacaTabelCustom(typeof fresh.tabel_custom === 'string' ? JSON.parse(fresh.tabel_custom) : fresh.tabel_custom);
         const res = terapkanCustom(tabel, pasanganDok, req.pilihan, semuaDok, dokCek, renaksi, pilihanSukses);
@@ -148,13 +151,9 @@ export async function terapkanCek(
           continue;
         }
         const input = inputSimpanDari(fresh as unknown as IkiDokumen, { tabel_custom: res.tabel }, Number(fresh.version));
-        const version = await saveDokumen(req.dokumen_id, input, userId);
-        hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan: res.samakan, tautkan: res.tautkan });
-        for (const p of req.pilihan) {
-          if (p.aksi !== 'biarkan' && p.renaksi_id != null) {
-            pilihanSukses.push({ dokumen_id: req.dokumen_id, indeks: p.indeks, renaksi_id: p.renaksi_id });
-          }
-        }
+        version = await saveDokumen(req.dokumen_id, input, userId);
+        samakan = res.samakan;
+        tautkan = res.tautkan;
       } else {
         const rhkAsli = fresh.rhk as unknown as IkiRhk[];
         const res = terapkanStandar(rhkAsli, pasanganDok, req.pilihan, semuaDok, dokCek, renaksi, pilihanSukses);
@@ -163,12 +162,14 @@ export async function terapkanCek(
           continue;
         }
         const input = inputSimpanDari(fresh as unknown as IkiDokumen, { rhk: res.rhk }, Number(fresh.version));
-        const version = await saveDokumen(req.dokumen_id, input, userId);
-        hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan: res.samakan, tautkan: res.tautkan });
-        for (const p of req.pilihan) {
-          if (p.aksi !== 'biarkan' && p.renaksi_id != null) {
-            pilihanSukses.push({ dokumen_id: req.dokumen_id, indeks: p.indeks, renaksi_id: p.renaksi_id });
-          }
+        version = await saveDokumen(req.dokumen_id, input, userId);
+        samakan = res.samakan;
+        tautkan = res.tautkan;
+      }
+      hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan, tautkan });
+      for (const p of req.pilihan) {
+        if (p.aksi !== 'biarkan' && p.renaksi_id != null) {
+          pilihanSukses.push({ dokumen_id: req.dokumen_id, indeks: p.indeks, renaksi_id: p.renaksi_id });
         }
       }
     } catch (err) {
@@ -181,5 +182,5 @@ export async function terapkanCek(
       }
     }
   }
-  return { hasil, renaksi };
+  return { hasil };
 }

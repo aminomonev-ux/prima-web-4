@@ -105,6 +105,15 @@ export function kunciBarisRenaksi(rhk: string | null | undefined, indikator: str
   return `${k}|${i}`;
 }
 
+/** Aturan pucuk CUSTOM (konsep §3): tanpa atasan dan ttd DIREKTUR atau kolom RHK atasan tidak ditandai. */
+export function pucukCekCustom(
+  tabel: { ttd: string; peran: PetaPeran } | null | undefined,
+  indukId: number | null,
+): boolean {
+  if (!tabel) return false;
+  return indukId == null && (tabel.ttd === 'DIREKTUR' || tabel.peran.rhk_intervensi === undefined);
+}
+
 const kunciTeks = (s: string | null | undefined) => kunciNamaRenaksi(rapat(s));
 
 /** Perbandingan isi kartu vs baris Renaksi; `kolom` memuat semua kolom yang dibandingkan. */
@@ -373,6 +382,17 @@ function analisis(
   // 6. Pilihan manual dari pemanggil (dipakai untuk validasi pilihan ganda).
   for (const p of pilihanTambahan) {
     if (!ctx.byId.has(p.renaksi_id)) continue;
+    const dok = ctx.dokById.get(p.dokumen_id);
+    const kartu = dok?.kartu.find(k => k.indeks === p.indeks);
+    if (!dok || !kartu) continue;
+    const key = keyKartu(dok, kartu);
+    const lama = resolved.get(key);
+    for (const [rowId, owner] of pemilik) {
+      if (rowId !== p.renaksi_id && owner.dokumen_id === p.dokumen_id && owner.indeks === p.indeks) {
+        pemilik.delete(rowId);
+      }
+    }
+    if (lama != null && lama !== p.renaksi_id) resolved.delete(key);
     const ada = pemilik.get(p.renaksi_id);
     if (ada) {
       if (ada.dokumen_id === p.dokumen_id && ada.indeks === p.indeks) continue;
@@ -381,10 +401,8 @@ function analisis(
       continue;
     }
     if (konflik.has(p.renaksi_id)) continue;
-    const dok = ctx.dokById.get(p.dokumen_id);
-    const kartu = dok?.kartu.find(k => k.indeks === p.indeks);
-    if (!dok || !kartu) continue;
     pemilik.set(p.renaksi_id, { dokumen_id: p.dokumen_id, indeks: p.indeks, kode: kartu.kode, asal: 'pilihan' });
+    resolved.set(key, p.renaksi_id);
   }
 
   // 7. Susun pasangan & calon per kartu.

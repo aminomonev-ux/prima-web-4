@@ -56,7 +56,10 @@ ok('B6 kalimat spanduk', kalimatSpandukKartu(h, 2026) === 'Rencana Aksi 2026 ber
 
 console.log('C. Sambungan kode')
 const ED = sumber('app/(dashboard)/iki/[id]/editor-client.tsx')
-ok('C1 hanya dokumen DRAFT non-CUSTOM yang dipantau', ED.includes('const pantauRenaksi = !readOnly && !isCustom;'))
+ok('C1 dokumen DRAFT dipantau (termasuk CUSTOM); FINAL tidak',
+  ED.includes('const pantauRenaksi = !readOnly;')
+  && ED.includes('pantauRenaksi && !isCustom')
+  && ED.includes('pantauRenaksi && isCustom'))
 ok('C2 bacaan lewat import-renaksi mode pantau (tanpa audit per buka)', ED.includes('/api/iki/import-renaksi?tahun=${doc.tahun}&pantau=1'))
 const terap = ED.slice(ED.indexOf('function terapkanPerbarui'), ED.indexOf('const judulKartu'))
 ok('C3 berhenti di form: tanpa fetch, menandai belum tersimpan', !terap.includes('fetch') && terap.includes('setDirty(true)') && terap.includes('terapkanBandingKartu(d.rhk, bandingRa, pilih)'))

@@ -30,7 +30,7 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
       const res = await fetch(`/api/iki/cek-renaksi?tahun=${encodeURIComponent(tahun)}`);
       let json: { ok?: boolean; message?: string } & Partial<LaporanCek> = {};
       try { json = await res.json(); } catch { /* bukan JSON */ }
-      if (!res.ok || !json.ok || !json.dokumen) {
+      if (!res.ok || !json.ok || !json.dokumen || !json.ringkas || !json.renaksi) {
         setGalat(json.message ?? 'Gagal memuat laporan cek.');
         setLaporan(null);
         return;
@@ -38,11 +38,8 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
       setLaporan({
         tahun: json.tahun ?? tahun,
         dokumen: json.dokumen,
-        ringkas: json.ringkas ?? {
-          dokumen: 0, draft: 0, final: 0, kartu: 0, cocok: 0, belum_tertaut: 0,
-          beda: 0, tidak_ketemu: 0, ambigu: 0, tingkat_belum_pasti: 0, peran_belum_ditandai: 0,
-        },
-        renaksi: json.renaksi ?? [],
+        ringkas: json.ringkas,
+        renaksi: json.renaksi,
       });
       setPutaran(p => p + 1);
     } catch {

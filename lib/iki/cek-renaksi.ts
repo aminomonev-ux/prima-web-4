@@ -7,7 +7,7 @@ import {
   samakanBarisTabel, tautkanBarisTabel, type BentukBerperan, type ItemImpor,
 } from './peran';
 import {
-  pasangkanSemua, sahPilihanManual, type DokCek, type PasanganKartu, type PilihanManual, type StatusKartu,
+  pasangkanSemua, sahPilihanManual, type DokCek, type PasanganKartu, type PilihanManual,
 } from './pasangkan-renaksi';
 
 export interface RingkasCek {
@@ -52,16 +52,12 @@ const RINGKAS_KOSONG = (): RingkasCek => ({
   tingkat_belum_pasti: 0, peran_belum_ditandai: 0,
 });
 
-const STATUS_KEYS: StatusKartu[] = [
-  'cocok', 'belum_tertaut', 'beda', 'tidak_ketemu', 'ambigu', 'tingkat_belum_pasti', 'peran_belum_ditandai',
-];
-
 function ringkasDok(dok: DokCek, pasangan: readonly PasanganKartu[]): RingkasCek {
   const r = RINGKAS_KOSONG();
   r.dokumen = 1;
   if (dok.status === 'FINAL') r.final = 1; else r.draft = 1;
   r.kartu = pasangan.length;
-  for (const p of pasangan) if (STATUS_KEYS.includes(p.status)) r[p.status]++;
+  for (const p of pasangan) r[p.status]++;
   return r;
 }
 
@@ -109,6 +105,40 @@ export type HasilTerapStandar =
   | { ok: true; rhk: IkiRhk[]; samakan: number; tautkan: number }
   | { ok: false; indeks: number; pesan: string };
 
+type SumberPilihan =
+  | { ok: true; src: RenaksiImportRow }
+  | { ok: false; indeks: number; pesan: string };
+
+function sumberPilihan(
+  pilih: PilihanKartu,
+  p: PasanganKartu,
+  perId: ReadonlyMap<number, RenaksiImportRow>,
+  semuaDok: readonly DokCek[],
+  dok: DokCek,
+  renaksi: readonly RenaksiImportRow[],
+  tambahan: PilihanManual[],
+): SumberPilihan {
+  const manualId = pilih.renaksi_id ?? null;
+  let rowId: number | null;
+  let manual = false;
+  if (manualId != null) {
+    rowId = manualId;
+    manual = p.renaksi_id !== manualId;
+  } else {
+    rowId = p.renaksi_id;
+    if (rowId == null) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu belum punya pasangan baris Renaksi.' };
+  }
+  const src = perId.get(rowId);
+  if (!src) return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak ditemukan di tahun dokumen.' };
+  if (manual) {
+    if (!sahPilihanManual(semuaDok, dok.id, pilih.indeks, rowId, renaksi, tambahan)) {
+      return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
+    }
+    tambahan.push({ dokumen_id: dok.id, indeks: pilih.indeks, renaksi_id: rowId });
+  }
+  return { ok: true, src };
+}
+
 /**
  * Terapkan pilihan ke kartu RHK STANDAR/DIREKTUR. `pilihan` hanya memilih aksi/id;
  * isi kolom dihitung ulang dari baris Renaksi server. Mengembalikan error tanpa
@@ -136,37 +166,15 @@ export function terapkanStandar(
     if (!p) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu tidak ditemukan di dokumen.' };
     const kartuAsli = rhkAsli[pilih.indeks];
     if (!kartuAsli) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu tidak ditemukan di dokumen.' };
-
-    const manualId = pilih.renaksi_id ?? null;
-    let rowId: number | null;
-    let manual = false;
-    if (manualId != null) {
-      if (p.renaksi_id === manualId) {
-        rowId = manualId; // sudah pasangan sah (tautan lama/pasangan otomatis), bukan pilihan baru
-      } else {
-        rowId = manualId;
-        manual = true;
-      }
-    } else {
-      rowId = p.renaksi_id;
-      if (rowId == null) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu belum punya pasangan baris Renaksi.' };
-    }
-    const src = perId.get(rowId);
-    if (!src) return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak ditemukan di tahun dokumen.' };
-
-    if (manual) {
-      if (!sahPilihanManual(semuaDok, dok.id, pilih.indeks, rowId, renaksi, tambahan)) {
-        return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
-      }
-      tambahan.push({ dokumen_id: dok.id, indeks: pilih.indeks, renaksi_id: rowId });
-    }
+    const sumber = sumberPilihan(pilih, p, perId, semuaDok, dok, renaksi, tambahan);
+    if (!sumber.ok) return sumber;
 
     if (pilih.aksi === 'samakan') {
-      const ke = isianRenaksi(src, kartuAsli.triwulan);
+      const ke = isianRenaksi(sumber.src, kartuAsli.triwulan);
       hasil[pilih.indeks] = { ...kartuAsli, ...ke };
       samakan++;
     } else {
-      hasil[pilih.indeks] = { ...kartuAsli, renaksi_id: src.renaksi_id };
+      hasil[pilih.indeks] = { ...kartuAsli, renaksi_id: sumber.src.renaksi_id };
       tautkan++;
     }
   }
@@ -204,41 +212,24 @@ export function terapkanCustom(
     if (!p) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu tidak ditemukan di dokumen.' };
     const baris = p.kartu.baris_tabel;
     if (baris == null) return { ok: false, indeks: pilih.indeks, pesan: 'Baris tabel kartu tidak ditemukan.' };
-
-    const manualId = pilih.renaksi_id ?? null;
-    let rowId: number | null;
-    let manual = false;
-    if (manualId != null) {
-      if (p.renaksi_id === manualId) rowId = manualId;
-      else { rowId = manualId; manual = true; }
-    } else {
-      rowId = p.renaksi_id;
-      if (rowId == null) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu belum punya pasangan baris Renaksi.' };
-    }
-    const src = perId.get(rowId);
-    if (!src) return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak ditemukan di tahun dokumen.' };
-    if (manual) {
-      if (!sahPilihanManual(semuaDok, dok.id, pilih.indeks, rowId, renaksi, tambahan)) {
-        return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
-      }
-      tambahan.push({ dokumen_id: dok.id, indeks: pilih.indeks, renaksi_id: rowId });
-    }
+    const sumber = sumberPilihan(pilih, p, perId, semuaDok, dok, renaksi, tambahan);
+    if (!sumber.ok) return sumber;
 
     if (pilih.aksi === 'samakan') {
       const item: ItemImpor = {
-        rhk_intervensi: src.sasaran_induk || src.parent,
-        rhk: src.rhk,
-        indikator: src.indikator,
-        cara_hitung: src.jenis,
-        target_tahunan: src.target_tahunan,
-        tw: src.target_tw,
+        rhk_intervensi: sumber.src.sasaran_induk || sumber.src.parent,
+        rhk: sumber.src.rhk,
+        indikator: sumber.src.indikator,
+        cara_hitung: sumber.src.jenis,
+        target_tahunan: sumber.src.target_tahunan,
+        tw: sumber.src.target_tw,
       };
-      const berikut = samakanBarisTabel(kerja as BentukBerperan, baris, item, src.renaksi_id);
+      const berikut = samakanBarisTabel(kerja as BentukBerperan, baris, item, sumber.src.renaksi_id);
       if (!berikut) return { ok: false, indeks: pilih.indeks, pesan: 'Kolom RHK belum ditandai sebagai peran.' };
       kerja = { ...kerja, rows: berikut.rows };
       samakan++;
     } else {
-      const berikut = tautkanBarisTabel(kerja as BentukBerperan, baris, src.renaksi_id);
+      const berikut = tautkanBarisTabel(kerja as BentukBerperan, baris, sumber.src.renaksi_id);
       if (!berikut) return { ok: false, indeks: pilih.indeks, pesan: 'Kolom RHK belum ditandai sebagai peran.' };
       kerja = { ...kerja, rows: berikut.rows };
       tautkan++;

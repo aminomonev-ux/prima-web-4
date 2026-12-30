@@ -9,7 +9,8 @@ import type { LaporanCek, DokLaporanCek } from '@/lib/iki/cek-renaksi';
 import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 import PilihBarisRenaksi from './PilihBarisRenaksi';
 import {
-  batalFinalDokumen, kirimTerapkanCek, type PilihanKirim,
+  jalankanBatalFinal, KELAS_STATUS, kirimTerapkanCek, konfirmasiBatalFinal, kunciKartu, labelDok,
+  petaPemilik, terpakaiUntuk, type PilihanKirim,
 } from '../_lib/cek-renaksi-klien';
 
 interface Props {
@@ -35,25 +36,7 @@ const LABEL_STATUS: Record<StatusKartu, string> = {
   cocok: 'Cocok · tertaut',
 };
 
-const KELAS_STATUS: Record<StatusKartu, string> = {
-  beda: 'beda',
-  belum_tertaut: 'belum',
-  tidak_ketemu: 'tidak',
-  ambigu: 'ambigu',
-  tingkat_belum_pasti: 'tingkat',
-  peran_belum_ditandai: 'peran',
-  cocok: 'cocok',
-};
-
 const TW_LABEL = ['I', 'II', 'III', 'IV'];
-
-function labelDok(doc: DokLaporanCek) {
-  return doc.jabatan?.trim() || `Dokumen #${doc.id}`;
-}
-
-function kunciKartu(dokumenId: number, indeks: number) {
-  return `${dokumenId}:${indeks}`;
-}
 
 /** Opsi 2 — modal per dokumen: pohon kiri, perbandingan Sekarang | Renaksi, radio aksi, simpan satu dokumen. */
 export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMuatUlang, onTutup }: Props) {
@@ -108,29 +91,16 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
   }
 
   const pemilik = useMemo(() => {
-    const peta = new Map<number, string>();
-    for (const doc of laporan.dokumen) {
-      for (const p of doc.pasangan) {
-        if (p.renaksi_id != null) peta.set(p.renaksi_id, kunciKartu(doc.id, p.kartu.indeks));
-      }
-    }
+    const manual: { kunci: string; renaksi_id: number }[] = [];
     for (const [docId, perKartu] of Object.entries(pilihan)) {
       for (const [indeks, pilih] of Object.entries(perKartu)) {
-        if (pilih.manual && pilih.renaksi_id != null) {
-          peta.set(pilih.renaksi_id, kunciKartu(Number(docId), Number(indeks)));
+        if (pilih.aksi !== 'biarkan' && pilih.manual && pilih.renaksi_id != null) {
+          manual.push({ kunci: kunciKartu(Number(docId), Number(indeks)), renaksi_id: pilih.renaksi_id });
         }
       }
     }
-    return peta;
+    return petaPemilik(laporan.dokumen, manual);
   }, [laporan.dokumen, pilihan]);
-
-  function terpakaiUntuk(kunciSendiri: string) {
-    const set = new Set<number>();
-    for (const [id, pemilikKunci] of pemilik) {
-      if (pemilikKunci !== kunciSendiri) set.add(id);
-    }
-    return set;
-  }
 
   function opsiKartu(doc: DokLaporanCek, p: PasanganKartu): { nilai: PilihanLokal['aksi']; label: string }[] {
     if (doc.status !== 'DRAFT' || !doc.customLengkap) return [];
@@ -188,6 +158,11 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
         toast.error(detail.message ?? 'Gagal mengambil versi segar dokumen.');
         return;
       }
+      if (doc.version != null && versiSegar !== doc.version) {
+        toast.warning(`${labelDok(doc)}: dokumen sudah diubah — muat ulang laporan.`);
+        onMuatUlang();
+        return;
+      }
       const ya = await confirmDialog({
         title: 'Simpan perubahan dokumen?',
         message: `${labelDok(doc)} — ${pilihanKirim.length} kartu akan diterapkan ke dokumen IKI ${laporan.tahun}. Bila dokumen sudah diubah atau difinalisasi orang lain, tidak ada yang ditimpa paksa.`,
@@ -221,24 +196,11 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
   }
 
   async function batalkanFinal(doc: DokLaporanCek) {
-    const ya = await confirmDialog({
-      title: 'Batalkan final dokumen ini?',
-      message: `Dokumen ${labelDok(doc)} ${laporan.tahun} akan kembali menjadi DRAFT. Riwayat versi FINAL tetap disimpan. Hanya Admin; tindakan tercatat di audit.`,
-      confirmLabel: 'Batalkan final',
-      variant: 'danger',
-    });
+    const ya = await konfirmasiBatalFinal(labelDok(doc), laporan.tahun);
     if (!ya) return;
     setSibuk(true);
     try {
-      const jawab = await batalFinalDokumen(doc.id);
-      if (!jawab.ok) {
-        toast.error(jawab.message ?? 'Gagal membatalkan final.');
-        return;
-      }
-      toast.success('Status final dibatalkan.');
-      onMuatUlang();
-    } catch {
-      toast.error('Gagal terhubung ke server.');
+      if (await jalankanBatalFinal(doc.id)) onMuatUlang();
     } finally {
       setSibuk(false);
     }
@@ -489,7 +451,7 @@ export default function CekRenaksiPerDokumen({ laporan, bolehBatalkanFinal, onMu
         <PilihBarisRenaksi
           kartu={picker.p}
           renaksi={laporan.renaksi}
-          terpakai={terpakaiUntuk(kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
+          terpakai={terpakaiUntuk(pemilik, kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
           onPilih={id => pilihManual(picker.doc, picker.p, id)}
           onTutup={() => setPicker(null)}
         />

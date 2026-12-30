@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       g.session.userId,
     );
     for (const h of hasil) {
-      if (h.status !== 'berhasil') continue;
+      if (h.status !== 'berhasil' || ((h.samakan ?? 0) + (h.tautkan ?? 0) === 0)) continue;
       await writeAuditLog({
         req,
         eventType: 'IKI_UPDATE',
