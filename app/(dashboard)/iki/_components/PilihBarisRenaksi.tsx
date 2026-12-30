@@ -21,7 +21,7 @@ interface Props {
 export default function PilihBarisRenaksi({ kartu, renaksi, terpakai, mirip, onPilih, onTutup }: Props) {
   const [cari, setCari] = useState('');
   const [pilihan, setPilihan] = useState<number | null>(null);
-  const daftarMirip = mirip ?? kartu.mirip ?? [];
+  const daftarMirip = useMemo(() => mirip ?? kartu.mirip ?? [], [mirip, kartu.mirip]);
 
   const kandidat = useMemo(() => {
     const q = cari.trim().toLowerCase();

@@ -1,7 +1,7 @@
 #!/usr/bin/env npx tsx
 // scripts/test-pk-buat-otomatis.mts — uji modul murni + server Buat otomatis Form PK.
 // Jalankan: npx tsx scripts/test-pk-buat-otomatis.mts
-import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 
 let lulus = 0
 const gagal: string[] = []

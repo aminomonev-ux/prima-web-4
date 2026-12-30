@@ -11,9 +11,7 @@ import { getPejabatByUnit } from '@/lib/data/pk'
 import type { PkLevel, PkUnitKerja, PkPejabat } from '@/lib/data/pk'
 import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
-import {
-  kalimatSumberBlud, versiAwal, type SumberBlud, type VersiBlud,
-} from '@/lib/pk/nominal-blud'
+import { kalimatSumberBlud, versiAwal, type SumberBlud } from '@/lib/pk/nominal-blud'
 import {
   kunciEntitasBaris, klasifikasiBarisRenaksi,
   type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
