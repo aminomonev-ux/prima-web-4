@@ -7,7 +7,6 @@ import { bolehBatalkanFinal } from '@/lib/constants';
 import type { LaporanCek } from '@/lib/iki/cek-renaksi';
 import CekRenaksiLaporan from './_components/CekRenaksiLaporan';
 import CekRenaksiPerDokumen from './_components/CekRenaksiPerDokumen';
-import { kirimTerapkanCek } from './_lib/cek-renaksi-klien';
 
 interface Props {
   tahun: string;
@@ -22,6 +21,7 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
   const [galat, setGalat] = useState('');
   const [putaran, setPutaran] = useState(0);
   const [tampilan, setTampilan] = useState<'laporan' | 'dokumen'>('laporan');
+  const bolehBatal = bolehBatalkanFinal(role);
 
   const muat = useCallback(async () => {
     setMemuat(true);
@@ -89,15 +89,14 @@ export default function CekRenaksiPanel({ tahun, role, onClose }: Props) {
               <CekRenaksiLaporan
                 key={`${laporan.tahun}:${putaran}`}
                 laporan={laporan}
-                bolehBatalkanFinal={bolehBatalkanFinal(role)}
+                bolehBatalkanFinal={bolehBatal}
                 onMuatUlang={() => void muat()}
-                onTerapkan={(dokumen) => kirimTerapkanCek(tahun, dokumen)}
               />
             ) : (
               <CekRenaksiPerDokumen
                 key={`${laporan.tahun}:${putaran}`}
                 laporan={laporan}
-                bolehBatalkanFinal={bolehBatalkanFinal(role)}
+                bolehBatalkanFinal={bolehBatal}
                 onMuatUlang={() => void muat()}
                 onTutup={onClose}
               />

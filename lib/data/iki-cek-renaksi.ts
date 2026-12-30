@@ -140,7 +140,7 @@ export async function terapkanCek(
     }
     const pasanganDok = pasangan.get(req.dokumen_id) ?? [];
     try {
-      let version = 0;
+      let kebaruan: { rhk?: IkiRhk[]; tabel_custom?: TabelCustom | null };
       let samakan = 0;
       let tautkan = 0;
       if (dokCek.varian === 'CUSTOM') {
@@ -150,8 +150,7 @@ export async function terapkanCek(
           hasil.push({ dokumen_id: req.dokumen_id, status: 'ditolak', pesan: res.pesan });
           continue;
         }
-        const input = inputSimpanDari(fresh as unknown as IkiDokumen, { tabel_custom: res.tabel }, Number(fresh.version));
-        version = await saveDokumen(req.dokumen_id, input, userId);
+        kebaruan = { tabel_custom: res.tabel };
         samakan = res.samakan;
         tautkan = res.tautkan;
       } else {
@@ -161,11 +160,12 @@ export async function terapkanCek(
           hasil.push({ dokumen_id: req.dokumen_id, status: 'ditolak', pesan: res.pesan });
           continue;
         }
-        const input = inputSimpanDari(fresh as unknown as IkiDokumen, { rhk: res.rhk }, Number(fresh.version));
-        version = await saveDokumen(req.dokumen_id, input, userId);
+        kebaruan = { rhk: res.rhk };
         samakan = res.samakan;
         tautkan = res.tautkan;
       }
+      const input = inputSimpanDari(fresh as unknown as IkiDokumen, kebaruan, Number(fresh.version));
+      const version = await saveDokumen(req.dokumen_id, input, userId);
       hasil.push({ dokumen_id: req.dokumen_id, status: 'berhasil', version, samakan, tautkan });
       for (const p of req.pilihan) {
         if (p.aksi !== 'biarkan' && p.renaksi_id != null) {

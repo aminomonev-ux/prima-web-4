@@ -4,7 +4,7 @@ import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import type { DokLaporanCek } from '@/lib/iki/cek-renaksi';
 import type { StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 
-export type AksiCek = 'samakan' | 'tautkan' | 'biarkan';
+type AksiCek = 'samakan' | 'tautkan' | 'biarkan';
 
 export const KELAS_STATUS: Record<StatusKartu, string> = {
   beda: 'beda',
@@ -127,16 +127,11 @@ export async function konfirmasiBatalFinal(nama: string, tahun: string): Promise
 }
 
 export async function jalankanBatalFinal(id: number): Promise<boolean> {
-  try {
-    const jawab = await batalFinalDokumen(id);
-    if (!jawab.ok) {
-      toast.error(jawab.message ?? 'Gagal membatalkan final.');
-      return false;
-    }
-    toast.success('Status final dibatalkan.');
-    return true;
-  } catch {
-    toast.error('Gagal terhubung ke server.');
+  const jawab = await batalFinalDokumen(id);
+  if (!jawab.ok) {
+    toast.error(jawab.message ?? 'Gagal membatalkan final.');
     return false;
   }
+  toast.success('Status final dibatalkan.');
+  return true;
 }

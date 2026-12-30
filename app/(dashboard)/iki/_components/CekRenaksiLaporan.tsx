@@ -9,19 +9,17 @@ import type { LaporanCek, DokLaporanCek, PilihanKartu } from '@/lib/iki/cek-rena
 import type { PasanganKartu, StatusKartu } from '@/lib/iki/pasangkan-renaksi';
 import PilihBarisRenaksi from './PilihBarisRenaksi';
 import {
-  jalankanBatalFinal, KELAS_STATUS, konfirmasiBatalFinal, kunciKartu, labelDok, petaPemilik,
-  terpakaiUntuk, type DokumenKirim, type JawabTerap, type PilihanKirim,
+  jalankanBatalFinal, KELAS_STATUS, kirimTerapkanCek, konfirmasiBatalFinal, kunciKartu, labelDok,
+  petaPemilik, terpakaiUntuk, type DokumenKirim, type PilihanKirim,
 } from '../_lib/cek-renaksi-klien';
 
 interface Props {
   laporan: LaporanCek;
   bolehBatalkanFinal: boolean;
   onMuatUlang: () => void;
-  onTerapkan: (dokumen: DokumenKirim[]) => Promise<JawabTerap>;
 }
 
-type Saring = 'semua' | 'beda' | 'belum_tertaut' | 'tidak_ketemu' | 'ambigu'
-  | 'tingkat_belum_pasti' | 'peran_belum_ditandai' | 'cocok';
+type Saring = 'semua' | StatusKartu;
 
 interface PilihanLokal {
   dipilih: boolean;
@@ -39,7 +37,7 @@ const LABEL_STATUS: Record<StatusKartu, string> = {
 };
 
 /** Opsi 1 — laporan penuh cek IKI vs Renaksi: ringkasan, saring, kartu per dokumen, aksi terapkan. */
-export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatUlang, onTerapkan }: Props) {
+export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatUlang }: Props) {
   const [saring, setSaring] = useState<Saring>('semua');
   const [cari, setCari] = useState('');
   const [lipat, setLipat] = useState<Set<number>>(new Set());
@@ -150,7 +148,7 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
     if (!ya) return;
     setSibuk(true);
     try {
-      const jawab = await onTerapkan(dokumen);
+      const jawab = await kirimTerapkanCek(laporan.tahun, dokumen);
       if (jawab.ok && jawab.hasil) {
         for (const h of jawab.hasil) {
           const doc = laporan.dokumen.find(d => d.id === h.dokumen_id);
