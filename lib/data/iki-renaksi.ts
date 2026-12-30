@@ -1,7 +1,7 @@
 // lib/data/iki-renaksi.ts — baris Renaksi untuk IKI: "Isi dari Renaksi", pantau DRAFT, dan hitungan
 // kartu berbeda saat Finalisasi. Satu penyusun (L69): route import-renaksi dan route finalize
 // membaca baris yang sama.
-import { sql } from './db';
+import { sql, type Penanya } from './db';
 import { fmtTarget } from '@/lib/shared/target-renaksi';
 import { rapikanIndikator, rapikanNamaEntitas } from '@/lib/shared/nama-resmi';
 import type { RenaksiImportRow } from '@/app/(dashboard)/iki/_lib/types';
@@ -25,8 +25,8 @@ type RaSrc = {
   induk_indikator_id: number | null;
 };
 
-export async function bacaRenaksiUntukIki(tahun: string | number): Promise<RenaksiImportRow[]> {
-  const raRows = await sql`
+export async function bacaRenaksiUntukIki(tahun: string | number, q: Penanya = sql): Promise<RenaksiImportRow[]> {
+  const raRows = await q`
     SELECT id, level, sasaran, tujuan,
            outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
            program, kegiatan, sub_kegiatan, indikator, jenis, satuan, target_tahunan,

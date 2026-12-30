@@ -6,14 +6,25 @@ import {
   sahPilihanManual, kartuCekDariRhk, kartuCekDariTabel,
   type DokCek, type KartuCek,
 } from '../lib/iki/pasangkan-renaksi'
+import { readFileSync } from 'node:fs'
+import mysql from 'mysql2/promise'
 import type { PetaPeran, BentukBerperan } from '../lib/iki/peran'
 import type { TabelCell } from '../lib/lkjip/tabel'
 import { susunLaporanCek, terapkanStandar, terapkanCustom } from '../lib/iki/cek-renaksi'
 import { samakanBarisTabel, tautkanBarisTabel, itemDariTabel, isiDariImpor } from '../lib/iki/peran'
-import { bacaTabelCustom, bentukTemplat, type TabelCustom } from '../lib/iki/custom'
+import { bacaTabelCustom, bentukTemplat, tabelSeperti, type TabelCustom } from '../lib/iki/custom'
 import { normalizeCell, sisipBarisSel, hapusBarisSel } from '../lib/lkjip/tabel'
 import { buatCellSchema } from '../lib/lkjip/schemas'
 import type { IkiRhk, RenaksiImportRow } from '../app/(dashboard)/iki/_lib/types'
+
+try {
+  for (const b of readFileSync(new URL('../.env.local', import.meta.url), 'utf8').split(/\r?\n/)) {
+    const t = b.trim(); const i = t.indexOf('=')
+    if (!t || t.startsWith('#') || i < 0) continue
+    const k = t.slice(0, i).trim()
+    if (process.env[k] === undefined) process.env[k] = t.slice(i + 1).trim().replace(/^["']|["']$/g, '')
+  }
+} catch { /* tanpa .env.local: bagian DB dilewati */ }
 
 let lulus = 0
 const gagal: string[] = []
@@ -573,6 +584,146 @@ console.log('\nD. CUSTOM — peran kolom, tautan rid per baris')
       && sahPilihanManual([docA2, docB], 46, 0, 50, RENAKSI) === false
       && pB[0].status === 'tidak_ketemu' && pB[0].renaksi_id === null,
       JSON.stringify({ owner: peta.pemilik.get(50), b: pB[0] }))
+  }
+}
+
+console.log('\nE. Auto-link salin lintas tahun (MySQL kotak pasir)')
+let koneksi: mysql.Connection | null = null
+try {
+  koneksi = await mysql.createConnection({ allowPublicKeyRetrieval: true,
+    host: process.env.MYSQL_HOST, port: Number(process.env.MYSQL_PORT || 3306),
+    user: process.env.MYSQL_USER, password: process.env.MYSQL_PASSWORD, database: process.env.MYSQL_DATABASE,
+  })
+} catch (e) {
+  console.log(`DILEWATI bagian DB: MySQL tidak bisa dihubungi (${(e as { code?: string }).code ?? e})`)
+}
+if (koneksi) {
+  const k = koneksi
+  const T = '2099', S = '2098', KOSONG = '2097'
+  const bersih = async () => {
+    await k.query("DELETE FROM iki_dokumen WHERE tahun IN (?,?,?) AND nip LIKE 'CEK2099%'", [T, S, KOSONG])
+    await k.query("DELETE FROM rencana_aksi WHERE tahun IN (?,?,?) AND program LIKE 'CEK %'", [T, S, KOSONG])
+  }
+  await bersih()
+  try {
+    const D = await import('../lib/data/iki')
+    const Sx = await import('../lib/data/iki-schemas')
+    const R = await import('../lib/data/iki-renaksi')
+    const [u] = await k.query('SELECT id FROM users ORDER BY id LIMIT 1') as [Array<{ id: number }>, unknown]
+    const userId = Number(u[0]?.id ?? 0)
+    const tambahRa = async (tahun: string, level: string, program: string, kegiatan: string | null, sub: string | null,
+      outcome: string, indikator: string, induk: number | null = null) => {
+      const [res] = await k.query(
+        `INSERT INTO rencana_aksi (tahun, level, program, kegiatan, sub_kegiatan, outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
+           indikator, jenis, satuan, target_tahunan, q1_target, q2_target, q3_target, q4_target, induk_indikator_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [tahun, level, program, kegiatan, sub,
+          level === 'program' ? outcome : null, level === 'kegiatan' ? outcome : null, level === 'sub-kegiatan' ? outcome : null,
+          indikator, 'Akumulatif', '%', 10, 2, 3, 2, 3, induk],
+      ) as [{ insertId: number }, unknown]
+      return Number(res.insertId)
+    }
+    const rhkBaru = (o: { rhk: string; indikator: string; rhk_intervensi?: string | null; renaksi_id?: number | null }) => [{
+      no_urut: 1, rhk_intervensi: o.rhk_intervensi ?? null, rhk: o.rhk, aspek_a: 'Kuantitatif', aspek_b: 'Akumulatif',
+      aspek_c: 'Utama', indikator: o.indikator, target_tahunan: '10', formulasi: null, ekspektasi: null,
+      renaksi_id: o.renaksi_id ?? null, atasan_rhk_id: null,
+      triwulan: [1, 2, 3, 4].map((n, i) => ({ triwulan: n, target_tw: ['2', '3', '2', '3'][i], uraian: null, target_aksi: '0' })),
+    }]
+    const buatSimpan = async (o: {
+      tahun: string; varian: 'STANDAR' | 'DIREKTUR' | 'CUSTOM'; nama: string; nip: string; jabatan: string;
+      atasan?: number | null; rhk?: unknown[]; tabel_custom?: unknown;
+    }) => {
+      const id = await D.createDokumen({ tahun: o.tahun, varian: o.varian, nama: o.nama, nip: o.nip, jabatan: o.jabatan }, userId)
+      const doc = await D.getDokumen(id)
+      const inp = Sx.SaveDokumenSchema.parse({
+        expected_version: doc!.version, varian: o.varian, jenis: 'MURNI', opd: 'RSJD', nama: o.nama, nip: o.nip, jabatan: o.jabatan,
+        kota_ttd: 'Semarang', atasan_dokumen_id: o.atasan ?? null, rhk: o.rhk ?? [], tabel_custom: o.tabel_custom ?? null,
+        ...(o.varian === 'STANDAR' ? { nama_atasan: 'Atasan Uji', nip_atasan: '1', jabatan_atasan: 'ATASAN' } : {}),
+      })
+      await D.saveDokumen(id, inp, userId)
+      return id
+    }
+
+    const idProg = await tambahRa(T, 'program', 'CEK Program', null, null, 'Meningkatnya mutu layanan', 'Persentase kepatuhan SPM')
+    const idKeg = await tambahRa(T, 'kegiatan', 'CEK Program', 'CEK Kegiatan', null, 'Meningkatnya pelayanan rujukan', 'Persentase rujukan ditindaklanjuti', idProg)
+    const idSub = await tambahRa(T, 'sub-kegiatan', 'CEK Program', 'CEK Kegiatan', 'CEK Sub Gawat', 'Meningkatnya pelayanan gawat darurat', 'Persentase pasien gawat darurat', idKeg)
+
+    const dirSrc = await buatSimpan({ tahun: S, varian: 'DIREKTUR', nama: 'CEK2099 Dir', nip: 'CEK2099-DIR', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'Meningkatnya mutu layanan', indikator: 'Persentase kepatuhan SPM' }) })
+    const wadSrc = await buatSimpan({ tahun: S, varian: 'STANDAR', nama: 'CEK2099 Wadir', nip: 'CEK2099-WAD', jabatan: 'WAKIL DIREKTUR', atasan: dirSrc,
+      rhk: rhkBaru({ rhk_intervensi: 'Meningkatnya mutu layanan', rhk: 'Meningkatnya pelayanan rujukan', indikator: 'Persentase rujukan ditindaklanjuti' }) })
+    const kabSrc = await buatSimpan({ tahun: S, varian: 'STANDAR', nama: 'CEK2099 Kabid', nip: 'CEK2099-KAB', jabatan: 'KEPALA BIDANG', atasan: wadSrc,
+      rhk: rhkBaru({ rhk_intervensi: 'Meningkatnya pelayanan rujukan', rhk: 'Meningkatnya pelayanan gawat darurat', indikator: 'Persentase pasien gawat darurat' }) })
+
+    const hDir = await D.duplicateDokumen(dirSrc, T, userId, 'MURNI')
+    const hWad = await D.duplicateDokumen(wadSrc, T, userId, 'MURNI')
+    const hKab = await D.duplicateDokumen(kabSrc, T, userId, 'MURNI')
+    const dDir = await D.getDokumen(hDir.id), dWad = await D.getDokumen(hWad.id), dKab = await D.getDokumen(hKab.id)
+    ok('D1 salin lintas tahun berantai memasang renaksi_id pasangan tunggal tahun tujuan',
+      dDir?.rhk[0]?.renaksi_id === idProg && dWad?.rhk[0]?.renaksi_id === idKeg && dKab?.rhk[0]?.renaksi_id === idSub,
+      JSON.stringify([dDir?.rhk[0]?.renaksi_id, dWad?.rhk[0]?.renaksi_id, dKab?.rhk[0]?.renaksi_id, idProg, idKeg, idSub]))
+
+    const idK1 = await tambahRa(T, 'program', 'CEK Program Kembar', null, null, 'Meningkatnya pelayanan kembar', 'Indikator kembar')
+    await tambahRa(T, 'program', 'CEK Program Kembar Dua', null, null, 'Meningkatnya pelayanan kembar', '(1) Indikator kembar')
+    const dupSrc = await buatSimpan({ tahun: S, varian: 'DIREKTUR', nama: 'CEK2099 Dup', nip: 'CEK2099-DUP', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'Meningkatnya pelayanan kembar', indikator: 'Indikator kembar' }) })
+    const hDup = await D.duplicateDokumen(dupSrc, T, userId, 'MURNI')
+    const dDup = await D.getDokumen(hDup.id)
+    ok('D2 RHK kembar di Renaksi tahun tujuan → salinan renaksi_id NULL', dDup?.rhk[0]?.renaksi_id === null, JSON.stringify(dDup?.rhk[0]))
+    void idK1
+
+    const kosSrc = await buatSimpan({ tahun: S, varian: 'DIREKTUR', nama: 'CEK2099 Kosong', nip: 'CEK2099-KOSONG', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'Meningkatnya mutu layanan', indikator: 'Persentase kepatuhan SPM' }) })
+    const hKos = await D.duplicateDokumen(kosSrc, KOSONG, userId, 'MURNI')
+    const dKos = await D.getDokumen(hKos.id)
+    ok('D3 Renaksi tahun tujuan kosong → salin sukses, semua tautan NULL', dKos?.rhk[0]?.renaksi_id === null, JSON.stringify(dKos?.rhk[0]))
+
+    const idKhusus = await tambahRa(T, 'program', 'CEK Program Khusus', null, null, 'Meningkatnya layanan khusus', 'Indikator khusus')
+    const tDasar = tabelSeperti('DIREKTUR')
+    const hIsi = isiDariImpor(tDasar as unknown as BentukBerperan, [{
+      rhk: 'Meningkatnya layanan khusus', indikator: 'Indikator khusus', cara_hitung: 'Akumulatif', target_tahunan: '10', tw: ['2', '3', '2', '3'],
+    }], 100)
+    if (!hIsi.ok) throw new Error('D4 isi tabel gagal')
+    const tIsi = bacaTabelCustom({ ...tDasar, ...hIsi.bentuk })
+    const barisAnchor = itemDariTabel(tIsi)[0].baris
+    tIsi.rows[barisAnchor - 1][1] = { ...tIsi.rows[barisAnchor - 1][1], rid: 999999 }
+    const cusSrc = await buatSimpan({ tahun: S, varian: 'CUSTOM', nama: 'CEK2099 Custom', nip: 'CEK2099-CUS', jabatan: 'DIREKTUR',
+      tabel_custom: tIsi })
+    const hCus = await D.duplicateDokumen(cusSrc, T, userId, 'MURNI')
+    const dCus = await D.getDokumen(hCus.id)
+    const tCus = bacaTabelCustom(dCus?.tabel_custom)
+    const itCus = itemDariTabel(tCus)[0]
+    ok('D4 salinan lintas tahun CUSTOM: rid lama dibuang, rid baru di anchor cocok baris 2099',
+      dCus?.varian === 'CUSTOM' && itCus.renaksi_id === idKhusus
+      && tCus.rows.every(r => r.every(c => c.rid !== 999999)),
+      JSON.stringify({ rid: itCus.renaksi_id, idKhusus, sel: tCus.rows.flat().filter(c => c.rid).map(c => c.rid) }))
+
+    const idSama = await tambahRa(S, 'program', 'CEK Program Sama', null, null, 'Meningkatnya mutu sama', 'Indikator sama')
+    const samaSrc = await buatSimpan({ tahun: S, varian: 'STANDAR', nama: 'CEK2099 Sama', nip: 'CEK2099-SAMA', jabatan: 'KASI SAMA',
+      rhk: rhkBaru({ rhk_intervensi: 'Atasan Sama', rhk: 'Meningkatnya mutu sama', indikator: 'Indikator sama', renaksi_id: idSama }) })
+    const hSama = await D.duplicateDokumen(samaSrc, S, userId, 'PERUBAHAN')
+    const dSama = await D.getDokumen(hSama.id)
+    ok('D5 salin Murni→Perubahan tahun sama tetap membawa tautan sah', dSama?.jenis === 'PERUBAHAN' && dSama.rhk[0]?.renaksi_id === idSama, JSON.stringify(dSama?.rhk[0]))
+
+    const teksIki = readFileSync(new URL('../lib/data/iki.ts', import.meta.url), 'utf8')
+    const potongDup = teksIki.slice(teksIki.indexOf('export async function duplicateDokumen'), teksIki.indexOf('export type HasilSalinTahun'))
+    ok('D6 duplicateDokumen membaca Renaksi target lewat tx',
+      potongDup.includes('bacaRenaksiUntukIki(tahunTarget, tx)') && potongDup.includes('bacaDokCekTahun(tahunTarget, tx)'))
+
+    const pucukSrc = await buatSimpan({ tahun: S, varian: 'DIREKTUR', nama: 'CEK2099 Pucuk', nip: 'CEK2099-PUCUK', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'Meningkatnya pelayanan gawat darurat', indikator: 'Persentase pasien gawat darurat' }) })
+    const hPucuk = await D.duplicateDokumen(pucukSrc, T, userId, 'MURNI')
+    const dPucuk = await D.getDokumen(hPucuk.id)
+    const dokCek = await D.bacaDokCekTahun(T)
+    const raCek = await R.bacaRenaksiUntukIki(T)
+    const peta = petaPemakaianBaris(dokCek, raCek)
+    ok('D7 pucuk tidak merebut baris/turunan milik dokumen non-pucuk di tahun tujuan',
+      dPucuk?.rhk[0]?.renaksi_id === null && peta.pemilik.get(idSub)?.dokumen_id === hKab.id
+      && peta.milikNonPucuk.has(idSub),
+      JSON.stringify({ pucuk: dPucuk?.rhk[0]?.renaksi_id, pemilik: peta.pemilik.get(idSub), kab: hKab.id }))
+  } finally {
+    await bersih()
+    await k.end()
   }
 }
 

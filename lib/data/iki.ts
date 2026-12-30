@@ -3,11 +3,14 @@
 // optimistic lock dokumen-level (L48 CAS) + guard DRAFT.
 // Konsep: docs/konsep/iki/CONCEPT-iki.md
 
-import { sql, sqlInt, queryOne, queryMany, execWrite, withTransaction, bulkInsert } from '@/lib/data/db';
+import { sql, sqlInt, queryOne, queryMany, execWrite, withTransaction, bulkInsert, type Penanya } from '@/lib/data/db';
 import type { SaveDokumenInput } from '@/lib/data/iki-schemas';
-import { pilihDokumenAtasan, rencanaSalinTahun } from '@/lib/iki/beranda';
-import { bacaTabelCustom, tabelCustomAwal, tabelSeperti, type BentukSeperti } from '@/lib/iki/custom';
-import { rhkAtasanDariTabel } from '@/lib/iki/peran';
+import { pilihDokumenAtasan, rencanaSalinTahun, susunPohon } from '@/lib/iki/beranda';
+import { bacaTabelCustom, tabelCustomAwal, tabelSeperti, type BentukSeperti, type TabelCustom } from '@/lib/iki/custom';
+import { rhkAtasanDariTabel, tautkanBarisTabel, type BentukBerperan } from '@/lib/iki/peran';
+import { kartuCekDariRhk, kartuCekDariTabel, pasangkanSemua, type DokCek } from '@/lib/iki/pasangkan-renaksi';
+import { bacaRenaksiUntukIki } from '@/lib/data/iki-renaksi';
+import type { IkiRhk, IkiTriwulan } from '@/app/(dashboard)/iki/_lib/types';
 import type { IkiVarian } from '@/lib/iki/layout';
 
 export class IkiVersionConflictError extends Error {
@@ -210,6 +213,104 @@ export async function getRhkAtasan(dokumenId: number): Promise<RhkAtasanHasil | 
   };
 }
 
+/** Dokumen satu tahun dalam bentuk siap-cek (RHK/tabel + kedalaman pohon) — dipakai laporan & salin lintas tahun. */
+export async function bacaDokCekTahun(tahun: string, q: Penanya = sql): Promise<DokCek[]> {
+  type CekDokRow = {
+    id: number; tahun: string; varian: IkiVarian; jenis: 'MURNI' | 'PERUBAHAN'; nama: string; nip: string; jabatan: string;
+    status: 'DRAFT' | 'FINAL'; atasan_dokumen_id: number | null; tabel_custom: unknown;
+  };
+  type CekRhkRow = {
+    id: number; dokumen_id: number; no_urut: number; rhk_intervensi: string | null; rhk: string; aspek_a: string;
+    aspek_b: IkiRhk['aspek_b']; aspek_c: IkiRhk['aspek_c']; indikator: string; target_tahunan: string;
+    formulasi: string | null; ekspektasi: string | null; renaksi_id: number | null; atasan_rhk_id: number | null; urutan: number;
+  };
+  const docs = (await q`
+    SELECT id, tahun, varian, jenis, nama, nip, jabatan, status, atasan_dokumen_id, tabel_custom
+    FROM iki_dokumen WHERE tahun = ${tahun}
+  `) as unknown as CekDokRow[];
+  if (!docs.length) return [];
+
+  const rhkRows = (await q`
+    SELECT r.id, r.dokumen_id, r.no_urut, r.rhk_intervensi, r.rhk, r.aspek_a, r.aspek_b, r.aspek_c,
+           r.indikator, r.target_tahunan, r.formulasi, r.ekspektasi, r.renaksi_id, r.atasan_rhk_id, r.urutan
+    FROM iki_rhk r JOIN iki_dokumen d ON d.id = r.dokumen_id
+    WHERE d.tahun = ${tahun}
+    ORDER BY r.dokumen_id, r.no_urut, r.urutan
+  `) as unknown as CekRhkRow[];
+  const rhkIds = rhkRows.map(r => Number(r.id));
+  const twRows = rhkIds.length ? (await q`
+    SELECT t.rhk_id, t.triwulan, t.target_tw, t.uraian, t.target_aksi
+    FROM iki_rhk_triwulan t JOIN iki_rhk r ON r.id = t.rhk_id
+    JOIN iki_dokumen d ON d.id = r.dokumen_id
+    WHERE d.tahun = ${tahun}
+  `) as unknown as { rhk_id: number; triwulan: number; target_tw: string; uraian: string | null; target_aksi: string }[] : [];
+  const twByRhk = new Map<number, Map<number, IkiTriwulan>>();
+  for (const t of twRows) {
+    const id = Number(t.rhk_id);
+    const m = twByRhk.get(id) ?? new Map<number, IkiTriwulan>();
+    const qn = Number(t.triwulan) as 1 | 2 | 3 | 4;
+    m.set(qn, { triwulan: qn, target_tw: t.target_tw ?? '', uraian: t.uraian ?? null, target_aksi: t.target_aksi ?? '' });
+    twByRhk.set(id, m);
+  }
+  const rhkByDok = new Map<number, IkiRhk[]>();
+  for (const r of rhkRows) {
+    const id = Number(r.id), dokId = Number(r.dokumen_id);
+    const tw = ([1, 2, 3, 4] as const).map(qn => twByRhk.get(id)?.get(qn) ?? { triwulan: qn, target_tw: '0', uraian: null, target_aksi: '0' });
+    const item: IkiRhk = {
+      no_urut: Number(r.no_urut), rhk_intervensi: r.rhk_intervensi ?? null, rhk: r.rhk, aspek_a: r.aspek_a,
+      aspek_b: r.aspek_b, aspek_c: r.aspek_c, indikator: r.indikator, target_tahunan: r.target_tahunan,
+      formulasi: r.formulasi ?? null, ekspektasi: r.ekspektasi ?? null,
+      renaksi_id: r.renaksi_id == null ? null : Number(r.renaksi_id),
+      atasan_rhk_id: r.atasan_rhk_id == null ? null : Number(r.atasan_rhk_id), triwulan: tw,
+    };
+    const list = rhkByDok.get(dokId) ?? [];
+    list.push(item);
+    rhkByDok.set(dokId, list);
+  }
+
+  const pohon = susunPohon(docs.map(d => ({
+    id: Number(d.id), tahun: String(d.tahun), varian: d.varian, jenis: d.jenis, nama: d.nama, nip: d.nip,
+    jabatan: d.jabatan, status: d.status,
+    atasan_dokumen_id: d.atasan_dokumen_id == null ? null : Number(d.atasan_dokumen_id),
+  })), tahun);
+  const posisi = new Map<number, { kedalaman: number; pucuk: boolean }>();
+  for (const b of pohon.baris) {
+    for (const d of [b.murni, b.perubahan]) {
+      if (d) posisi.set(Number(d.id), { kedalaman: b.kedalaman, pucuk: b.pucuk });
+    }
+  }
+
+  return docs.map(d => {
+    const id = Number(d.id);
+    const info = posisi.get(id) ?? { kedalaman: 0, pucuk: false };
+    const indukId = d.atasan_dokumen_id == null ? null : Number(d.atasan_dokumen_id);
+    const status = d.status;
+    if (d.varian === 'CUSTOM') {
+      let tabel: TabelCustom;
+      try {
+        const raw = typeof d.tabel_custom === 'string' ? JSON.parse(d.tabel_custom) : d.tabel_custom;
+        tabel = bacaTabelCustom(raw);
+      } catch {
+        tabel = bacaTabelCustom(null);
+      }
+      const k = kartuCekDariTabel(tabel as BentukBerperan);
+      const pucuk = info.pucuk || (tabel.ttd === 'DIREKTUR' && indukId == null);
+      return { id, tahun: String(d.tahun), varian: 'CUSTOM', status, pucuk, kedalaman: info.kedalaman, induk_id: indukId, customLengkap: k.lengkap, kartu: k.kartu };
+    }
+    return {
+      id, tahun: String(d.tahun), varian: d.varian, status, pucuk: info.pucuk,
+      kedalaman: info.kedalaman, induk_id: indukId, customLengkap: true,
+      kartu: kartuCekDariRhk(rhkByDok.get(id) ?? []),
+    };
+  });
+}
+
+/** Semua `rid` sel dibuang — salinan lintas tahun tidak boleh membawa tautan tahun lama. */
+const tanpaSemuaRid = (t: TabelCustom): TabelCustom => ({
+  ...t,
+  rows: t.rows.map(row => row.map(c => { const f = { ...c }; delete f.rid; return f; })),
+});
+
 export async function getDokumen(id: number): Promise<IkiDokumenDetail | null> {
   const doc = await queryOne<IkiDokumenRow>(
     sql`SELECT id, tahun, varian, jenis, opd, nama, nip, jabatan, pangkat, ikhtisar,
@@ -292,6 +393,34 @@ export async function duplicateDokumen(
       for (const f of found) renaksiSah.add(Number(f.id));
     }
   }
+  if (src.tahun === tahunTarget && src.varian === 'CUSTOM' && src.tabel_custom != null) {
+    const t0 = bacaTabelCustom(src.tabel_custom);
+    const ids = [...new Set(t0.rows.flat().map(c => c.rid).filter((v): v is number => v != null))];
+    if (ids.length) {
+      const found = await queryMany<{ id: number }>(
+        sql`SELECT id FROM rencana_aksi WHERE tahun = ${tahunTarget} AND id IN (${ids})`,
+      );
+      for (const f of found) renaksiSah.add(Number(f.id));
+    }
+  }
+
+  let tabelCustomSalinan: TabelCustom | null = null;
+  if (src.varian === 'CUSTOM' && src.tabel_custom != null) {
+    const t0 = bacaTabelCustom(src.tabel_custom);
+    if (src.tahun !== tahunTarget) {
+      tabelCustomSalinan = tanpaSemuaRid(t0);
+    } else {
+      tabelCustomSalinan = {
+        ...t0,
+        rows: t0.rows.map(row => row.map(c => {
+          if (c.rid == null || renaksiSah.has(c.rid)) return c;
+          const f = { ...c };
+          delete f.rid;
+          return f;
+        })),
+      };
+    }
+  }
 
   let atasanTarget: number | null = null;
   if (src.atasan_dokumen_id) {
@@ -310,11 +439,48 @@ export async function duplicateDokumen(
   let newId = 0;
   try {
     await withTransaction(async ({ tx, conn }) => {
+      let petaRenaksiBaru: (number | null)[] | null = null;
+      let tabelUntukSimpan: unknown = src.varian === 'CUSTOM' ? (tabelCustomSalinan ?? src.tabel_custom ?? null) : null;
+      if (src.tahun !== tahunTarget) {
+        // L69-b: semua baca di dalam transaksi lewat tx. Pemasangan memakai inti murni yang sama
+        // dengan laporan/terapkan, termasuk pemilik baris non-pucuk yang sudah ada di tahun tujuan.
+        const dokTarget = await bacaDokCekTahun(tahunTarget, tx);
+        const renaksiTarget = await bacaRenaksiUntukIki(tahunTarget, tx);
+        let tabelBersih: TabelCustom | null = null;
+        if (src.varian === 'CUSTOM' && src.tabel_custom != null) {
+          tabelBersih = tanpaSemuaRid(bacaTabelCustom(src.tabel_custom));
+          tabelUntukSimpan = tabelBersih;
+        }
+        const kartu = src.varian === 'CUSTOM'
+          ? (tabelBersih ? kartuCekDariTabel(tabelBersih as BentukBerperan) : { kartu: [], lengkap: false })
+          : { kartu: kartuCekDariRhk(src.rhk.map(r => ({ ...r, renaksi_id: null }))), lengkap: true };
+        const indukId = atasanTarget;
+        const parent = indukId != null ? dokTarget.find(d => d.id === indukId) : null;
+        const pucukSalinan = src.varian === 'DIREKTUR'
+          || (src.varian === 'CUSTOM' && tabelBersih?.ttd === 'DIREKTUR' && indukId == null);
+        const kandidat: DokCek = {
+          id: -1, tahun: tahunTarget, varian: src.varian, status: 'DRAFT', pucuk: pucukSalinan,
+          kedalaman: parent ? parent.kedalaman + 1 : 0, induk_id: indukId,
+          customLengkap: kartu.lengkap, kartu: kartu.kartu,
+        };
+        const hasil = pasangkanSemua([...dokTarget, kandidat], renaksiTarget);
+        const pas = hasil.pasangan.get(-1) ?? [];
+        if (src.varian !== 'CUSTOM') {
+          petaRenaksiBaru = src.rhk.map((_, i) => pas.find(p => p.kartu.indeks === i)?.renaksi_id ?? null);
+        } else if (tabelBersih) {
+          for (const p of pas) {
+            if (p.renaksi_id == null || p.kartu.baris_tabel == null) continue;
+            const next = tautkanBarisTabel(tabelBersih as BentukBerperan, p.kartu.baris_tabel, p.renaksi_id);
+            if (next) tabelBersih = { ...tabelBersih, rows: next.rows };
+          }
+          tabelUntukSimpan = tabelBersih;
+        }
+      }
       const ins = await tx`
         INSERT INTO iki_dokumen (tahun, varian, jenis, tabel_custom, templat_id, opd, nama, nip, jabatan, pangkat, ikhtisar,
           nama_atasan, nip_atasan, jabatan_atasan, pangkat_atasan, kota_ttd,
           atasan_dokumen_id, created_by, updated_by)
-        VALUES (${tahunTarget}, ${src.varian}, ${jenis}, ${src.tabel_custom == null ? null : JSON.stringify(src.tabel_custom)}, ${src.templat_id},
+        VALUES (${tahunTarget}, ${src.varian}, ${jenis}, ${tabelUntukSimpan == null ? null : JSON.stringify(tabelUntukSimpan)}, ${src.templat_id},
           ${src.opd}, ${src.nama}, ${src.nip}, ${src.jabatan},
           ${src.pangkat}, ${src.ikhtisar}, ${src.nama_atasan}, ${src.nip_atasan},
           ${src.jabatan_atasan}, ${src.pangkat_atasan}, ${src.kota_ttd},
@@ -327,7 +493,9 @@ export async function duplicateDokumen(
         const rhkRows = src.rhk.map((r, i) => [
           newId, r.no_urut, r.rhk_intervensi, r.rhk, r.aspek_a, r.aspek_b, r.aspek_c,
           r.indikator, r.target_tahunan, r.formulasi, r.ekspektasi,
-          r.renaksi_id != null && renaksiSah.has(r.renaksi_id) ? r.renaksi_id : null, null, i,
+          petaRenaksiBaru
+            ? (petaRenaksiBaru[i] ?? null)
+            : (r.renaksi_id != null && renaksiSah.has(r.renaksi_id) ? r.renaksi_id : null), null, i,
         ]);
         await bulkInsert('iki_rhk', [
           'dokumen_id', 'no_urut', 'rhk_intervensi', 'rhk', 'aspek_a', 'aspek_b', 'aspek_c',
