@@ -83,6 +83,8 @@ export interface UpsertPayload {
   bulan_target?: (number | null)[] | null;
   /** Tautan ke baris indikator induk. null/kosong = belum diisi (data lama & impor). */
   induk_indikator_id?: number | null;
+  /** Tag PJ (master global renaksi_pj). null = tanpa tag; absen = jangan sentuh. */
+  pj_id?: number | null;
   // L51: wajib diisi saat edit by id — server CAS versi baris.
   expected_version?: number | null;
 }

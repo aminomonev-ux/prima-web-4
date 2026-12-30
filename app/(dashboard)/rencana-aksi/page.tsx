@@ -53,9 +53,10 @@ export default async function RencanaAksiPage({
   const level: RaLevel = (VALID_LEVELS as readonly string[]).includes(sp.level ?? '')
     ? (sp.level as RaLevel)
     : 'sub-kegiatan';
-  const mode: 'dashboard' | 'data-entry' | 'tautan-induk' | 'cetak' | 'rab' =
+  const mode: 'dashboard' | 'data-entry' | 'tautan-induk' | 'master-pj' | 'cetak' | 'rab' =
     sp.mode === 'data-entry' ? 'data-entry' :
     sp.mode === 'tautan-induk' ? 'tautan-induk' :
+    sp.mode === 'master-pj' ? 'master-pj' :
     sp.mode === 'cetak' ? 'cetak' :
     sp.mode === 'rab' ? 'rab' : 'dashboard';
 

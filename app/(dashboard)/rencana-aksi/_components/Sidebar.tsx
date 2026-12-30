@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import {
   ChevronDown, ChevronRight, LayoutDashboard, BarChart3, Layers,
-  ClipboardCheck, X, Database, Menu, Printer, Target, Crosshair, Receipt, Link2,
+  ClipboardCheck, X, Database, Menu, Printer, Target, Crosshair, Receipt, Link2, Users,
 } from 'lucide-react';
 import type { RaLevel } from '../_lib/types';
 import { LEVEL_COLORS } from '../_lib/types';
@@ -11,10 +11,11 @@ import Tip from '@/components/ui/Tip';
 
 interface Props {
   currentMenu: RaLevel;
-  viewMode: 'dashboard' | 'data-entry' | 'tautan-induk' | 'cetak' | 'rab';
+  viewMode: 'dashboard' | 'data-entry' | 'tautan-induk' | 'master-pj' | 'cetak' | 'rab';
   onSelectMenu: (m: RaLevel) => void;
   onSelectDataEntry: (m: RaLevel) => void;
   onSelectTautanInduk: () => void;
+  onSelectMasterPj: () => void;
   onSelectCetak: () => void;
   onSelectRab: () => void;
   isOpen: boolean;
@@ -23,6 +24,7 @@ interface Props {
   onToggleCollapse: () => void;
   /** Menu bertanda Tutup tidak digambar (Pusat Kendali §13.2). Indikator Kinerja = pintu modul, selalu ada. */
   bukaDataEntry: boolean;
+  bolehMasterPj: boolean;
   bukaCetak: boolean;
   bukaRab: boolean;
 }
@@ -48,8 +50,8 @@ const dataEntrySubMenus: SubMenu[] = [
 ];
 
 export default function Sidebar({
-  currentMenu, viewMode, onSelectMenu, onSelectDataEntry, onSelectTautanInduk, onSelectCetak, onSelectRab,
-  isOpen, onToggle, collapsed, onToggleCollapse, bukaDataEntry, bukaCetak, bukaRab,
+  currentMenu, viewMode, onSelectMenu, onSelectDataEntry, onSelectTautanInduk, onSelectMasterPj, onSelectCetak, onSelectRab,
+  isOpen, onToggle, collapsed, onToggleCollapse, bukaDataEntry, bolehMasterPj, bukaCetak, bukaRab,
 }: Props) {
   const [openGroup, setOpenGroup] = useState<'data-entry' | 'kinerja' | null>(
     viewMode === 'data-entry' ? 'data-entry' : 'kinerja'
@@ -200,6 +202,21 @@ export default function Sidebar({
                       <Link2 className="h-[15.4px] w-[15.4px] shrink-0 text-[#7C5CFC]" />
                       {!collapsed && <span className="truncate">Tautan Induk</span>}
                     </button>
+                    {bolehMasterPj && (
+                      <button
+                        onClick={onSelectMasterPj}
+                        data-tooltip={collapsed ? 'Master PJ' : ''}
+                        data-tooltip-pos="right"
+                        className={`flex w-full items-center ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} rounded-lg py-2 text-left text-[13.2px] font-medium transition-all duration-150 cursor-pointer ${
+                          viewMode === 'master-pj'
+                            ? 'bg-[#0C447C]/45 border-l-2 border-[#EF9F27] text-white font-semibold'
+                            : 'text-gray-400 hover:bg-[#0C447C]/25 hover:text-gray-100'
+                        }`}
+                      >
+                        <Users className="h-[15.4px] w-[15.4px] shrink-0 text-[#EF9F27]" />
+                        {!collapsed && <span className="truncate">Master PJ</span>}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>}

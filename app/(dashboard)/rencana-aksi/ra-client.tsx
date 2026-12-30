@@ -11,6 +11,7 @@ import DataEntryForm from './_components/DataEntryForm';
 import CetakPanel from './_components/CetakPanel';
 import RabPanel from './_components/RabPanel';
 import TautanIndukPanel from './_components/TautanIndukPanel';
+import MasterPjPanel from './_components/MasterPjPanel';
 import { QuarterModal, DetailModal, ResetRealisasiModal } from './_components/Modals';
 import MatrixBulananModal from './_components/MatrixBulananModal';
 import PilihTampilanSub from './_components/PilihTampilanSub';
@@ -27,8 +28,8 @@ import { bolehEdit as bolehEditRenaksi, type MenuRenaksi, type PetaIzinRenaksi }
 import { IzinRenaksiProvider, sebabLihat } from './_lib/izin';
 import { bolehTinggalkanHalaman, lepaskanPengingat } from '@/lib/shared/belum-tersimpan';
 
-type Mode = 'dashboard' | 'data-entry' | 'tautan-induk' | 'cetak' | 'rab';
-const MENU_MODE: Partial<Record<Mode, MenuRenaksi>> = { 'data-entry': 'data-entry', 'tautan-induk': 'data-entry', cetak: 'cetak', rab: 'rab' };
+type Mode = 'dashboard' | 'data-entry' | 'tautan-induk' | 'master-pj' | 'cetak' | 'rab';
+const MENU_MODE: Partial<Record<Mode, MenuRenaksi>> = { 'data-entry': 'data-entry', 'tautan-induk': 'data-entry', 'master-pj': 'data-entry', cetak: 'cetak', rab: 'rab' };
 
 // Remah jalan untuk dua tampilan Sub Kegiatan — menegaskan bahwa keduanya berada
 // DI DALAM satu menu, bukan tempat terpisah, dan menyediakan jalan pulang yang
@@ -228,6 +229,14 @@ export default function RaClient({
   const handleSelectTautanInduk = async () => {
     if (!bukaMenu('data-entry') || !(await bolehTinggalkanHalaman('Pindah menu?'))) return;
     setMode('tautan-induk');
+    setSubView('pilih');
+    setFokusEditId(null);
+    setIsSidebarOpen(false);
+  };
+
+  const handleSelectMasterPj = async () => {
+    if (!bukaMenu('data-entry') || !(await bolehTinggalkanHalaman('Pindah menu?'))) return;
+    setMode('master-pj');
     setSubView('pilih');
     setFokusEditId(null);
     setIsSidebarOpen(false);
@@ -539,9 +548,11 @@ export default function RaClient({
         onSelectMenu={handleSelectMenu}
         onSelectDataEntry={handleSelectDataEntry}
         onSelectTautanInduk={() => { void handleSelectTautanInduk(); }}
+        onSelectMasterPj={() => { void handleSelectMasterPj(); }}
         onSelectCetak={() => { void handleSelectCetak(); }}
         onSelectRab={handleSelectRab}
         bukaDataEntry={bukaMenu('data-entry')}
+        bolehMasterPj={ubahMenu('data-entry')}
         bukaCetak={bukaMenu('cetak')}
         bukaRab={bukaMenu('rab')}
         isOpen={isSidebarOpen}
@@ -654,6 +665,10 @@ export default function RaClient({
           <KunciMenu boleh={ubahMenu('data-entry')} sebab={sebabLihat('data-entry')}>
             <TautanIndukPanel tahun={tahun} bolehUbah={ubahMenu('data-entry')} notify={notify}
               onSaved={() => { void reloadRows(tahun, level); }} />
+          </KunciMenu>
+        ) : mode === 'master-pj' ? (
+          <KunciMenu boleh={ubahMenu('data-entry')} sebab={sebabLihat('data-entry')}>
+            <MasterPjPanel bolehUbah={ubahMenu('data-entry')} notify={notify} />
           </KunciMenu>
         ) : mode === 'data-entry' ? (
           <KunciMenu boleh={ubahMenu('data-entry')} sebab={sebabLihat('data-entry')}>

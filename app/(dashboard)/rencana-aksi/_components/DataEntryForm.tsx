@@ -17,7 +17,7 @@ import type { RaRow, RaLevel, RaJenis } from '../_lib/types';
 import { usePenanda } from '../_lib/penanda';
 import { deriveTargetQuarters, BULAN_LABELS, capaianTahunan } from '../_lib/types';
 import {
-  apiUpsert, apiDelete, apiList, apiPaguPerubahan, apiPaguRko, apiUbahPaguPerubahan, PaguRenaksiError, TautanAnakError,
+  apiUpsert, apiDelete, apiList, apiListAll, apiPaguPerubahan, apiPaguRko, apiUbahPaguPerubahan, PaguRenaksiError, TautanAnakError,
   VersionConflictError, PAGU_RKO_KOSONG, type AgregatSubRko, type PaguRkoTahun, type UpsertPayload,
 } from '../_lib/api';
 import { tanyaAlasanPagu } from '@/components/renaksi/alasan-pagu';
@@ -28,6 +28,10 @@ import { kunciSub, terpakaiRkoSub } from '@/lib/kinerja/pagu-renaksi';
 import PaguSumberEditor from './PaguSumberEditor';
 import { kalimatPemakai, kalimatPemakaiId } from '@/lib/renaksi/pemakai';
 import { INDUK_LEVEL, namaEntitas, indikatorInduk, entitasAnak, indikatorEntitas, denganNilaiTersimpan } from '@/lib/renaksi/rantai';
+import {
+  pjEfektifBaris, peringatanTagPj, labelPj,
+  type BarisPjHierarki, type PjMaster, type UnitPjRingkas,
+} from '@/lib/renaksi/pj';
 import { exportListPdf, exportListXlsx } from '../_lib/exports';
 import ImportRenaksiModal from './ImportRenaksiModal';
 import { useIzinRenaksi } from '../_lib/izin';
@@ -96,6 +100,11 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
   const [programRows, setProgramRows] = useState<RaRow[]>([]);
   // Tautan yang DISIMPAN: id baris indikator induk langsung.
   const [indukIndikatorId, setIndukIndikatorId] = useState<number | null>(null);
+  const [pjId, setPjId] = useState<number | null>(null);
+  const [daftarPj, setDaftarPj] = useState<PjMaster[]>([]);
+  const [unitPj, setUnitPj] = useState<UnitPjRingkas[]>([]);
+  const [mappingBlud, setMappingBlud] = useState<{ unit_pk: string; blud_pj_label: string }[]>([]);
+  const [semuaRows, setSemuaRows] = useState<RaRow[]>([]);
   // Khusus sub-kegiatan: indikator program hanya menyaring daftar kegiatan, tidak disimpan.
   const [programIndikatorId, setProgramIndikatorId] = useState<number | null>(null);
   const [indikatorBaru, setIndikatorBaru] = useState(false);
@@ -133,6 +142,34 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
     })();
     return () => { cancelled = true; };
   }, [level, selectedYear, notify]);
+
+  // Master PJ global + unit/peta BLUD + seluruh baris tahun ini (untuk pratinjau warisan PJ).
+  useEffect(() => {
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const r = await fetch('/api/rencana-aksi/pj?include_inactive=true', { cache: 'no-store', signal: ac.signal });
+        const b = r.ok ? await r.json() as { ok?: boolean; rows?: PjMaster[] } : null;
+        if (!ac.signal.aborted) setDaftarPj(b?.rows ?? []);
+      } catch { /* daftar PJ opsional — dropdown tetap kosong bila gagal */ }
+      try {
+        const r = await fetch('/api/rencana-aksi/pj/units', { cache: 'no-store', signal: ac.signal });
+        const b = r.ok ? await r.json() as {
+          ok?: boolean; units?: Array<{ nama_unit: string; level: UnitPjRingkas['level']; active: boolean }>;
+          mapping?: { unit_pk: string; blud_pj_label: string }[];
+        } : null;
+        if (!ac.signal.aborted) {
+          setUnitPj(b?.units ?? []);
+          setMappingBlud(b?.mapping ?? []);
+        }
+      } catch { /* peringatan unit opsional */ }
+      try {
+        const all = await apiListAll(selectedYear, ac.signal);
+        if (!ac.signal.aborted) setSemuaRows(all);
+      } catch { /* pratinjau warisan opsional */ }
+    })();
+    return () => ac.abort();
+  }, [selectedYear]);
 
   // Status anggaran perubahan tahun ini + daftar sumber dana Master Rekening E-Anggaran (konsep
   // renaksi-pagu-rko §6a). Master hanya bahan pilihan: tanpa akses E-Anggaran daftarnya kosong dan
@@ -251,6 +288,7 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
     setIndukIndikatorId(null);
     setProgramIndikatorId(null);
     setIndikatorBaru(false);
+    setPjId(null);
     setEditingId(null);
     setEditingVersion(null);
     setPanelTerbuka(false);
@@ -260,7 +298,7 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
   const potretForm = JSON.stringify([
     sasaran, tujuan, outcomeProgram, outcomeKegiatan, outcomeSubKegiatan, program, kegiatan, subKegiatan,
     indikator, kode, satuan, jenis, targetRpjmd, targetTahunan, q1, q2, q3, q4, paguRincian, bulanTarget,
-    indukIndikatorId, programIndikatorId,
+    indukIndikatorId, programIndikatorId, pjId,
   ]);
   useEffect(() => {
     if (panelTerbuka && dasarRef.current === null) dasarRef.current = potretForm;
@@ -372,6 +410,7 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
         // Hanya tautan INDUK LANGSUNG yang disimpan; indikator program di level sub hanya
         // menyaring daftar kegiatan, tidak pernah jadi isi kolom.
         induk_indikator_id: level === 'tujuan' ? null : indukIndikatorId,
+        pj_id: pjId,
       };
       // Pagu yang diturunkan sampai di bawah RKO E-Anggaran ditahan server; bisa diteruskan dengan
       // alasan (konsep renaksi-pagu-rko Tahap D). Batal = isian tetap di form.
@@ -425,6 +464,7 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
     setSubKeg(row.sub_kegiatan ?? '');
     setIndikator(row.indikator);
     setIndukIndikatorId(row.induk_indikator_id ?? null);
+    setPjId(row.pj_id ?? null);
     // Sub-kegiatan: indikator program hanya bisa ditebak lewat induk dari baris kegiatan.
     setProgramIndikatorId(level === 'sub-kegiatan'
       ? (indukRows.find(r => r.id === row.induk_indikator_id)?.induk_indikator_id ?? null)
@@ -443,6 +483,28 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
     setPanelTerbuka(true);
     panelRef.current?.scrollTo({ top: 0 });
   }, [level, indukRows]);
+
+  const pjTerpilih = pjId != null ? (daftarPj.find(p => p.id === pjId) ?? null) : null;
+  const pjEfektif = (() => {
+    if (pjId != null || semuaRows.length === 0) return null;
+    if (!program.trim() && !kegiatan.trim() && !subKegiatan.trim()) return null;
+    const barisKini: BarisPjHierarki = {
+      id: editingId ?? -1,
+      level,
+      program: program.trim(),
+      kegiatan: (level === 'kegiatan' || level === 'sub-kegiatan') ? (kegiatan.trim() || null) : null,
+      sub_kegiatan: level === 'sub-kegiatan' ? (subKegiatan.trim() || null) : null,
+      tujuan: level === 'sasaran' ? (tujuan.trim() || null) : null,
+      sasaran: level === 'program' ? (sasaran.trim() || null) : null,
+      induk_indikator_id: indukIndikatorId,
+      pj_id: null,
+    };
+    return pjEfektifBaris(barisKini, semuaRows.map(r => ({
+      id: r.id, level: r.level, program: r.program, kegiatan: r.kegiatan, sub_kegiatan: r.sub_kegiatan,
+      tujuan: r.tujuan, sasaran: r.sasaran, induk_indikator_id: r.induk_indikator_id, pj_id: r.pj_id ?? null,
+    })));
+  })();
+  const peringatanPj = pjTerpilih ? peringatanTagPj(level, pjTerpilih, unitPj, mappingBlud) : [];
 
   // Baris asli yang sedang diedit — pembanding untuk memberi tahu akibat perubahan
   // Target/Jenis. null saat menambah data baru (tidak ada "sebelum"-nya).
@@ -973,6 +1035,49 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
                 />
               </div>
             )}
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                Penanggung Jawab (opsional)
+              </label>
+              <SoftSelect
+                value={pjId != null ? String(pjId) : ''}
+                options={[
+                  { value: '', label: '— Tanpa PJ (warisan bila ada) —' },
+                  ...daftarPj
+                    .filter(p => p.active || p.id === pjId)
+                    .map(p => ({ value: String(p.id), label: `${labelPj(p)}${p.active ? '' : ' (nonaktif)'}` })),
+                ]}
+                onChange={(v) => setPjId(v ? Number(v) : null)}
+                placeholder="— Tanpa PJ —"
+              />
+              {peringatanPj.map((w, i) => (
+                <p key={i} className="flex items-start gap-1 text-[10px] font-medium text-amber-700">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {w}
+                </p>
+              ))}
+              {pjId == null && pjEfektif?.asal === 'warisan' && (
+                <p className="text-[10px] font-medium text-slate-500">
+                  PJ efektif: warisan dari {pjEfektif.dari?.level} {pjEfektif.dari?.nama}
+                  {(() => {
+                    const p = daftarPj.find(x => x.id === pjEfektif.pj_id);
+                    return p ? ` — ${labelPj(p)}` : pjEfektif.pj_id ? ` — PJ #${pjEfektif.pj_id}` : '';
+                  })()}
+                </p>
+              )}
+              {pjId == null && pjEfektif?.asal === 'konflik' && (
+                <p className="flex items-start gap-1 text-[10px] font-medium text-amber-700">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                  Tag PJ leluhur berbeda ({pjEfektif.kandidat.map(id => {
+                    const p = daftarPj.find(x => x.id === id);
+                    return p ? p.nama : `#${id}`;
+                  }).join(', ')}) — pilih PJ di baris ini agar jelas.
+                </p>
+              )}
+              {pjId == null && pjEfektif?.asal === 'tidak_ada' && (
+                <p className="text-[10px] text-slate-400">Belum ada tag PJ sendiri maupun warisan.</p>
+              )}
+            </div>
 
             {punyaKode && (
               <div className="space-y-1">

@@ -138,6 +138,40 @@ console.log('C. Data layer dan API')
     && hasil.rows[1].warnings.some(w => /tidak dikenali/i.test(w)), JSON.stringify(hasil.rows))
 }
 
+console.log('D. Layar Master PJ dan dropdown Data Entry')
+{
+  const masterFile = 'app/(dashboard)/rencana-aksi/_components/MasterPjPanel.tsx'
+  const importFile = 'app/(dashboard)/rencana-aksi/_components/ImportPjModal.tsx'
+  ok('D1 komponen MasterPjPanel dan ImportPjModal ada',
+    existsSync(new URL(`../${masterFile}`, import.meta.url)) && existsSync(new URL(`../${importFile}`, import.meta.url)))
+  const sidebar = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_components/Sidebar.tsx'))
+  ok('D2 Sidebar punya menu Master PJ',
+    sidebar.includes('Master PJ') && sidebar.includes('master-pj') && sidebar.includes('onSelectMasterPj'))
+  const client = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/ra-client.tsx'))
+  ok('D3 ra-client memetakan mode master-pj ke izin data-entry',
+    /MENU_MODE[\s\S]{0,200}'master-pj':\s*'data-entry'/.test(client) && client.includes('MasterPjPanel'))
+  const form = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_components/DataEntryForm.tsx'))
+  ok('D4 Data Entry memuat dropdown PJ dan mengirim pj_id',
+    form.includes('Penanggung Jawab') && form.includes('pj_id:') && form.includes('pjEfektifBaris') && form.includes('peringatanTagPj'))
+  if (existsSync(new URL(`../${masterFile}`, import.meta.url))) {
+    const m = tanpaKomentar(sumber(masterFile))
+    ok('D5 MasterPjPanel memakai PrimaButton, cariDuplikatPj, dan tanpa dialog native',
+      m.includes('PrimaButton') && m.includes('cariDuplikatPj') && !/window\.(alert|confirm|prompt)/.test(m))
+    ok('D6 MasterPjPanel memakai ImportPjModal dengan onApply',
+      m.includes('ImportPjModal') && m.includes('onApply'))
+  }
+  if (existsSync(new URL(`../${importFile}`, import.meta.url))) {
+    const im = tanpaKomentar(sumber(importFile))
+    ok('D7 ImportPjModal memanggil endpoint pratinjau dan mengembalikan baris ke form',
+      im.includes('/api/rencana-aksi/pj/import') && im.includes('onApply') && !/window\.(alert|confirm|prompt)/.test(im))
+  }
+  const layar = [masterFile, importFile, 'app/(dashboard)/rencana-aksi/_components/DataEntryForm.tsx',
+    'app/(dashboard)/rencana-aksi/_components/Sidebar.tsx', 'app/(dashboard)/rencana-aksi/ra-client.tsx']
+    .filter(f => existsSync(new URL(`../${f}`, import.meta.url)))
+  ok('D8 tidak ada atribut title= native di elemen HTML layar PJ',
+    layar.every(f => !/\stitle=/.test(sumber(f))))
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(x => `  - ${x}`).join('\n')); process.exit(1) }
 process.exit(0)
