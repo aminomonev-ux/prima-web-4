@@ -898,6 +898,44 @@ if (koneksi) {
   }
 }
 
+console.log('\nF. Route API cek-renaksi (statis + skema)')
+const Sx2 = await import('../lib/data/iki-schemas')
+const srcGet = readFileSync(new URL('../app/api/iki/cek-renaksi/route.ts', import.meta.url), 'utf8')
+const srcPost = readFileSync(new URL('../app/api/iki/cek-renaksi/terapkan/route.ts', import.meta.url), 'utf8')
+const srcDataCek = readFileSync(new URL('../lib/data/iki-cek-renaksi.ts', import.meta.url), 'utf8')
+const urut = (src: string, ...needles: string[]) => {
+  const pos = needles.map(n => src.indexOf(n))
+  return pos.every(p => p >= 0) && pos.every((p, i) => i === 0 || p > pos[i - 1])
+}
+ok('F1 GET: guard < ikiRateLimit < query schema; hanya baca, tanpa penulisan',
+  urut(srcGet, 'await guard()', 'ikiRateLimit(g.session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse')
+  && srcGet.includes('muatLaporanCek') && srcGet.includes("export const dynamic = 'force-dynamic'")
+  && srcGet.includes('NextResponse.json({ ok: true, ...laporan })')
+  && !srcGet.includes('writeAuditLog') && !srcGet.includes('saveDokumen') && !srcGet.includes('withTransaction') && !/\b(INSERT|UPDATE|DELETE)\b/i.test(srcGet),
+  JSON.stringify({ urut: urut(srcGet, 'await guard()', 'ikiRateLimit(g.session.userId, \'cek-renaksi\', 10)', 'CekRenaksiQuerySchema.safeParse') }))
+ok('F2 POST: guard < tolakKecualiEdit(dokumen) < ikiRateLimit < safeParse < terapkanCek; audit IKI_UPDATE Cek Renaksi',
+  urut(srcPost, 'await guard()', "tolakKecualiEdit(g.session, 'dokumen')", 'ikiRateLimit(g.session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(')
+  && !srcPost.includes('saveDokumen') && !srcPost.includes("@/lib/data/db") && !/\b(INSERT|UPDATE|DELETE)\b/i.test(srcPost)
+  && srcPost.includes('writeAuditLog') && srcPost.includes("eventType: 'IKI_UPDATE'") && srcPost.includes('Cek Renaksi '),
+  JSON.stringify({ urut: urut(srcPost, 'await guard()', "tolakKecualiEdit(g.session, 'dokumen')", 'ikiRateLimit(g.session.userId, \'cek-renaksi-terapkan\', 5)', 'TerapkanCekSchema.safeParse', 'terapkanCek(') }))
+const dok101 = Array.from({ length: 101 }, (_, i) => ({ dokumen_id: i + 1, expected_version: 0, pilihan: [] }))
+const pilih501 = Array.from({ length: 501 }, () => ({ index: 0, aksi: 'biarkan' as const }))
+ok('F3 route GET bukan penulis; skema menolak index negatif, aksi asing, dokumen > 100, pilihan > 500',
+  srcGet.includes('export async function GET') && !/export async function (POST|PUT|PATCH|DELETE)/.test(srcGet)
+  && Sx2.CekRenaksiQuerySchema.safeParse({ tahun: '2027' }).success && !Sx2.CekRenaksiQuerySchema.safeParse({ tahun: '1999' }).success
+  && !Sx2.PilihanCekSchema.safeParse({ index: -1, aksi: 'samakan' }).success
+  && !Sx2.PilihanCekSchema.safeParse({ index: 0, aksi: 'hapus' }).success
+  && Sx2.PilihanCekSchema.safeParse({ index: 0, aksi: 'biarkan' }).success
+  && !Sx2.TerapkanCekSchema.safeParse({ tahun: '2027', dokumen: [] }).success
+  && Sx2.TerapkanCekSchema.safeParse({ tahun: '2027', dokumen: [{ dokumen_id: 1, expected_version: 0, pilihan: [{ index: 0, aksi: 'biarkan' }] }] }).success
+  && !Sx2.TerapkanCekSchema.safeParse({ tahun: '2027', dokumen: dok101 }).success
+  && !Sx2.TerapkanCekSchema.safeParse({ tahun: '2027', dokumen: [{ dokumen_id: 1, expected_version: 0, pilihan: pilih501 }] }).success)
+ok('F4 PilihanTidakSahError → 400 PILIHAN_TIDAK_SAH; konflik/final ditangani hasil per dokumen',
+  srcPost.includes('err instanceof PilihanTidakSahError') && srcPost.includes("code: 'PILIHAN_TIDAK_SAH'")
+  && /PilihanTidakSahError[\s\S]*?status:\s*400/.test(srcPost)
+  && !srcPost.includes('IkiVersionConflictError') && !srcPost.includes('IkiFinalError')
+  && srcDataCek.includes('err instanceof IkiVersionConflictError') && srcDataCek.includes('err instanceof IkiFinalError'))
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => `  - ${g}`).join('\n')); process.exit(1) }
 process.exit(0)

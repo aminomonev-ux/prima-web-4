@@ -211,6 +211,22 @@ export const ImportRenaksiQuerySchema = z.object({
   tahun: z.coerce.number().int().min(2020).max(2100),
 });
 
+// ─── Cek IKI vs Renaksi (rencana 2026-12-30) ─────────────────────────────────
+export const CekRenaksiQuerySchema = z.object({ tahun: TahunSchema });
+export const PilihanCekSchema = z.object({
+  index: z.number().int().min(0).max(499),
+  aksi: z.enum(['samakan', 'tautkan', 'biarkan']),
+  renaksi_id: z.number().int().positive().nullable().optional(),
+});
+export const TerapkanCekSchema = z.object({
+  tahun: TahunSchema,
+  dokumen: z.array(z.object({
+    dokumen_id: z.number().int().positive(),
+    expected_version: z.number().int().min(0),
+    pilihan: z.array(PilihanCekSchema).max(500),
+  })).min(1).max(100),
+});
+
 export const ImportAtasanQuerySchema = z.object({
   dokumen_id: z.coerce.number().int().positive(),
 });
