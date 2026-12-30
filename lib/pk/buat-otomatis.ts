@@ -174,17 +174,56 @@ function cocokProgramMaster(
   })
 }
 
+type BarisOutcome = {
+  level: string
+  program: string
+  kegiatan?: string | null
+  sub_kegiatan?: string | null
+  outcome_program?: string | null
+  outcome_kegiatan?: string | null
+  outcome_sub_kegiatan?: string | null
+}
+
+type PetaOutcome = { program: Map<string, string>; kegiatan: Map<string, string> }
+
+const kunciKegiatan = (program: string, kegiatan: string): string =>
+  `${kunciTeks(program)}|${kunciTeks(kegiatan)}`
+
+/** Outcome leluhur program/kegiatan — Master Sasaran PK menyimpan teks outcome tiap level. */
+function petaOutcome(rows: readonly BarisOutcome[]): PetaOutcome {
+  const program = new Map<string, string>()
+  const kegiatan = new Map<string, string>()
+  for (const r of rows) {
+    if (r.level === 'program') {
+      program.set(kunciTeks(r.program), rapikan(r.outcome_program ?? r.program))
+    } else if (r.level === 'kegiatan' && r.kegiatan) {
+      kegiatan.set(kunciKegiatan(r.program, r.kegiatan), rapikan(r.outcome_kegiatan ?? r.kegiatan))
+    }
+  }
+  return { program, kegiatan }
+}
+
 const namaDariBaris = (
   levelPk: LevelPk,
   row: {
     program: string; kegiatan?: string | null; sub_kegiatan?: string | null
     outcome_program?: string | null; outcome_kegiatan?: string | null; outcome_sub_kegiatan?: string | null
   },
+  peta?: PetaOutcome,
 ) => {
-  const p = [row.program, row.outcome_program].map(kunciTeks).filter(Boolean)
-  const k = [row.kegiatan, row.outcome_kegiatan].map(kunciTeks).filter(Boolean)
-  const s = [row.sub_kegiatan, row.outcome_sub_kegiatan].map(kunciTeks).filter(Boolean)
-  return { p, k, s, levelPk }
+  const p = [row.program, row.outcome_program]
+  const k = [row.kegiatan, row.outcome_kegiatan]
+  const s = [row.sub_kegiatan, row.outcome_sub_kegiatan]
+  if (peta && levelPk !== 'program') p.push(peta.program.get(kunciTeks(row.program)))
+  if (peta && levelPk === 'subkegiatan' && row.kegiatan) {
+    k.push(peta.kegiatan.get(kunciKegiatan(row.program, row.kegiatan)))
+  }
+  return {
+    p: [...new Set(p.map(kunciTeks).filter(Boolean))],
+    k: [...new Set(k.map(kunciTeks).filter(Boolean))],
+    s: [...new Set(s.map(kunciTeks).filter(Boolean))],
+    levelPk,
+  }
 }
 
 function cocokSasaranMaster(
@@ -193,8 +232,9 @@ function cocokSasaranMaster(
     program: string; kegiatan?: string | null; sub_kegiatan?: string | null
     outcome_program?: string | null; outcome_kegiatan?: string | null; outcome_sub_kegiatan?: string | null
   },
+  peta?: PetaOutcome,
 ): boolean {
-  const n = namaDariBaris(levelPk, row)
+  const n = namaDariBaris(levelPk, row, peta)
   return master.some(r => {
     if (!n.p.includes(kunciTeks(r.program))) return false
     if (levelPk === 'program') return true
@@ -241,6 +281,7 @@ export function klasifikasiBarisRenaksi(input: {
   const levelRenaksi = LEVEL_RENAKSI[level_unit]
   const pjById = new Map(pj.map(p => [Number(p.id), p]))
   const unitByNama = new Map(units.map(u => [kunciTeks(u.nama_unit), u]))
+  const peta = petaOutcome(rows)
   const out: BarisKlasifikasi[] = []
 
   for (const row of rows) {
@@ -300,7 +341,7 @@ export function klasifikasiBarisRenaksi(input: {
     }
 
     const adaProgram = cocokProgramMaster(masterProgram, level_unit, row)
-    const adaSasaran = cocokSasaranMaster(masterSasaran, level_unit, row)
+    const adaSasaran = cocokSasaranMaster(masterSasaran, level_unit, row, peta)
     if (!adaProgram || !adaSasaran) {
       const hilang = [
         !adaProgram ? 'Master Program' : null,
@@ -332,9 +373,9 @@ export function keBarisPagu(r: BarisPkSumber): BarisPagu {
 const kosongPagu = (): Pagu => ({ total: 0, perSumber: [] })
 
 function cocokOpsiEntitas(
-  opsi: PilihanSasaran, levelPk: LevelPk, row: BarisPkSumber,
+  opsi: PilihanSasaran, levelPk: LevelPk, row: BarisPkSumber, peta: PetaOutcome,
 ): boolean {
-  const n = namaDariBaris(levelPk, row)
+  const n = namaDariBaris(levelPk, row, peta)
   const op = kunciTeks(opsi.program)
   const ok = kunciTeks(opsi.kegiatan)
   const os = kunciTeks(opsi.subkegiatan)
@@ -346,16 +387,20 @@ function cocokOpsiEntitas(
 }
 
 function sumberLampiranRenaksi(
-  rows: readonly BarisPkSumber[], levelPk: LevelPk,
+  rows: readonly BarisPkSumber[], levelPk: LevelPk, peta: PetaOutcome,
 ): BarisLampiranSumber[] {
   const levelRenaksi = LEVEL_RENAKSI[levelPk]
   const out: BarisLampiranSumber[] = []
   for (const r of rows) {
     if (r.level !== levelRenaksi) continue
     const jalur = pathEntitas(levelPk, r)
-    const oP = rapikan(r.outcome_program ?? r.program)
-    const oK = rapikan(r.outcome_kegiatan ?? r.kegiatan)
-    const oS = rapikan(r.outcome_sub_kegiatan ?? r.sub_kegiatan)
+    const oP = rapikan(levelPk === 'program'
+      ? (r.outcome_program ?? r.program)
+      : (peta.program.get(kunciTeks(r.program)) ?? r.outcome_program ?? r.program))
+    const oK = levelPk === 'program' ? '' : rapikan(levelPk === 'kegiatan'
+      ? (r.outcome_kegiatan ?? r.kegiatan)
+      : (peta.kegiatan.get(kunciKegiatan(r.program, r.kegiatan ?? '')) ?? r.outcome_kegiatan ?? r.kegiatan))
+    const oS = levelPk === 'subkegiatan' ? rapikan(r.outcome_sub_kegiatan ?? r.sub_kegiatan) : ''
     const label = levelPk === 'program' ? oP : levelPk === 'kegiatan' ? oK : oS
     out.push({
       level: levelPk,
@@ -402,6 +447,7 @@ export function susunDrafPk(
   }
 
   const barisPagu = pratinjau.renaksi.map(keBarisPagu)
+  const peta = petaOutcome(pratinjau.renaksi)
   const renaksiLevel = pratinjau.renaksi.filter(r => r.level === levelRenaksi)
   const entitasRenaksi = new Map<string, BarisPkSumber[]>()
   for (const r of renaksiLevel) {
@@ -425,7 +471,7 @@ export function susunDrafPk(
   }
 
   const opsiSemua = pilihanSasaran(pratinjau.masterSasaran as readonly BarisMasterSasaran[], levelPk)
-  const sumberRenaksi = sumberLampiranRenaksi(pratinjau.renaksi, levelPk)
+  const sumberRenaksi = sumberLampiranRenaksi(pratinjau.renaksi, levelPk, peta)
   const sudahLampiran = new Set<string>()
 
   const cocokPenerima = (namaEntitas: string, key: string): boolean => {
@@ -441,7 +487,7 @@ export function susunDrafPk(
     const jalur = pathEntitas(levelPk, rep)
     const namaEntitas: string = (levelPk === 'program' ? jalur.program : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan) ?? ''
 
-    const opsi = opsiSemua.filter(o => rowsEntitas.some(r => cocokOpsiEntitas(o, levelPk, r)))
+    const opsi = opsiSemua.filter(o => rowsEntitas.some(r => cocokOpsiEntitas(o, levelPk, r, peta)))
     if (opsi.length === 0) {
       for (const k of rowsKlas) {
         dilewati.push({

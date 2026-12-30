@@ -285,6 +285,63 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   ok('A19 pagu tanpa sumber dana dilewati dengan peringatan, bukan baris berlabel kosong',
     drafTanpaSumber.anggaran.length === 0 && drafTanpaSumber.peringatan.some(p => /tanpa sumber dana/i.test(p)),
     JSON.stringify(drafTanpaSumber))
+
+  // Data nyata: Master Sasaran menyimpan outcome tiap level; baris anak hanya membawa outcome levelnya.
+  const rowsAnak: BarisPjHierarki[] = [
+    b(50, 'program', { program: 'Program Induk', outcome_program: 'Outcome Program Induk', pj_id: null }),
+    b(51, 'kegiatan', {
+      program: 'Program Induk', kegiatan: 'Kegiatan Anak',
+      outcome_kegiatan: 'Outcome Kegiatan Anak', pj_id: null,
+    }),
+    b(52, 'sub-kegiatan', {
+      program: 'Program Induk', kegiatan: 'Kegiatan Anak', sub_kegiatan: 'Sub Anak',
+      outcome_sub_kegiatan: 'Outcome Sub Anak', pj_id: 6,
+    }),
+  ]
+  const masterProgramAnak = [
+    { program: 'Program Induk', kegiatan: 'Kegiatan Anak', subkegiatan: 'Sub Anak', level: 'subkegiatan' as const },
+    { program: 'Program Induk', kegiatan: 'Kegiatan Anak', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'Program Induk', kegiatan: null, subkegiatan: null, level: 'program' as const },
+  ]
+  const masterSasaranAnak = [{
+    program: 'Outcome Program Induk', indikator_program: 'Indikator Program Induk', target_program: '100', satuan_program: '%',
+    kegiatan: 'Outcome Kegiatan Anak', indikator_kegiatan: 'Indikator Kegiatan Anak', target_kegiatan: '50', satuan_kegiatan: '%',
+    subkegiatan: 'Outcome Sub Anak', indikator_subkegiatan: 'Indikator Sub Anak', target_subkegiatan: '25', satuan_subkegiatan: 'Dokumen',
+  }]
+  const klAnak = klasifikasiBarisRenaksi({
+    rows: rowsAnak, pj, units, unit_terpilih: 'Sub A', level_unit: 'subkegiatan',
+    masterProgram: masterProgramAnak, masterSasaran: masterSasaranAnak,
+  })
+  ok('A20 baris sub-kegiatan cocok dengan Master Sasaran memakai outcome leluhur program & kegiatan',
+    klAnak.length === 1 && klAnak[0]?.status === 'cocok' && klAnak[0]?.alasan.length === 0,
+    JSON.stringify(klAnak))
+
+  const pratinjauAnak = pratinjauDasar({
+    level: 'subkegiatan' as const, unit: 'Sub A',
+    klasifikasi: klAnak,
+    renaksi: [
+      ra(50, 'program', { program: 'Program Induk', outcome_program: 'Outcome Program Induk' }),
+      ra(51, 'kegiatan', {
+        program: 'Program Induk', kegiatan: 'Kegiatan Anak', outcome_kegiatan: 'Outcome Kegiatan Anak',
+      }),
+      ra(52, 'sub-kegiatan', {
+        program: 'Program Induk', kegiatan: 'Kegiatan Anak', sub_kegiatan: 'Sub Anak',
+        outcome_sub_kegiatan: 'Outcome Sub Anak', indikator: 'Indikator Sub Anak',
+        pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }],
+      }),
+    ],
+    masterProgram: masterProgramAnak,
+    masterSasaran: masterSasaranAnak,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null,
+  })
+  const drafAnak = susunDrafPk(pratinjauAnak, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A21 lampiran & anggaran sub-kegiatan terisi dari Master Sasaran ber-outcome leluhur + renaksi_id tertaut',
+    drafAnak.lampiran.length === 1 && drafAnak.lampiran[0]?.uraian === 'Outcome Sub Anak'
+    && drafAnak.lampiran[0]?.indikator === 'Indikator Sub Anak' && drafAnak.lampiran[0]?.renaksi_id === 52
+    && drafAnak.anggaran.length === 1 && drafAnak.anggaran[0]?.uraian === 'Sub Anak'
+    && drafAnak.anggaran[0]?.nominal === 1000 && drafAnak.anggaran[0]?.keterangan_sumber === 'APBD',
+    JSON.stringify({ lampiran: drafAnak.lampiran, anggaran: drafAnak.anggaran }))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
