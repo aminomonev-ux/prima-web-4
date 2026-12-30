@@ -1243,6 +1243,7 @@ CREATE TABLE IF NOT EXISTS rencana_aksi (
   bulan_target    JSON         NULL DEFAULT NULL COMMENT '12 target bulanan (sub-kegiatan) — sumber derive q1-q4 target (Migration 041)',
   bulan_realisasi JSON         NULL DEFAULT NULL COMMENT '12 realisasi bulanan (sub-kegiatan) — reserved Realisasi menu (Migration 041)',
   induk_indikator_id INT UNSIGNED NULL DEFAULT NULL COMMENT 'Soft-FK rencana_aksi.id — baris indikator induk yang dijabarkan (NULL = belum diisi, data lama) — migration-renaksi-induk-indikator',
+  pj_id           INT UNSIGNED NULL DEFAULT NULL COMMENT 'Soft-FK renaksi_pj.id — PJ global (migration-045-renaksi-pj)',
   created_by      INT          NULL,
   updated_by      INT          NULL,
   created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1252,6 +1253,7 @@ CREATE TABLE IF NOT EXISTS rencana_aksi (
   INDEX idx_tahun_level_prog (tahun, level, program),
   INDEX idx_tahun_level_kode (tahun, level, kode),
   INDEX idx_ra_induk_indikator (tahun, induk_indikator_id),
+  INDEX idx_ra_pj (tahun, pj_id),
   CONSTRAINT fk_ra_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT fk_ra_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -2205,6 +2207,25 @@ INSERT IGNORE INTO pk_unit_kerja_blud_pj (unit_pk, blud_pj_label) VALUES
   ('Wadir Umum dan Keuangan', 'Kasubbag Manajemen Data & Sistem Informasi'),
   ('Kabid Pelayanan',         'Kasi Penunjang Medis'),
   ('Kabid Pelayanan',         'Kasi Penunjang Non Medis');
+
+-- ─── renaksi_pj (Master PJ global — migration-045-renaksi-pj) ──────────────────
+-- Nama unit bertahan lintas tahun; pergantian pejabat = baris baru + nonaktifkan yang lama.
+CREATE TABLE IF NOT EXISTS renaksi_pj (
+  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nama           VARCHAR(255) NOT NULL,
+  jabatan        VARCHAR(255) NOT NULL,
+  unit_kerja     VARCHAR(255) NOT NULL,
+  nip            VARCHAR(50)  NULL DEFAULT NULL,
+  blud_pj_label  VARCHAR(255) NULL DEFAULT NULL,
+  active         BOOLEAN      NOT NULL DEFAULT TRUE,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_renaksi_pj_unit (unit_kerja, active),
+  INDEX idx_renaksi_pj_nip (nip),
+  CONSTRAINT fk_renaksi_pj_unit FOREIGN KEY (unit_kerja)
+    REFERENCES pk_unit_kerja(nama_unit) ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  COMMENT='Master Penanggung Jawab Renaksi — global lintas tahun';
 
 -- ─── pk_pejabat (referensi nama/jabatan/pangkat/NIP per unit per tahun) ───────
 CREATE TABLE IF NOT EXISTS pk_pejabat (

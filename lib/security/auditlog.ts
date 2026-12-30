@@ -251,6 +251,7 @@ export type AuditEventType =
   | 'PK_VIEW_LIST'            // GET /api/perjanjian-kinerja/dokumen (bulk PII — UU PDP Pasal 39)
   | 'PK_IMPORT_PEJABAT'       // POST /api/perjanjian-kinerja/pejabat/import (preview parse file — bulk PII)
   | 'PK_EXPORT_PEJABAT'       // GET  /api/perjanjian-kinerja/pejabat/export (berkas xlsx/docx — bulk PII keluar aplikasi)
+  | 'PK_BUAT_OTOMATIS_PREVIEW' // GET /api/perjanjian-kinerja/buat-otomatis (pratinjau isian form, read-only)
   // ─── Rencana Aksi (modul baru) ────────────────────────────────────────────
   | 'RA_UPSERT'               // POST /api/rencana-aksi
   | 'RA_DELETE'               // DELETE /api/rencana-aksi
@@ -273,6 +274,8 @@ export type AuditEventType =
   | 'RA_EXPORT_PDF'           // GET /api/rencana-aksi/export?format=pdf
   | 'RA_EXPORT_XLSX'          // GET /api/rencana-aksi/export?format=excel
   | 'RA_TAUTAN_INDUK'         // POST /api/rencana-aksi/tautan-induk (isi tautan induk borongan)
+  | 'RA_SAVE_PJ'              // POST /api/renaksi/pj (simpan Master PJ global)
+  | 'RA_IMPORT_PJ_PREVIEW'    // POST /api/renaksi/pj/import (pratinjau impor Master PJ, read-only)
   // ─── Role Promotion Ladder (migration 037) ────────────────────────────────
   // Konsep: docs/session/ROLE_PROMOTION_CONCEPT.md §3 (5 layer security)
   | 'PROMOTION_REQUEST_SUBMIT'        // POST /api/auth/promotion/submit (success path)
