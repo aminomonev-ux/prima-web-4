@@ -31,6 +31,7 @@ export interface TabelCell {
   u?: boolean;         // garis bawah
   fc?: string;         // warna huruf (hex 6 digit tanpa '#')
   th?: number;         // tinggi minimal BARIS (px layar) — lihat `tinggiBaris`; bukan format sel
+  rid?: number;        // tautan baris Renaksi (IKI CUSTOM) — data, bukan format; hanya bilangan bulat positif
 }
 
 /** Format sel tanpa isi & gabungan — kuas format, salin format. Field format BARU wajib didaftar di sini. */
@@ -62,6 +63,7 @@ export function normalizeCell(c: unknown): TabelCell {
     if (o.u === true) cell.u = true;
     if (typeof o.fc === 'string' && /^[0-9a-fA-F]{6}$/.test(o.fc)) cell.fc = o.fc.toUpperCase();
     if (typeof o.th === 'number' && Number.isFinite(o.th) && o.th > 0) cell.th = jepitTinggiBaris(o.th);
+    if (typeof o.rid === 'number' && Number.isInteger(o.rid) && o.rid > 0) cell.rid = o.rid;
     return cell;
   }
   return { v: '' };

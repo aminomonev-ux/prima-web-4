@@ -223,6 +223,8 @@ export const buatCellSchema = (batasKolom: number) => z.union([
     fc:  z.string().regex(/^[0-9a-fA-F]{6}$/).optional(),
     // Tinggi minimal baris (px) — batasnya = TINGGI_BARIS_MIN/MAKS di tabel.ts.
     th:  z.coerce.number().int().min(16).max(600).optional(),
+    // Tautan baris Renaksi IKI CUSTOM (data, bukan format).
+    rid: z.coerce.number().int().positive().optional(),
   }),
 ]).transform(c => (typeof c === 'string' ? { v: c } : c));
 const CellSchema = buatCellSchema(12);

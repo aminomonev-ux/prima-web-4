@@ -501,8 +501,7 @@ export function lengkapPeran(peran: PetaPeran): boolean {
 }
 
 function renaksiIdItem(it: ItemTabel): number | null {
-  const v = (it as ItemTabel & { renaksi_id?: number | null }).renaksi_id;
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+  return typeof it.renaksi_id === 'number' && Number.isFinite(it.renaksi_id) ? it.renaksi_id : null;
 }
 
 export function kartuCekDariTabel(t: BentukBerperan): { kartu: KartuCek[]; lengkap: boolean } {

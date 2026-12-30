@@ -2,6 +2,10 @@
 // Dipakai server (route laporan/terapkan) dan uji; tidak mengenal DB.
 import type { IkiRhk, RenaksiImportRow } from '@/app/(dashboard)/iki/_lib/types';
 import { isianRenaksi } from '@/app/(dashboard)/iki/_lib/isi-renaksi';
+import type { TabelCustom } from './custom';
+import {
+  samakanBarisTabel, tautkanBarisTabel, type BentukBerperan, type ItemImpor,
+} from './peran';
 import {
   pasangkanSemua, sahPilihanManual, type DokCek, type PasanganKartu, type PilihanManual, type StatusKartu,
 } from './pasangkan-renaksi';
@@ -168,4 +172,77 @@ export function terapkanStandar(
   }
 
   return { ok: true, rhk: hasil, samakan, tautkan };
+}
+
+export type HasilTerapCustom =
+  | { ok: true; tabel: TabelCustom; samakan: number; tautkan: number }
+  | { ok: false; indeks: number; pesan: string };
+
+/** Terapkan pilihan ke baris tabel CUSTOM lewat peran kolom (`samakanBarisTabel`/`tautkanBarisTabel`). */
+export function terapkanCustom(
+  tabel: TabelCustom,
+  pasangan: readonly PasanganKartu[],
+  pilihan: readonly PilihanKartu[],
+  semuaDok: readonly DokCek[],
+  dok: DokCek,
+  renaksi: readonly RenaksiImportRow[],
+  pilihanTambahan: readonly PilihanManual[] = [],
+): HasilTerapCustom {
+  const perId = new Map(renaksi.map(r => [r.renaksi_id, r]));
+  const perIndex = new Map(pasangan.map(p => [p.kartu.indeks, p]));
+  const tambahan: PilihanManual[] = [...pilihanTambahan];
+  let kerja = tabel;
+  let samakan = 0;
+  let tautkan = 0;
+
+  for (const pilih of pilihan) {
+    if (pilih.aksi === 'biarkan') continue;
+    if (!dok.customLengkap) {
+      return { ok: false, indeks: pilih.indeks, pesan: 'Peran kolom RHK dan Indikator belum ditandai.' };
+    }
+    const p = perIndex.get(pilih.indeks);
+    if (!p) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu tidak ditemukan di dokumen.' };
+    const baris = p.kartu.baris_tabel;
+    if (baris == null) return { ok: false, indeks: pilih.indeks, pesan: 'Baris tabel kartu tidak ditemukan.' };
+
+    const manualId = pilih.renaksi_id ?? null;
+    let rowId: number | null;
+    let manual = false;
+    if (manualId != null) {
+      if (p.renaksi_id === manualId) rowId = manualId;
+      else { rowId = manualId; manual = true; }
+    } else {
+      rowId = p.renaksi_id;
+      if (rowId == null) return { ok: false, indeks: pilih.indeks, pesan: 'Kartu belum punya pasangan baris Renaksi.' };
+    }
+    const src = perId.get(rowId);
+    if (!src) return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak ditemukan di tahun dokumen.' };
+    if (manual) {
+      if (!sahPilihanManual(semuaDok, dok.id, pilih.indeks, rowId, renaksi, tambahan)) {
+        return { ok: false, indeks: pilih.indeks, pesan: 'Baris Renaksi tidak sah atau sudah dimiliki kartu lain.' };
+      }
+      tambahan.push({ dokumen_id: dok.id, indeks: pilih.indeks, renaksi_id: rowId });
+    }
+
+    if (pilih.aksi === 'samakan') {
+      const item: ItemImpor = {
+        rhk_intervensi: src.sasaran_induk || src.parent,
+        rhk: src.rhk,
+        indikator: src.indikator,
+        cara_hitung: src.jenis,
+        target_tahunan: src.target_tahunan,
+        tw: src.target_tw,
+      };
+      const berikut = samakanBarisTabel(kerja as BentukBerperan, baris, item, src.renaksi_id);
+      if (!berikut) return { ok: false, indeks: pilih.indeks, pesan: 'Kolom RHK belum ditandai sebagai peran.' };
+      kerja = { ...kerja, rows: berikut.rows };
+      samakan++;
+    } else {
+      const berikut = tautkanBarisTabel(kerja as BentukBerperan, baris, src.renaksi_id);
+      if (!berikut) return { ok: false, indeks: pilih.indeks, pesan: 'Kolom RHK belum ditandai sebagai peran.' };
+      kerja = { ...kerja, rows: berikut.rows };
+      tautkan++;
+    }
+  }
+  return { ok: true, tabel: kerja, samakan, tautkan };
 }

@@ -170,24 +170,35 @@ export function adaIsiBadan(t: TabelCustom): boolean {
  * TW menurun (4 baris per indikator — §11.2): blok butir pertama dibawa beserta gabungannya, tanpa teks,
  * supaya impor berikutnya punya pola bloknya.
  */
+const tanpaRid = (t: TabelCustom): TabelCell[][] => t.rows.map(row => row.map(c => {
+  const f = { ...c };
+  delete f.rid;
+  return f;
+}));
+
 export function bentukTemplat(t: TabelCustom, bawaIsi: boolean): TabelCustom {
-  if (bawaIsi) return t;
+  // Templat menyimpan bentuk, bukan tautan baris Renaksi.
+  if (bawaIsi) return { ...t, rows: tanpaRid(t) };
   const ncol = t.kolom.length;
   const contoh = t.rows[t.headerRows];
   if (contoh && tataLetak(t.peran) === 'menurun') {
     // Satu butir = 4 baris; gabungan yang lebih tinggi (kelompok RHK atasan) terpotong di batas blok oleh sanitizeRows.
     // Label I–IV di Kolom TW ikut — itu bentuk, bukan isi.
-    const blok = t.rows.slice(t.headerRows, t.headerRows + 4).map(row => row.map((c, ci) => ({ ...c, v: ci === t.peran.triwulan ? c.v : '' })));
-    return { ...t, rows: sanitizeRows([...t.rows.slice(0, t.headerRows), ...blok], ncol) };
+    const blok = t.rows.slice(t.headerRows, t.headerRows + 4).map(row => row.map((c, ci) => {
+      const f = { ...c, v: ci === t.peran.triwulan ? c.v : '' };
+      delete f.rid;
+      return f;
+    }));
+    return { ...t, rows: sanitizeRows([...t.rows.slice(0, t.headerRows).map(row => row.map(c => { const f = { ...c }; delete f.rid; return f; })), ...blok], ncol) };
   }
   const pola: TabelCell[] = Array.from({ length: ncol }, (_, c) => {
     const asal = contoh?.[c];
     if (!asal || asal.h) return { v: '' };
     const formatSaja: TabelCell = { ...asal, v: '' };
-    delete formatSaja.cs; delete formatSaja.rs; delete formatSaja.h;
+    delete formatSaja.cs; delete formatSaja.rs; delete formatSaja.h; delete formatSaja.rid;
     return formatSaja;
   });
-  const kepala = sanitizeRows(t.rows.slice(0, t.headerRows), ncol);
+  const kepala = sanitizeRows(t.rows.slice(0, t.headerRows).map(row => row.map(c => { const f = { ...c }; delete f.rid; return f; })), ncol);
   return { ...t, rows: [...kepala, pola] };
 }
 

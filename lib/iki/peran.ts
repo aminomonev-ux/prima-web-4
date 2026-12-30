@@ -135,6 +135,8 @@ export type ItemTabel = {
   cara_hitung: string;
   target_tahunan: string;
   tw: (string | null)[];
+  /** Tautan baris Renaksi dari sel anchor kolom `rhk` (bila peran ada); null = belum tertaut. */
+  renaksi_id: number | null;
 };
 
 type TabelBerperan = { rows: TabelCell[][]; headerRows: number; kolomNomor: number | null; gaya: GayaTabel; peran: PetaPeran };
@@ -157,9 +159,16 @@ export function itemDariTabel(t: TabelBerperan): ItemTabel[] {
     const a = asalSel(rows, r, c);
     return teksSelWord(rows, a.r, a.c).trim();
   };
+  const ridAnchor = (r: number): number | null => {
+    if (p.rhk === undefined || !rows[r]?.[p.rhk]) return null;
+    const a = asalSel(rows, r, p.rhk);
+    const v = rows[a.r]?.[a.c]?.rid;
+    return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null;
+  };
   const isi = (r: number): Omit<ItemTabel, 'tw'> => ({
     baris: r + 1, rhk_intervensi: teks(r, p.rhk_intervensi), rhk: teks(r, p.rhk), indikator: teks(r, p.indikator),
     cara_hitung: p.cara_hitung !== undefined ? teks(r, p.cara_hitung) : caraDariAspek(teks(r, p.aspek)), target_tahunan: teks(r, p.target_tahunan),
+    renaksi_id: ridAnchor(r),
   });
   const kosong = (it: ItemTabel) => !it.rhk_intervensi && !it.rhk && !it.indikator && !it.target_tahunan && it.tw.every(v => !v);
   const hasil: ItemTabel[] = [];
@@ -256,9 +265,65 @@ export type HasilImpor =
 const normTeks = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 const formatSaja = (c: TabelCell): TabelCell => {
   const f: TabelCell = { ...c, v: '' };
-  delete f.cs; delete f.rs; delete f.h;
+  delete f.cs; delete f.rs; delete f.h; delete f.rid;
   return f;
 };
+
+/** Tulis nilai baris Renaksi ke sel kolom berperan + pasang `rid` di sel anchor kolom `rhk`. */
+export function samakanBarisTabel(t: BentukBerperan, baris: number, src: ItemImpor, renaksiId: number): BentukTabel | null {
+  const p = t.peran;
+  if (p.rhk === undefined) return null;
+  const r = baris - 1;
+  if (!Number.isInteger(r) || r < t.headerRows || r >= t.rows.length) return null;
+  const ncol = t.kolom.length;
+  const rows = t.rows.map(row => row.map(c => ({ ...c })));
+  const menurun = tataLetak(p) === 'menurun';
+  const r2 = menurun ? Math.min(rows.length - 1, r + 3) : r;
+  const tulis = (q: number, peran: PeranKolom, v: string) => {
+    const c = p[peran];
+    if (c === undefined || c < 0 || c >= ncol || !rows[q]?.[c]) return;
+    const a = asalSel(t.rows, q, c);
+    if (!rows[a.r]?.[a.c]) return;
+    rows[a.r][a.c].v = v;
+  };
+  const teks = (v: string | null | undefined) => v ?? '';
+  const cara = teks(src.cara_hitung);
+  tulis(r, 'rhk', teks(src.rhk));
+  tulis(r, 'indikator', teks(src.indikator));
+  if (p.cara_hitung !== undefined) tulis(r, 'cara_hitung', cara);
+  if (p.aspek !== undefined) tulis(r, 'aspek', cara ? teksAspek(cara) : '');
+  tulis(r, 'target_tahunan', teks(src.target_tahunan));
+  if (menurun) {
+    for (let i = 0; i < 4; i++) {
+      const q = r + i;
+      if (q > r2) break;
+      tulis(q, 'triwulan', ROMAWI[i]);
+      tulis(q, 'target_tw', teks(src.tw?.[i]));
+    }
+  } else {
+    MENDATAR.forEach((k, i) => tulis(r, k, teks(src.tw?.[i])));
+  }
+  const a = asalSel(t.rows, r, p.rhk);
+  if (rows[a.r]?.[a.c] && Number.isInteger(renaksiId) && renaksiId > 0) {
+    rows[a.r][a.c] = { ...rows[a.r][a.c], rid: renaksiId };
+  }
+  return { ...t, rows };
+}
+
+/** Tulis/hapus `rid` di sel anchor kolom `rhk` tanpa mengubah teks atau format. */
+export function tautkanBarisTabel(t: BentukBerperan, baris: number, renaksiId: number | null): BentukTabel | null {
+  const p = t.peran;
+  if (p.rhk === undefined) return null;
+  const r = baris - 1;
+  if (!Number.isInteger(r) || r < t.headerRows || r >= t.rows.length) return null;
+  const rows = t.rows.map(row => row.map(c => ({ ...c })));
+  const a = asalSel(t.rows, r, p.rhk);
+  const cell = rows[a.r]?.[a.c];
+  if (!cell) return null;
+  if (renaksiId != null && Number.isInteger(renaksiId) && renaksiId > 0) cell.rid = renaksiId;
+  else delete cell.rid;
+  return { ...t, rows };
+}
 
 /**
  * Pola blok = blok badan pertama (baris pertama + rentang gabungan tegaknya): format & gabungan disalin, teks
@@ -277,7 +342,11 @@ function polaBlok(t: BentukBerperan, akhir: number, tinggi: number): TabelCell[]
   const awal = t.rows[r0];
   const k = Math.min(akhir - r0 + 1, Math.max(1, ...awal.filter(c => !c.h).map(c => c.rs ?? 1)));
   if (k === tinggi) {
-    return sanitizeRows(t.rows.slice(r0, r0 + k).map(row => row.map(c => ({ ...c, v: '' }))), ncol);
+    return sanitizeRows(t.rows.slice(r0, r0 + k).map(row => row.map(c => {
+      const f = { ...c, v: '' };
+      delete f.rid;
+      return f;
+    })), ncol);
   }
   // Blok pertama bisa lebih tinggi dari satu butir: kelompok RHK atasan yang tergabung (No. & RHK atasan 8 baris
   // untuk dua butir). Kolom per butir tetap 4 baris — jadi patokannya "menutup setinggi satu butir", bukan seluruh blok.

@@ -8,7 +8,11 @@ import {
 } from '../lib/iki/pasangkan-renaksi'
 import type { PetaPeran, BentukBerperan } from '../lib/iki/peran'
 import type { TabelCell } from '../lib/lkjip/tabel'
-import { susunLaporanCek, terapkanStandar } from '../lib/iki/cek-renaksi'
+import { susunLaporanCek, terapkanStandar, terapkanCustom } from '../lib/iki/cek-renaksi'
+import { samakanBarisTabel, tautkanBarisTabel, itemDariTabel, isiDariImpor } from '../lib/iki/peran'
+import { bacaTabelCustom, bentukTemplat, type TabelCustom } from '../lib/iki/custom'
+import { normalizeCell, sisipBarisSel, hapusBarisSel } from '../lib/lkjip/tabel'
+import { buatCellSchema } from '../lib/lkjip/schemas'
 import type { IkiRhk, RenaksiImportRow } from '../app/(dashboard)/iki/_lib/types'
 
 let lulus = 0
@@ -395,6 +399,181 @@ console.log('\nC. Laporan & penerapan STANDAR/DIREKTUR')
   const h5b = terapkanStandar(asli2, pas2, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 50 }], [dManual, dLain], dManual, RENAKSI,
     [{ dokumen_id: 32, indeks: 0, renaksi_id: 50 }])
   ok('B5b baris dimiliki lewat pilihanTambahan → ditolak', !h5b.ok && h5b.indeks === 0, JSON.stringify(h5b))
+}
+
+console.log('\nD. CUSTOM — peran kolom, tautan rid per baris')
+{
+  const sel = (v: string, x: Partial<TabelCell> = {}): TabelCell => ({ v, ...x })
+  const baris = (...v: string[]) => v.map(x => sel(x))
+  const tabelC = (peran: PetaPeran, rows: TabelCell[][], o: Record<string, unknown> = {}): TabelCustom => bacaTabelCustom({
+    kolom: rows[0].map((_, i) => `K${i + 1}`), headerRows: 1, rows, kolomNomor: 0, gaya: {}, kertas: 'A4',
+    peran, ttd: 'BIASA', ...o,
+  })
+
+  const nc = normalizeCell({ v: 'x', rid: 12 })
+  ok('C1 normalizeCell mempertahankan rid bilangan bulat positif', nc.rid === 12)
+  ok('C1b rid 0/negatif/pecahan dibuang', normalizeCell({ v: 'x', rid: 0 }).rid === undefined
+    && normalizeCell({ v: 'x', rid: -3 }).rid === undefined && normalizeCell({ v: 'x', rid: 1.5 }).rid === undefined)
+  const skemaSel = buatCellSchema(24)
+  const ps = skemaSel.safeParse({ v: 'x', rid: 12 })
+  ok('C1c buatCellSchema menerima rid', ps.success && (ps.data as { rid?: number }).rid === 12)
+  ok('C1d buatCellSchema menolak rid 0/negatif', !skemaSel.safeParse({ v: 'x', rid: 0 }).success && !skemaSel.safeParse({ v: 'x', rid: -1 }).success)
+
+  const t1 = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+    baris('No', 'RHK', 'Indikator', 'Target'),
+    [sel(''), sel('R1', { rid: 77 }), sel('I1'), sel('10')],
+    [sel(''), sel('R2', { rid: 78 }), sel('I2'), sel('20')],
+  ])
+  const it1 = itemDariTabel(t1)
+  ok('C2 itemDariTabel membaca renaksi_id dari sel anchor kolom rhk', it1.length === 2 && it1[0].renaksi_id === 77 && it1[1].renaksi_id === 78, JSON.stringify(it1))
+  const tnr = tabelC({ indikator: 1, target_tahunan: 2 }, [baris('Indikator', 'Target'), baris('I1', '10')])
+  ok('C2b tanpa peran rhk → renaksi_id null', itemDariTabel(tnr)[0].renaksi_id === null)
+
+  const tm = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3, triwulan: 4, target_tw: 5 }, [
+    baris('No', 'RHK', 'Indikator', 'Target', 'TW', 'Target TW'),
+    [sel(''), sel('Menurun', { rs: 4, rid: 81 }), sel('Ind A', { rs: 4 }), sel('100', { rs: 4 }), sel('I'), sel('25')],
+    baris('', '', '', '', 'II', '50'),
+    baris('', '', '', '', 'III', '75'),
+    baris('', '', '', '', 'IV', '100'),
+  ])
+  ok('C2c itemDariTabel menurun membaca rid di sel pemilik gabungan', itemDariTabel(tm)[0].renaksi_id === 81 && tm.rows[2][1].h === true)
+
+  const t3 = tabelC({ rhk: 1, indikator: 2, cara_hitung: 3, target_tahunan: 4, tw1: 5, tw2: 6, tw3: 7, tw4: 8 }, [
+    baris('No', 'RHK', 'Indikator', 'Cara', 'Target', 'TW1', 'TW2', 'TW3', 'TW4', 'Lain'),
+    [sel('1'), sel('lama', { b: true }), sel('ind lama'), sel('lama'), sel('1'), sel('1'), sel('1'), sel('1'), sel('1'), sel('tetap')],
+  ])
+  const item = { rhk: 'RHK baru', indikator: 'Ind baru', cara_hitung: 'Progres Positif', target_tahunan: '20', tw: ['5', '6', '7', '8'] }
+  const s3 = samakanBarisTabel(t3, 2, item, 88)!
+  const b3 = s3.rows[1]
+  ok('C3 samakanBarisTabel menulis kolom berperan, format & kolom lain tetap, input tak berubah',
+    b3[1].v === 'RHK baru' && b3[2].v === 'Ind baru' && b3[3].v === 'Progres Positif' && b3[4].v === '20'
+    && [5, 6, 7, 8].every((c, i) => b3[c].v === String(5 + i))
+    && b3[0].v === '1' && b3[9].v === 'tetap' && b3[1].b === true && b3[1].rid === 88
+    && t3.rows[1][1].v === 'lama' && t3.rows[1][1].rid === undefined,
+    JSON.stringify(b3))
+  const tt3 = tautkanBarisTabel(t3, 2, 99)!
+  ok('C3b tautkanBarisTabel hanya menulis rid, teks tetap', tt3.rows[1][1].rid === 99 && tt3.rows[1][1].v === 'lama' && tt3.rows[1][2].v === 'ind lama')
+  ok('C3c tautkan null menghapus rid', tautkanBarisTabel(tt3 as unknown as Parameters<typeof tautkanBarisTabel>[0], 2, null)!.rows[1][1].rid === undefined)
+  const sMen = samakanBarisTabel(tm, 2, item, 82)!
+  ok('C3d menurun: 4 baris blok terisi label I–IV & target TW, gabungan tetap',
+    [1, 2, 3, 4].map(q => sMen.rows[q][4].v).join() === 'I,II,III,IV'
+    && [1, 2, 3, 4].map(q => sMen.rows[q][5].v).join() === '5,6,7,8'
+    && sMen.rows[1][1].v === 'RHK baru' && sMen.rows[1][1].rs === 4 && sMen.rows[2][1].h === true
+    && sMen.rows[1][1].rid === 82 && sMen.rows[1][4].v === 'I',
+    JSON.stringify(sMen.rows.slice(1)))
+
+  ok('C4 tanpa peran rhk: samakan & tautkan null', samakanBarisTabel(tnr, 2, item, 1) === null && tautkanBarisTabel(tnr, 2, 1) === null)
+  {
+    const docTanpa = dok(41, {
+      varian: 'CUSTOM', customLengkap: false, pucuk: true, kedalaman: 0,
+      kartu: [{ ...kartu(0, { kode: 'B2', baris_tabel: 2, rhk: 'I1', indikator: '' }), indeks: 0 }],
+    })
+    const pTanpa = [{ kartu: docTanpa.kartu[0], status: 'peran_belum_ditandai' as const, renaksi_id: null, calon: [], kolom: [] }]
+    const hTanpa = terapkanCustom(tnr, pTanpa, [{ indeks: 0, aksi: 'samakan', renaksi_id: 20 }], [docTanpa], docTanpa, RENAKSI)
+    ok('C4b terapkanCustom tanpa peran rhk → ok:false, sel tidak berubah', !hTanpa.ok && hTanpa.indeks === 0
+      && tnr.rows[1][0].v === 'I1')
+  }
+
+  {
+    const tDua = tabelC({ rhk: 0, indikator: 1, target_tahunan: 2, triwulan: 3, target_tw: 4 }, [
+      baris('RHK', 'Indikator', 'Target', 'TW', 'Target TW'),
+      [sel('A', { rs: 4, b: true }), sel('IA', { rs: 4, b: true }), sel('10', { rs: 4 }), sel('I'), sel('1')],
+      baris('', '', '', 'II', '1'), baris('', '', '', 'III', '1'), baris('', '', '', 'IV', '1'),
+      [sel('B', { rs: 4, b: true }), sel('IB', { rs: 4, b: true }), sel('20', { rs: 4 }), sel('I'), sel('2')],
+      baris('', '', '', 'II', '2'), baris('', '', '', 'III', '2'), baris('', '', '', 'IV', '2'),
+    ])
+    const kDua = kartuCekDariTabel(tDua).kartu
+    ok('C5 kartu CUSTOM menurun: baris_tabel butir kedua = 6', kDua.length === 2 && kDua[0].baris_tabel === 2 && kDua[1].baris_tabel === 6, JSON.stringify(kDua))
+    const docDua = dok(42, {
+      varian: 'CUSTOM', customLengkap: true, pucuk: true, kedalaman: 0, kartu: kDua,
+    })
+    const pasDua = kDua.map((k, i) => ({ kartu: k, status: 'belum_tertaut' as const, renaksi_id: i === 0 ? 20 : 21, calon: [], kolom: [] }))
+    const h5 = terapkanCustom(tDua, pasDua, [{ indeks: 1, aksi: 'samakan' }], [docDua], docDua, RENAKSI)
+    ok('C5b samakan butir kedua menulis blok baris 6 saja, blok pertama & gabungan tetap',
+      h5.ok && h5.tabel.rows[1][0].v === 'A' && h5.tabel.rows[1][0].rid === undefined
+      && h5.tabel.rows[5][0].v === 'Meningkatnya tata kelola' && h5.tabel.rows[5][0].rid === 21
+      && h5.tabel.rows[5][0].rs === 4 && h5.tabel.rows[5][0].b === true
+      && [5, 6, 7, 8].map(q => h5.tabel.rows[q][4].v).join() === '2,3,2,3'
+      && h5.tabel.rows[2][0].h === true,
+      JSON.stringify(h5.ok ? h5.tabel.rows.map(r => r.map(c => c.v)) : h5))
+  }
+
+  {
+    const tRid = tabelC({ rhk: 1, indikator: 2 }, [
+      baris('RHK', 'Indikator'),
+      [sel('R', { rid: 77 }), sel('I')],
+    ])
+    const sisip = sisipBarisSel(tRid.rows, 1, 1, 2)
+    ok('C6 sisipBarisSel menggeser rid bersama baris', sisip[2][0].rid === 77 && sisip[1][0].rid === undefined)
+    const hapus = hapusBarisSel(sisip, 0, 0, 2)
+    ok('C6b hapusBarisSel mempertahankan rid baris yang tersisa', hapus.some(r => r[0]?.rid === 77))
+    ok('C6c bentukTemplat membersihkan rid (bawa isi maupun tidak)',
+      bentukTemplat(tRid, false).rows.every(r => r.every(c => c.rid === undefined))
+      && bentukTemplat(tRid, true).rows.every(r => r.every(c => c.rid === undefined)))
+    const tKosong = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+      baris('No', 'RHK', 'Indikator', 'Target'),
+      [sel('', { rid: 55 }), sel('', { rid: 55 }), sel(''), sel('')],
+    ], { kolomNomor: 0 })
+    const hImpor = isiDariImpor(tKosong, [{ rhk: 'R baru', indikator: 'I baru', target_tahunan: '9' }], 100)
+    ok('C6d pola impor tidak mewarisi rid', hImpor.ok && hImpor.bentuk.rows.slice(1).every(r => r.every(c => c.rid === undefined)),
+      JSON.stringify(hImpor.ok ? hImpor.bentuk.rows : hImpor))
+  }
+
+  {
+    const t7 = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+      baris('No', 'RHK', 'Indikator', 'Target'),
+      baris('', 'Meningkatnya mutu layanan', 'Persentase kepatuhan SPM', '10'),
+    ], { kolomNomor: 0 })
+    const k7 = kartuCekDariTabel(t7).kartu
+    const doc7 = dok(43, { varian: 'CUSTOM', customLengkap: true, pucuk: true, kedalaman: 0, kartu: k7 })
+    const p7 = pasangkanSemua([doc7], RENAKSI).pasangan.get(43)!
+    const ht = terapkanCustom(t7, p7, [{ indeks: 0, aksi: 'tautkan' }], [doc7], doc7, RENAKSI, [{ dokumen_id: 43, indeks: 0, renaksi_id: 20 }])
+    const h7 = ht.ok ? terapkanCustom(t7, p7, [{ indeks: 0, aksi: 'tautkan' }], [doc7], doc7, RENAKSI) : ht
+    ok('C7 terapkanCustom tautkan menaruh rid di anchor dan itemDariTabel membacanya',
+      h7.ok && h7.tabel.rows[1][1].rid === 20 && itemDariTabel(h7.tabel)[0].renaksi_id === 20
+      && h7.tabel.rows[1][1].v === 'Meningkatnya mutu layanan', JSON.stringify(h7))
+    const h7s = h7.ok ? terapkanCustom(t7, p7, [{ indeks: 0, aksi: 'samakan' }], [doc7], doc7, RENAKSI) : h7
+    ok('C7b terapkanCustom samakan menulis kolom & rid', h7s.ok && h7s.samakan === 1
+      && h7s.tabel.rows[1][1].rid === 20 && h7s.tabel.rows[1][2].v === 'Persentase kepatuhan SPM', JSON.stringify(h7s))
+    const docLain = dok(44, {
+      varian: 'CUSTOM', customLengkap: true, pucuk: true, kedalaman: 0,
+      kartu: kartuCekDariTabel(tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+        baris('No', 'RHK', 'Indikator', 'Target'),
+        baris('', 'Lain', 'Lain', '1'),
+      ])).kartu,
+    })
+    const pLain = pasangkanSemua([doc7, docLain], RENAKSI).pasangan.get(44)!
+    const hTolak = terapkanCustom(tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+      baris('No', 'RHK', 'Indikator', 'Target'),
+      baris('', 'Lain', 'Lain', '1'),
+    ]), pLain, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 20 }], [doc7, docLain], docLain, RENAKSI)
+    ok('C7c pilihan manual baris milik kartu lain → ok:false', !hTolak.ok && hTolak.indeks === 0, JSON.stringify(hTolak))
+  }
+
+  {
+    const tA = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+      baris('No', 'RHK', 'Indikator', 'Target'),
+      baris('', 'Baru', 'Baru', '1'),
+    ])
+    const docA = dok(45, { varian: 'CUSTOM', customLengkap: true, pucuk: true, kedalaman: 0, kartu: kartuCekDariTabel(tA).kartu })
+    const pA = pasangkanSemua([docA], RENAKSI).pasangan.get(45)!
+    const hA = terapkanCustom(tA, pA, [{ indeks: 0, aksi: 'tautkan', renaksi_id: 50 }], [docA], docA, RENAKSI)
+    ok('C8 pilih manual CUSTOM menaruh rid=X di anchor', hA.ok && itemDariTabel(hA.tabel)[0].renaksi_id === 50, JSON.stringify(hA))
+    if (!hA.ok) throw new Error('C8 persiapan gagal')
+    const docA2 = { ...docA, kartu: kartuCekDariTabel(hA.tabel).kartu }
+    const tB = tabelC({ rhk: 1, indikator: 2, target_tahunan: 3 }, [
+      baris('No', 'RHK', 'Indikator', 'Target'),
+      baris('', 'Meningkatnya pelayanan hemodialisis', 'Jumlah tindakan hemodialisis', '10'),
+    ])
+    const docB = dok(46, { varian: 'CUSTOM', customLengkap: true, pucuk: true, kedalaman: 0, kartu: kartuCekDariTabel(tB).kartu })
+    const peta = petaPemakaianBaris([docA2, docB], RENAKSI)
+    const pB = pasangkanSemua([docA2, docB], RENAKSI).pasangan.get(46)!
+    ok('C8b petaPemakaian membaca rid CUSTOM sebagai pemilik X; kartu lain tidak dapat memilih X',
+      peta.pemilik.get(50)?.dokumen_id === 45 && peta.pemilik.get(50)?.indeks === 0
+      && sahPilihanManual([docA2, docB], 46, 0, 50, RENAKSI) === false
+      && pB[0].status === 'tidak_ketemu' && pB[0].renaksi_id === null,
+      JSON.stringify({ owner: peta.pemilik.get(50), b: pB[0] }))
+  }
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

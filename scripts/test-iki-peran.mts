@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
 import {
   bacaPeran, tebakPeran, tataLetak, isiDariImpor, itemDariTabel, validasiTabelCustom, rhkAtasanDariTabel, perluCaraHitung,
-  bacaCaraHitung, bacaNomorTw, lepasPeran, KUNCI_PERAN, type ItemImpor, type BentukBerperan,
+  bacaCaraHitung, bacaNomorTw, lepasPeran, tautkanBarisTabel, KUNCI_PERAN, type ItemImpor, type BentukBerperan,
 } from '../lib/iki/peran'
 import { bacaTabelCustom, tabelCustomAwal, tabelSeperti, bentukTemplat, adaIsiBadan, susunKisiCetak, BATAS_KOLOM_IKI, type TabelCustom } from '../lib/iki/custom'
 import { buildIkiGrid, type IkiGridDokumen } from '../lib/iki/layout'
@@ -252,6 +252,15 @@ console.log('\nF. Bentuk tersimpan, templat, skema')
   ok('F8 impor ke tabel dari templat itu: blok kosong dipakai, pola gabungannya ditiru', dariTpl.ok && dariTpl.bentuk.rows.length === 5 && dariTpl.bentuk.rows[1][1].v === 'Baru' && dariTpl.bentuk.rows[1][1].rs === 4 && dariTpl.bentuk.rows[4][3].v === '8')
   const datar = bentukTemplat(tabelCustomAwal(), false)
   ok('F9 templat mendatar tetap kepala + satu baris pola (perilaku Tahap 2)', datar.rows.length === 2)
+  const tRid = tabel({
+    kolom: ['No', 'RHK', 'Indikator', 'Target'], headerRows: 1, kolomNomor: 0, peran: { rhk: 1, indikator: 2, target_tahunan: 3 },
+    rows: [baris('No', 'RHK', 'Indikator', 'Target'), [sel(''), sel('R1', { rid: 12 }), sel('I1'), sel('10')]],
+  })
+  ok('F10 rid sel tabel bertahan lewat bacaTabelCustom & dibaca itemDariTabel', tRid.rows[1][1].rid === 12 && itemDariTabel(tRid)[0].renaksi_id === 12)
+  ok('F11 tautkanBarisTabel menulis rid di anchor tanpa mengubah teks; templat membersihkan rid',
+    tautkanBarisTabel(tRid as BentukBerperan, 2, 15)!.rows[1][1].rid === 15
+    && tautkanBarisTabel(tRid as BentukBerperan, 2, 15)!.rows[1][1].v === 'R1'
+    && bentukTemplat(tRid, false).rows.every(r => r.every(c => c.rid === undefined)))
 }
 
 console.log('\nG. Sambungan layar & route')
