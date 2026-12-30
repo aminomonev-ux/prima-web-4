@@ -23,17 +23,24 @@ type RaSrc = {
   target_tahunan: number;
   q1_target: number; q2_target: number; q3_target: number; q4_target: number;
   induk_indikator_id: number | null;
+  pj_id: number | null;
+  pj_nama: string | null;
+  pj_jabatan: string | null;
+  unit_pj: string | null;
 };
 
 export async function bacaRenaksiUntukIki(tahun: string | number, q: Penanya = sql): Promise<RenaksiImportRow[]> {
   const raRows = await q`
-    SELECT id, level, sasaran, tujuan,
-           outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
-           program, kegiatan, sub_kegiatan, indikator, jenis, satuan, target_tahunan,
-           q1_target, q2_target, q3_target, q4_target, induk_indikator_id
-    FROM rencana_aksi
-    WHERE tahun = ${tahun}
-    ORDER BY level, program, kegiatan, sub_kegiatan
+    SELECT ra.id, ra.level, ra.sasaran, ra.tujuan,
+           ra.outcome_program, ra.outcome_kegiatan, ra.outcome_sub_kegiatan,
+           ra.program, ra.kegiatan, ra.sub_kegiatan, ra.indikator, ra.jenis, ra.satuan,
+           ra.target_tahunan, ra.q1_target, ra.q2_target, ra.q3_target, ra.q4_target,
+           ra.induk_indikator_id, ra.pj_id,
+           pj.nama AS pj_nama, pj.jabatan AS pj_jabatan, pj.unit_kerja AS unit_pj
+    FROM rencana_aksi ra
+    LEFT JOIN renaksi_pj pj ON pj.id = ra.pj_id
+    WHERE ra.tahun = ${tahun}
+    ORDER BY ra.level, ra.program, ra.kegiatan, ra.sub_kegiatan
   ` as RaSrc[];
 
   return raRows.map((r) => {
@@ -69,6 +76,10 @@ export async function bacaRenaksiUntukIki(tahun: string | number, q: Penanya = s
         fmtTarget((r.q3_target), r.satuan),
         fmtTarget((r.q4_target), r.satuan),
       ],
+      pj_id: r.pj_id == null ? null : Number(r.pj_id),
+      pj_nama: r.pj_nama ?? null,
+      pj_jabatan: r.pj_jabatan ?? null,
+      unit_pj: r.unit_pj ?? null,
     };
   });
 }

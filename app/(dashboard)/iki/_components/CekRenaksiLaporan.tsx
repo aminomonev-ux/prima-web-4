@@ -420,6 +420,29 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
                                           : 'Tidak ada baris Renaksi yang cocok.'}
                                   </div>
                                 )}
+                                {(p.mirip ?? []).length > 0 && (
+                                  <div className="iki-cek-mirip">
+                                    <div className="iki-cek-cell-m">Mirip</div>
+                                    {(p.mirip ?? []).slice(0, 3).map(m => {
+                                      const mr = renaksiById.get(m.renaksi_id);
+                                      if (!mr) return null;
+                                      const bisaPilihMirip = bolehUbahDok(doc) && p.renaksi_id == null
+                                        && p.calon.includes(m.renaksi_id);
+                                      return (
+                                        <div key={m.renaksi_id} className="iki-cek-cell-s">
+                                          #{mr.renaksi_id} · {mr.level} — {mr.indikator} · {Math.round(m.skor * 100)}%
+                                          {' '}({m.alasan.join('; ')})
+                                          {bisaPilihMirip && (
+                                            <button type="button" className="iki-cek-linkish"
+                                              onClick={() => setPicker({ doc, p })}>
+                                              Pilih
+                                            </button>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                                 {bisaPilihManual && (
                                   <div className="iki-cek-row-actions">
                                     <button type="button" className="iki-cek-linkish" onClick={() => setPicker({ doc, p })}>
@@ -479,6 +502,7 @@ export default function CekRenaksiLaporan({ laporan, bolehBatalkanFinal, onMuatU
         <PilihBarisRenaksi
           kartu={picker.p}
           renaksi={laporan.renaksi}
+          mirip={picker.p.mirip ?? []}
           terpakai={terpakaiUntuk(pemilik, kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
           onPilih={id => pilihManual(picker.doc, picker.p, id)}
           onTutup={() => setPicker(null)}

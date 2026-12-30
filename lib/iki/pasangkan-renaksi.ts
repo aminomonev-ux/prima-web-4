@@ -13,6 +13,7 @@ import type { IkiRhk, RenaksiImportRow } from '@/app/(dashboard)/iki/_lib/types'
 import { kunciNamaRenaksi } from '@/lib/kinerja/asal-renaksi';
 import { rapikanIndikator } from '@/lib/shared/nama-resmi';
 import { itemDariTabel, type BentukBerperan, type ItemTabel, type PetaPeran } from './peran';
+import { cariMirip, type CalonMirip } from './similaritas';
 
 export interface KartuCek {
   indeks: number;
@@ -69,6 +70,8 @@ export interface PasanganKartu {
   renaksi_id: number | null;
   calon: number[];
   kolom: BarisBanding[];
+  /** Calon teks mirip — hanya saran, tidak pernah ditautkan otomatis. */
+  mirip?: CalonMirip[];
 }
 
 export interface PemakaiBaris {
@@ -424,6 +427,17 @@ function analisis(
   const pasangan = new Map<number, PasanganKartu[]>();
   for (const dok of semuaDok) {
     const list: PasanganKartu[] = [];
+    // Penguat PJ per dokumen: baris Renaksi yang nama/jabatan PJ-nya sama dengan pejabat dokumen.
+    const namaDok = (dok.nama ?? '').trim().toLowerCase();
+    const jabatanDok = (dok.jabatan ?? '').trim().toLowerCase();
+    const barisPenguat = (namaDok || jabatanDok)
+      ? renaksi.find(r => r.pj_id != null && (
+          (namaDok && (r.pj_nama ?? '').trim().toLowerCase() === namaDok)
+          || (jabatanDok && (r.pj_jabatan ?? '').trim().toLowerCase() === jabatanDok)))
+      : undefined;
+    const penguat = barisPenguat
+      ? { pj_id: barisPenguat.pj_id ?? null, unit_kerja: barisPenguat.unit_pj ?? null }
+      : null;
     for (const kartu of dok.kartu) {
       const key = keyKartu(dok, kartu);
       const calon = eligible(dok) ? calonBaris(dok, kartu) : [];
@@ -454,7 +468,14 @@ function analisis(
           status = 'tidak_ketemu';
         }
       }
-      list.push({ kartu, status, renaksi_id, calon, kolom });
+      const mirip = (status === 'tidak_ketemu' || status === 'ambigu')
+        ? cariMirip(
+            { rhk: kartu.rhk, indikator: kartu.indikator },
+            renaksi.filter(r => !pemilik.has(r.renaksi_id) && !konflik.has(r.renaksi_id)),
+            { penguat },
+          )
+        : [];
+      list.push({ kartu, status, renaksi_id, calon, kolom, mirip });
     }
     pasangan.set(dok.id, list);
   }

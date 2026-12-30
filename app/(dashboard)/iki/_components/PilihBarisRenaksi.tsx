@@ -4,27 +4,40 @@ import { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import PrimaButton from '@/components/ui/PrimaButton';
 import type { PasanganKartu } from '@/lib/iki/pasangkan-renaksi';
+import type { CalonMirip } from '@/lib/iki/similaritas';
 import type { RenaksiRingkas } from '@/lib/iki/cek-renaksi';
 
 interface Props {
   kartu: PasanganKartu;
   renaksi: readonly RenaksiRingkas[];
   terpakai: ReadonlySet<number>;
+  /** Calon mirip dari kartu; ditaruh di atas daftar dengan label "Mirip". */
+  mirip?: readonly CalonMirip[];
   onPilih: (renaksi_id: number) => void;
   onTutup: () => void;
 }
 
 /** Dialog pemilih baris Renaksi manual — hanya menawarkan `kartu.calon`, baris terpakai dimatikan. */
-export default function PilihBarisRenaksi({ kartu, renaksi, terpakai, onPilih, onTutup }: Props) {
+export default function PilihBarisRenaksi({ kartu, renaksi, terpakai, mirip, onPilih, onTutup }: Props) {
   const [cari, setCari] = useState('');
   const [pilihan, setPilihan] = useState<number | null>(null);
+  const daftarMirip = mirip ?? kartu.mirip ?? [];
 
   const kandidat = useMemo(() => {
     const q = cari.trim().toLowerCase();
+    const urutMirip = new Map(daftarMirip.map((m, i) => [m.renaksi_id, { m, i }]));
     return renaksi
       .filter(r => kartu.calon.includes(r.renaksi_id))
-      .filter(r => !q || [r.rhk, r.indikator, r.nama, r.level].join(' ').toLowerCase().includes(q));
-  }, [renaksi, kartu.calon, cari]);
+      .filter(r => !q || [r.rhk, r.indikator, r.nama, r.level].join(' ').toLowerCase().includes(q))
+      .sort((a, b) => {
+        const ma = urutMirip.get(a.renaksi_id);
+        const mb = urutMirip.get(b.renaksi_id);
+        if (ma && mb) return ma.i - mb.i;
+        if (ma) return -1;
+        if (mb) return 1;
+        return 0;
+      });
+  }, [renaksi, kartu.calon, cari, daftarMirip]);
 
   const bisaPilih = pilihan != null && !terpakai.has(pilihan);
 
@@ -53,6 +66,7 @@ export default function PilihBarisRenaksi({ kartu, renaksi, terpakai, onPilih, o
               <p className="iki-cek-empty-note">Tidak ada baris Renaksi yang cocok.</p>
             ) : kandidat.map(r => {
               const dipakai = terpakai.has(r.renaksi_id);
+              const infoMirip = daftarMirip.find(m => m.renaksi_id === r.renaksi_id);
               return (
                 <label key={r.renaksi_id} className={`iki-cek-pick-row${dipakai ? ' dipakai' : ''}${pilihan === r.renaksi_id ? ' on' : ''}`}>
                   <input
@@ -65,6 +79,7 @@ export default function PilihBarisRenaksi({ kartu, renaksi, terpakai, onPilih, o
                   />
                   <span>
                     <b>Baris #{r.renaksi_id} · {r.level}</b>
+                    {infoMirip && <em> · Mirip {Math.round(infoMirip.skor * 100)}% — {infoMirip.alasan.join('; ')}</em>}
                     {dipakai && <em> · sudah dipakai kartu lain</em>}
                     <span className="iki-cek-pick-meta">{r.rhk} — {r.indikator} · target {r.target_tahunan}</span>
                   </span>

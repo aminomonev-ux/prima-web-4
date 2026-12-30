@@ -105,6 +105,11 @@ export type RenaksiImportRow = {
   jenis: IkiAspekB;
   target_tahunan: string;
   target_tw: [string, string, string, string];
+  /** Tag PJ Renaksi (opsional; diisi bacaRenaksiUntukIki). */
+  pj_id?: number | null;
+  pj_nama?: string | null;
+  pj_jabatan?: string | null;
+  unit_pj?: string | null;
 };
 
 export type AtasanRhkRow = {

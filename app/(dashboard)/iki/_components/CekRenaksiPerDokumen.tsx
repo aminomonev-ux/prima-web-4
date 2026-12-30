@@ -428,6 +428,29 @@ export default function CekRenaksiPerDokumen({
                     </table>
                   )}
 
+                  {(p.mirip ?? []).length > 0 && (
+                    <div className="iki-cek-kartu-mirip">
+                      <div className="iki-cek-cell-m">Mirip</div>
+                      {(p.mirip ?? []).map(m => {
+                        const mr = renaksiById.get(m.renaksi_id);
+                        if (!mr) return null;
+                        const bisaPilihMirip = bolehUbahDok(aktif) && p.renaksi_id == null
+                          && p.calon.includes(m.renaksi_id);
+                        return (
+                          <div key={m.renaksi_id} className="iki-cek-cell-s">
+                            #{mr.renaksi_id} · {mr.level} — {mr.indikator} · {Math.round(m.skor * 100)}%
+                            {' '}({m.alasan.join('; ')})
+                            {bisaPilihMirip && (
+                              <button type="button" className="iki-cek-linkish" onClick={() => setPicker({ doc: aktif, p })}>
+                                Pilih
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <div className="iki-cek-kartu-foot">
                     {aktif.status !== 'DRAFT' ? (
                       <span className="iki-cek-kartu-hint">
@@ -502,6 +525,7 @@ export default function CekRenaksiPerDokumen({
         <PilihBarisRenaksi
           kartu={picker.p}
           renaksi={laporan.renaksi}
+          mirip={picker.p.mirip ?? []}
           terpakai={terpakaiUntuk(pemilik, kunciKartu(picker.doc.id, picker.p.kartu.indeks))}
           onPilih={id => pilihManual(picker.doc, picker.p, id)}
           onTutup={() => setPicker(null)}
