@@ -741,29 +741,29 @@ export default function FormClient({ editId, bolehUbah }: Props) {
           onTerapkan={(draf: DrafTerapan) => {
             setForm(f => ({
               ...f,
-              unit_pertama: draf.unit,
-              nama_pertama: draf.header.nama_pertama,
-              jabatan_pertama: draf.header.jabatan_pertama,
-              pangkat_pertama: draf.header.pangkat_pertama,
-              nip_pertama: draf.header.nip_pertama,
-              unit_kedua: draf.header.unit_kedua,
-              nama_kedua: draf.header.nama_kedua,
-              jabatan_kedua: draf.header.jabatan_kedua,
-              pangkat_kedua: draf.header.pangkat_kedua,
-              nip_kedua: draf.header.nip_kedua,
-              lampiran: draf.lampiran.map((l, i) => ({
+              unit_pertama: draf.unit || f.unit_pertama,
+              nama_pertama: draf.header.nama_pertama || f.nama_pertama,
+              jabatan_pertama: draf.header.jabatan_pertama || f.jabatan_pertama,
+              pangkat_pertama: draf.header.pangkat_pertama || f.pangkat_pertama,
+              nip_pertama: draf.header.nip_pertama || f.nip_pertama,
+              unit_kedua: draf.header.unit_kedua || f.unit_kedua,
+              nama_kedua: draf.header.nama_kedua || f.nama_kedua,
+              jabatan_kedua: draf.header.jabatan_kedua || f.jabatan_kedua,
+              pangkat_kedua: draf.header.pangkat_kedua || f.pangkat_kedua,
+              nip_kedua: draf.header.nip_kedua || f.nip_kedua,
+              lampiran: draf.lampiran.length > 0 ? draf.lampiran.map((l, i) => ({
                 unit_kerja: draf.unit, level: l.level,
                 program: l.program, kegiatan: l.kegiatan, subkegiatan: l.subkegiatan,
                 uraian: l.uraian, indikator: l.indikator, target: l.target, satuan: l.satuan,
                 renaksi_id: l.renaksi_id ?? null, urutan: i, _id: genRowId(),
-              })),
-              anggaran: draf.anggaran.map((a, i) => ({
+              })) : f.lampiran,
+              anggaran: draf.anggaran.length > 0 ? draf.anggaran.map((a, i) => ({
                 unit_kerja: draf.unit, level: a.level,
                 program: a.program, kegiatan: a.kegiatan, subkegiatan: a.subkegiatan,
                 uraian: a.uraian, keterangan_sumber: a.keterangan_sumber,
                 nominal: a.nominal, urutan: i, auto_filled_from_blud: a.auto_filled_from_blud,
                 _id: genRowId(),
-              })),
+              })) : f.anggaran,
             }))
             setBuatOtomatisBuka(false)
             showToast('ok', 'Form terisi — periksa lalu klik Simpan')

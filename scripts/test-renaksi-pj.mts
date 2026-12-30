@@ -81,6 +81,9 @@ console.log('B. Aturan murni PJ')
   ok('B9 peringatan nonaktif, unit lebih dalam, label BLUD tak dipetakan',
     peringatan.some(s => /nonaktif/i.test(s)) && peringatan.some(s => /lebih dalam/i.test(s)) && peringatan.some(s => /peta/i.test(s)), JSON.stringify(peringatan))
   ok('B10 label PJ rapi', labelPj(daftarPj[0]) === 'Budi — Kasubbag (Kabag Umum)')
+  ok('B11 baris kosong tidak dianggap duplikat',
+    cariDuplikatPj({ nama: '', jabatan: '', unit_kerja: '', active: true },
+      [...daftarPj, { ...daftarPj[0], id: 2, nama: '', jabatan: '', unit_kerja: '' }]).length === 0)
 }
 
 console.log('C. Data layer dan API')

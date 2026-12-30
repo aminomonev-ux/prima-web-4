@@ -143,7 +143,7 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
     return () => { cancelled = true; };
   }, [level, selectedYear, notify]);
 
-  // Master PJ global + unit/peta BLUD + seluruh baris tahun ini (untuk pratinjau warisan PJ).
+  // Master PJ global + unit/peta BLUD.
   useEffect(() => {
     const ac = new AbortController();
     void (async () => {
@@ -163,13 +163,22 @@ export default function DataEntryForm({ level, rows, selectedYear, onReload, not
           setMappingBlud(b?.mapping ?? []);
         }
       } catch { /* peringatan unit opsional */ }
+    })();
+    return () => ac.abort();
+  }, [selectedYear]);
+
+  // Seluruh baris tahun ini untuk pratinjau warisan PJ — dimuat ulang saat `rows` berubah
+  // (sesudah Simpan/Reload), agar baris yang baru disimpan langsung terbaca sebagai leluhur.
+  useEffect(() => {
+    const ac = new AbortController();
+    void (async () => {
       try {
         const all = await apiListAll(selectedYear, ac.signal);
         if (!ac.signal.aborted) setSemuaRows(all);
       } catch { /* pratinjau warisan opsional */ }
     })();
     return () => ac.abort();
-  }, [selectedYear]);
+  }, [selectedYear, rows]);
 
   // Status anggaran perubahan tahun ini + daftar sumber dana Master Rekening E-Anggaran (konsep
   // renaksi-pagu-rko §6a). Master hanya bahan pilihan: tanpa akses E-Anggaran daftarnya kosong dan

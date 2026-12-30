@@ -269,6 +269,22 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     drafCek0.lampiran.length === 0 && drafCek0.anggaran.length === 0
     && drafCek1.lampiran.length === 1 && drafCek1.anggaran.length === 1,
     JSON.stringify([drafCek0, drafCek1]))
+
+  // Pagu tanpa sumber dana tidak boleh menghasilkan baris berlabel kosong (tak lolos Zod).
+  const pratinjauTanpaSumber = pratinjauDasar({
+    renaksi: [
+      ra(10, 'sub-kegiatan', {
+        kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+        pagu_rincian: [{ sumber: '', pagu: 1000, pagu_perubahan: null }],
+      }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+  })
+  const drafTanpaSumber = susunDrafPk(pratinjauTanpaSumber, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A19 pagu tanpa sumber dana dilewati dengan peringatan, bukan baris berlabel kosong',
+    drafTanpaSumber.anggaran.length === 0 && drafTanpaSumber.peringatan.some(p => /tanpa sumber dana/i.test(p)),
+    JSON.stringify(drafTanpaSumber))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')

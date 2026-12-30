@@ -72,10 +72,6 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
   }, [muat]);
 
   const unitAktif = useMemo(() => units.filter(u => u.active), [units]);
-  const opsiPjMaster = useMemo<PjMaster[]>(() => rows.map((r, i) => ({
-    id: r.id ?? -(i + 1), nama: r.nama, jabatan: r.jabatan, unit_kerja: r.unit_kerja,
-    nip: r.nip ?? null, blud_pj_label: r.blud_pj_label ?? null, active: r.active,
-  })), [rows]);
 
   function ubah(key: string, patch: Partial<PjInput>) {
     setRows(prev => prev.map(r => r._key === key ? { ...r, ...patch } : r));
@@ -95,23 +91,34 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
   }
 
   function peringatan(r: BarisDraft): string[] {
+    if (!r.nama.trim() || !r.jabatan.trim() || !r.unit_kerja.trim()) return [];
     const pjMaster: PjMaster = {
       id: r.id ?? 0, nama: r.nama, jabatan: r.jabatan, unit_kerja: r.unit_kerja,
       nip: r.nip ?? null, blud_pj_label: r.blud_pj_label ?? null, active: r.active,
     };
+    const lainDaftar: PjMaster[] = rows
+      .filter(x => x._key !== r._key)
+      .map((x, i) => ({
+        id: x.id ?? -(i + 1), nama: x.nama, jabatan: x.jabatan, unit_kerja: x.unit_kerja,
+        nip: x.nip ?? null, blud_pj_label: x.blud_pj_label ?? null, active: x.active,
+      }));
     const dup = cariDuplikatPj(
       { id: r.id, nama: r.nama, jabatan: r.jabatan, unit_kerja: r.unit_kerja, nip: r.nip ?? null, active: r.active },
-      opsiPjMaster,
+      lainDaftar,
     );
-    const lain = peringatanTagPj('sub-kegiatan', pjMaster, unitAktif, mapping);
+    const lain = peringatanTagPj('sub-kegiatan', pjMaster, units, mapping);
     return [...new Set([...dup, ...lain])];
   }
 
   async function simpan() {
     if (!bolehUbah || saving || loading) return;
-    const bermasalah = rows.find(r => peringatan(r).some(w => /duplikat|sudah ada|NIP sudah/i.test(w)));
+    const polaBlokir = /duplikat|sudah ada|NIP sudah|tidak ada di Master Unit Kerja/i;
+    const bermasalah = rows
+      .map(r => ({ warn: peringatan(r) }))
+      .find(x => x.warn.some(w => polaBlokir.test(w)));
     if (bermasalah) {
-      notify(`${peringatan(bermasalah)[0]} Perbaiki dulu sebelum menyimpan.`, 'error');
+      const pesan = bermasalah.warn.find(w => polaBlokir.test(w)) ?? bermasalah.warn[0];
+      notify(`${pesan} Perbaiki dulu sebelum menyimpan.`, 'error');
       return;
     }
     const kosong = rows.find(r => !r.nama.trim() || !r.jabatan.trim() || !r.unit_kerja.trim());
@@ -235,6 +242,9 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
                             options={[
                               { value: '', label: '— Pilih unit —' },
                               ...opsiUnit.map(u => ({ value: u.nama_unit, label: unitLabel(u) })),
+                              ...(r.unit_kerja && !opsiUnit.some(u => u.nama_unit === r.unit_kerja)
+                                ? [{ value: r.unit_kerja, label: `${r.unit_kerja} (tidak dikenali)` }]
+                                : []),
                             ]}
                             onChange={v => ubah(r._key, { unit_kerja: v, blud_pj_label: '' })}
                             disabled={!bolehUbah}

@@ -142,24 +142,34 @@ export default function BuatOtomatisModal({
     })
   }
 
+  const entitasLevel = useMemo(() => {
+    if (!pratinjau) return []
+    const peta = new Map<string, { key: string; nama: string }>()
+    for (const k of pratinjau.klasifikasi) {
+      if (k.level_pk != null && k.level_pk !== pratinjau.level) continue
+      const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
+      const boleh = !hilang && (
+        k.status === 'cocok'
+        || (k.status === 'perlu_dicek' && ikut.has(Number(k.renaksi_id)))
+      )
+      if (!boleh || peta.has(k.entitas_key)) continue
+      peta.set(k.entitas_key, { key: k.entitas_key, nama: k.nama })
+    }
+    return [...peta.values()]
+  }, [pratinjau, ikut])
+
+  const penerimaEfektif = useMemo(() => {
+    const cocok = entitasLevel.find(e => e.key === penerima || e.nama === penerima)
+    return cocok?.key ?? ''
+  }, [entitasLevel, penerima])
+
   const draf = useMemo(() => {
     if (!pratinjau) return null
     return susunDrafPk(pratinjau, {
       ikut_perlu_dicek: ikut,
-      penerima_blud: penerima || null,
+      penerima_blud: penerimaEfektif || null,
     })
-  }, [pratinjau, ikut, penerima])
-
-  const entitasLevel = useMemo(() => {
-    if (!pratinjau) return []
-    const peta = new Map<string, { key: string; nama: string; status: string }>()
-    for (const k of pratinjau.klasifikasi) {
-      if (!peta.has(k.entitas_key)) {
-        peta.set(k.entitas_key, { key: k.entitas_key, nama: k.nama, status: k.status })
-      }
-    }
-    return [...peta.values()]
-  }, [pratinjau])
+  }, [pratinjau, ikut, penerimaEfektif])
 
   const perluDicek = useMemo(
     () => (pratinjau ? pratinjau.klasifikasi.filter(k => k.status === 'perlu_dicek') : []),
@@ -291,12 +301,12 @@ export default function BuatOtomatisModal({
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: c.text }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <input type="radio" name="penerima-blud" checked={penerima === ''} onChange={() => setPenerima('')} />
+                      <input type="radio" name="penerima-blud" checked={penerimaEfektif === ''} onChange={() => setPenerima('')} />
                       Tanpa BLUD
                     </label>
                     {entitasLevel.map(e => (
                       <label key={e.key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <input type="radio" name="penerima-blud" checked={penerima === e.key}
+                        <input type="radio" name="penerima-blud" checked={penerimaEfektif === e.key}
                           onChange={() => setPenerima(e.key)} />
                         {e.nama}
                       </label>

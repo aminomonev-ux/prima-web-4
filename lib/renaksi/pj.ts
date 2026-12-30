@@ -113,9 +113,12 @@ const rapikanNip = (s: string | null | undefined): string => {
 
 export function cariDuplikatPj(kandidat: PjInput, daftar: readonly PjMaster[]): string[] {
   const alasan: string[] = []
+  const identitasLengkap = rapikan(kandidat.nama) !== ''
+    && rapikan(kandidat.jabatan) !== '' && rapikan(kandidat.unit_kerja) !== ''
   for (const x of daftar) {
     if (kandidat.id != null && x.id === kandidat.id) continue
-    if (rapikan(kandidat.nama) === rapikan(x.nama)
+    if (identitasLengkap
+      && rapikan(kandidat.nama) === rapikan(x.nama)
       && rapikan(kandidat.jabatan) === rapikan(x.jabatan)
       && rapikan(kandidat.unit_kerja) === rapikan(x.unit_kerja)) {
       alasan.push(`Nama, jabatan, dan unit sudah ada (ID ${x.id}).`)

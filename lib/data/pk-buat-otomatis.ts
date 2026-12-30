@@ -13,7 +13,7 @@ import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
 import { kalimatSumberBlud, versiAwal, type SumberBlud } from '@/lib/pk/nominal-blud'
 import {
-  kunciEntitasBaris, klasifikasiBarisRenaksi,
+  keBarisPagu, LEVEL_RENAKSI, kunciEntitasBaris, klasifikasiBarisRenaksi,
   type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
 import type { BarisProgramPk, BarisSasaranPk } from '@/lib/pk/selaras-renaksi'
@@ -41,20 +41,6 @@ export type HasilPratinjauBuatOtomatis =
 type UnitRingkas = Pick<PkUnitKerja, 'nama_unit' | 'level' | 'atasan_default' | 'active' | 'selectable_as_pertama'>
 
 const LEVELS = ['tujuan', 'sasaran', 'program', 'kegiatan', 'sub-kegiatan'] as const
-const LEVEL_RENAKSI: Record<PkLevel, 'program' | 'kegiatan' | 'sub-kegiatan'> = {
-  program: 'program', kegiatan: 'kegiatan', subkegiatan: 'sub-kegiatan',
-}
-
-function keBarisPagu(r: BarisPkSumber): BarisPagu {
-  return {
-    id: Number(r.id), level: r.level, program: r.program,
-    kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
-    tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
-    induk_indikator_id: r.induk_indikator_id ?? null,
-    anggaran_nominal: r.anggaran_nominal ?? null,
-    pagu_rincian: r.pagu_rincian ?? null,
-  }
-}
 
 function tentukanPenerimaBludBawaan(
   klasifikasi: readonly BarisKlasifikasi[],
@@ -257,7 +243,9 @@ export async function muatPratinjauBuatOtomatis(
   })
 
   const barisPagu = renaksi.map(keBarisPagu)
-  const penerimaBludBawaan = tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, barisPagu)
+  const penerimaBludBawaan = input.penerima_blud !== undefined
+    ? (input.penerima_blud?.trim() || null)
+    : tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, barisPagu)
 
   return {
     ok: true,

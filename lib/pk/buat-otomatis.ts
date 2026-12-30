@@ -119,7 +119,7 @@ type UnitUji = {
 }
 
 const TINGKAT_UNIT: Record<LevelPk, number> = { program: 2, kegiatan: 3, subkegiatan: 4 }
-const LEVEL_RENAKSI: Record<LevelPk, BarisPjHierarki['level']> = {
+export const LEVEL_RENAKSI: Record<LevelPk, BarisPjHierarki['level']> = {
   program: 'program', kegiatan: 'kegiatan', subkegiatan: 'sub-kegiatan',
 }
 const LABEL_PK: Record<LevelPk, string> = {
@@ -318,14 +318,16 @@ export function klasifikasiBarisRenaksi(input: {
   return out
 }
 
-const keBarisPagu = (r: BarisPkSumber): BarisPagu => ({
-  id: Number(r.id), level: r.level, program: r.program,
-  kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
-  tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
-  induk_indikator_id: r.induk_indikator_id ?? null,
-  anggaran_nominal: r.anggaran_nominal ?? null,
-  pagu_rincian: r.pagu_rincian ?? null,
-})
+export function keBarisPagu(r: BarisPkSumber): BarisPagu {
+  return {
+    id: Number(r.id), level: r.level, program: r.program,
+    kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
+    tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
+    induk_indikator_id: r.induk_indikator_id ?? null,
+    anggaran_nominal: r.anggaran_nominal ?? null,
+    pagu_rincian: r.pagu_rincian ?? null,
+  };
+}
 
 const kosongPagu = (): Pagu => ({ total: 0, perSumber: [] })
 
@@ -357,7 +359,7 @@ function sumberLampiranRenaksi(
     const label = levelPk === 'program' ? oP : levelPk === 'kegiatan' ? oK : oS
     out.push({
       level: levelPk,
-      program: levelPk === 'program' ? oP : oP,
+      program: oP,
       kegiatan: levelPk === 'program' ? null : oK,
       subkegiatan: levelPk === 'subkegiatan' ? oS : null,
       uraian: label || jalur.subkegiatan || jalur.kegiatan || jalur.program,
@@ -502,6 +504,12 @@ export function susunDrafPk(
       const pesan = `Entitas "${namaEntitas}" tidak punya nominal pagu dan bukan penerima BLUD — dilewati.`
       peringatan.push(pesan)
       for (const k of rowsKlas) dilewati.push({ renaksi_id: Number(k.renaksi_id), alasan: pesan })
+      continue
+    }
+    if (!label) {
+      peringatan.push(
+        `Entitas "${namaEntitas}" hanya punya pagu tanpa sumber dana — baris anggaran dilewati, isi sumber dana manual.`,
+      )
       continue
     }
     if (label.length > 50) {
