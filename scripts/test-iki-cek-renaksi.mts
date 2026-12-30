@@ -721,6 +721,177 @@ if (koneksi) {
       dPucuk?.rhk[0]?.renaksi_id === null && peta.pemilik.get(idSub)?.dokumen_id === hKab.id
       && peta.milikNonPucuk.has(idSub),
       JSON.stringify({ pucuk: dPucuk?.rhk[0]?.renaksi_id, pemilik: peta.pemilik.get(idSub), kab: hKab.id }))
+
+    console.log('\nE. Modul data server — laporan & penerapan (MySQL kotak pasir)')
+    const Cek = await import('../lib/data/iki-cek-renaksi')
+    const idE1 = await tambahRa(T, 'program', 'CEK Program E1', null, null, 'E1 Outcome', 'E1 Indikator')
+    const e1Baris = rhkBaru({ rhk: 'E1 Outcome', indikator: 'E1 Indikator' })[0]
+    e1Baris.aspek_b = 'Progres Positif'; e1Baris.target_tahunan = '9'
+    e1Baris.triwulan = e1Baris.triwulan.map((t, i) => ({ ...t, target_tw: ['1', '1', '1', '1'][i] }))
+    const hE1 = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E1', nip: 'CEK2099-E1', jabatan: 'DIREKTUR', rhk: [e1Baris] })
+    const lapE1 = await Cek.muatLaporanCek(T)
+    const lapDokE1 = lapE1.dokumen.find(d => d.id === hE1)
+    const lapKartuE1 = lapDokE1?.pasangan[0]
+    const lapRenE1 = lapE1.renaksi.find(r => r.renaksi_id === idE1)
+    ok('E1 muatLaporanCek: dokumen sesuai pohon, kartu tertaut, beda terhitung benar',
+      lapE1.tahun === T && !!lapDokE1 && lapDokE1.kedalaman === 0 && lapDokE1.pucuk === true
+      && lapKartuE1?.status === 'beda' && lapKartuE1.renaksi_id === idE1
+      && lapKartuE1.kolom.filter(k => k.beda).length === 6 && lapRenE1?.target_tahunan === '10%',
+      JSON.stringify({ status: lapKartuE1?.status, kolom: lapKartuE1?.kolom.filter(k => k.beda).length, renaksi: lapRenE1 }))
+
+    const idE2Parent = await tambahRa(T, 'program', 'CEK Program E2', null, null, 'E2 Parent Outcome', 'E2 Parent Indikator')
+    const idE2Child = await tambahRa(T, 'kegiatan', 'CEK Program E2', 'CEK Kegiatan E2', null, 'E2 Child Outcome', 'E2 Child Indikator', idE2Parent)
+    const hE2Dir = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E2 Dir', nip: 'CEK2099-E2DIR', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E2 Parent Outcome', indikator: 'E2 Parent Indikator' }) })
+    const e2Row = rhkBaru({ rhk_intervensi: 'E2 Parent Outcome', rhk: 'E2 Child Outcome', indikator: 'E2 Child Indikator' })[0] as unknown as IkiRhk
+    e2Row.aspek_b = 'Progres Positif'; e2Row.target_tahunan = '1'; e2Row.formulasi = 'rumus lama'; e2Row.ekspektasi = 'ekspektasi lama'
+    e2Row.triwulan = e2Row.triwulan.map((t, i) => ({ ...t, target_tw: '1', uraian: `uraian lama ${i + 1}`, target_aksi: 'aksi lama' }))
+    const hE2Child = await buatSimpan({ tahun: T, varian: 'STANDAR', nama: 'CEK2099 E2 Anak', nip: 'CEK2099-E2ANAK', jabatan: 'KASI E2',
+      atasan: hE2Dir, rhk: [e2Row] })
+    const dE2Awal = await D.getDokumen(hE2Child)
+    const resE2 = await Cek.terapkanCek(T, [{ dokumen_id: hE2Child, expected_version: dE2Awal!.version, pilihan: [{ indeks: 0, aksi: 'samakan' }] }], userId)
+    const dE2Baru = await D.getDokumen(hE2Child)
+    const rE2 = dE2Baru?.rhk[0]
+    ok('E2 terapkanCek samakan STANDAR menulis isian, mempertahankan uraian/formulasi, versi naik 1',
+      resE2.hasil[0]?.status === 'berhasil' && resE2.hasil[0].samakan === 1 && resE2.hasil[0].tautkan === 0
+      && dE2Baru?.version === dE2Awal!.version + 1 && rE2?.renaksi_id === idE2Child
+      && rE2.rhk === 'E2 Child Outcome' && rE2.indikator === 'E2 Child Indikator' && rE2.aspek_b === 'Akumulatif'
+      && rE2.target_tahunan === '10%' && rE2.triwulan.map(t => t.target_tw).join(',') === '2%,3%,2%,3%'
+      && rE2.formulasi === 'rumus lama' && rE2.ekspektasi === 'ekspektasi lama' && rE2.rhk_intervensi === 'E2 Parent Outcome'
+      && rE2.triwulan[0]?.uraian === 'uraian lama 1' && rE2.triwulan[0]?.target_aksi === 'aksi lama',
+      JSON.stringify({ hasil: resE2.hasil[0], versi: [dE2Awal?.version, dE2Baru?.version], r: rE2 }))
+
+    const idE3Free = await tambahRa(T, 'program', 'CEK Program E3', null, null, 'E3 Outcome', 'E3 Indikator')
+    const hE3Valid = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E3 Valid', nip: 'CEK2099-E3VALID', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E3 Doc Outcome', indikator: 'E3 Doc Indikator' }) })
+    const dE3Valid = await D.getDokumen(hE3Valid)
+    const resE3Valid = await Cek.terapkanCek(T, [{ dokumen_id: hE3Valid, expected_version: dE3Valid!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE3Free }] }], userId)
+    const dE3ValidBaru = await D.getDokumen(hE3Valid)
+    ok('E3 pilihan manual sah menyimpan renaksi_id hasil pilihan',
+      resE3Valid.hasil[0]?.status === 'berhasil' && resE3Valid.hasil[0].tautkan === 1 && dE3ValidBaru?.rhk[0]?.renaksi_id === idE3Free,
+      JSON.stringify({ hasil: resE3Valid.hasil[0], rid: dE3ValidBaru?.rhk[0]?.renaksi_id }))
+
+    const hE3Invalid = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E3 Invalid', nip: 'CEK2099-E3INV', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E3 Invalid Outcome', indikator: 'E3 Invalid Indikator' }) })
+    const dE3InvAwal = await D.getDokumen(hE3Invalid)
+    const tangkapPilihan = async (fn: () => Promise<unknown>) => {
+      try { await fn(); return null } catch (err) { return err }
+    }
+    const errTahun = await tangkapPilihan(() => Cek.terapkanCek(T, [{ dokumen_id: hE3Invalid, expected_version: dE3InvAwal!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idSama }] }], userId))
+    const dE3InvSetelahTahun = await D.getDokumen(hE3Invalid)
+    const errMilik = await tangkapPilihan(() => Cek.terapkanCek(T, [{ dokumen_id: hE3Invalid, expected_version: dE3InvAwal!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE2Parent }] }], userId))
+    const dE3InvSetelahMilik = await D.getDokumen(hE3Invalid)
+    const hE3Anak = await buatSimpan({ tahun: T, varian: 'STANDAR', nama: 'CEK2099 E3 Anak', nip: 'CEK2099-E3ANAK', jabatan: 'KASI E3', atasan: hE2Dir,
+      rhk: rhkBaru({ rhk_intervensi: 'E2 Parent Outcome', rhk: 'E3 Child Outcome', indikator: 'E3 Child Indikator' }) })
+    const dE3AnakAwal = await D.getDokumen(hE3Anak)
+    const errTingkat = await tangkapPilihan(() => Cek.terapkanCek(T, [{ dokumen_id: hE3Anak, expected_version: dE3AnakAwal!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE2Parent }] }], userId))
+    const dE3AnakSetelah = await D.getDokumen(hE3Anak)
+    const idE3Dua = await tambahRa(T, 'program', 'CEK Program E3 Dua', null, null, 'E3 Dua Outcome', 'E3 Dua Indikator')
+    const hE3A = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E3 A', nip: 'CEK2099-E3A', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E3 A Outcome', indikator: 'E3 A Indikator' }) })
+    const hE3B = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E3 B', nip: 'CEK2099-E3B', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E3 B Outcome', indikator: 'E3 B Indikator' }) })
+    const [dE3A, dE3B] = [await D.getDokumen(hE3A), await D.getDokumen(hE3B)]
+    const errDua = await tangkapPilihan(() => Cek.terapkanCek(T, [
+      { dokumen_id: hE3A, expected_version: dE3A!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE3Dua }] },
+      { dokumen_id: hE3B, expected_version: dE3B!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE3Dua }] },
+    ], userId))
+    const [dE3ASetelah, dE3BSetelah] = [await D.getDokumen(hE3A), await D.getDokumen(hE3B)]
+    ok('E3 pilihan manual tidak sah → PilihanTidakSahError dan TIDAK ADA dokumen berubah',
+      errTahun instanceof Cek.PilihanTidakSahError && errMilik instanceof Cek.PilihanTidakSahError
+      && errTingkat instanceof Cek.PilihanTidakSahError && errDua instanceof Cek.PilihanTidakSahError
+      && dE3InvSetelahTahun?.version === dE3InvAwal!.version && dE3InvSetelahTahun.rhk[0]?.renaksi_id === null
+      && dE3InvSetelahMilik?.version === dE3InvAwal!.version && dE3InvSetelahMilik.rhk[0]?.renaksi_id === null
+      && dE3AnakSetelah?.version === dE3AnakAwal!.version && dE3AnakSetelah.rhk[0]?.renaksi_id === null
+      && dE3ASetelah?.version === dE3A!.version && dE3ASetelah.rhk[0]?.renaksi_id === null
+      && dE3BSetelah?.version === dE3B!.version && dE3BSetelah.rhk[0]?.renaksi_id === null,
+      JSON.stringify({ errTahun: errTahun instanceof Error ? errTahun.message : null, errMilik: errMilik instanceof Error ? errMilik.message : null,
+        errTingkat: errTingkat instanceof Error ? errTingkat.message : null, errDua: errDua instanceof Error ? errDua.message : null }))
+
+    const idE4A = await tambahRa(T, 'program', 'CEK Program E4 A', null, null, 'E4 A Outcome', 'E4 A Indikator')
+    const idE4B = await tambahRa(T, 'program', 'CEK Program E4 B', null, null, 'E4 B Outcome', 'E4 B Indikator')
+    const hE4Final = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E4 Final', nip: 'CEK2099-E4FINAL', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E4 Final Outcome', indikator: 'E4 Final Indikator' }) })
+    const hE4Draft = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E4 Draft', nip: 'CEK2099-E4DRAFT', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E4 Draft Outcome', indikator: 'E4 Draft Indikator' }) })
+    const dE4FinalV0 = await D.getDokumen(hE4Final)
+    await D.finalizeDokumen(hE4Final, dE4FinalV0!.version, userId)
+    const dE4Final = await D.getDokumen(hE4Final)
+    const dE4Draft = await D.getDokumen(hE4Draft)
+    const resE4 = await Cek.terapkanCek(T, [
+      { dokumen_id: hE4Final, expected_version: dE4Final!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE4A }] },
+      { dokumen_id: hE4Draft, expected_version: dE4Draft!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE4B }] },
+    ], userId)
+    const dE4FinalBaru = await D.getDokumen(hE4Final)
+    const dE4DraftBaru = await D.getDokumen(hE4Draft)
+    ok('E4 dokumen FINAL → terkunci tanpa perubahan; dokumen lain tetap berhasil',
+      resE4.hasil[0]?.status === 'terkunci' && resE4.hasil[1]?.status === 'berhasil'
+      && dE4FinalBaru?.version === dE4Final!.version && dE4FinalBaru.status === 'FINAL' && dE4FinalBaru.rhk[0]?.renaksi_id === null
+      && dE4DraftBaru?.version === dE4Draft!.version + 1 && dE4DraftBaru.rhk[0]?.renaksi_id === idE4B,
+      JSON.stringify({ hasil: resE4.hasil, final: dE4FinalBaru?.rhk[0]?.renaksi_id, draft: dE4DraftBaru?.rhk[0]?.renaksi_id }))
+
+    const idE5 = await tambahRa(T, 'program', 'CEK Program E5', null, null, 'E5 Outcome', 'E5 Indikator')
+    const hE5 = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E5', nip: 'CEK2099-E5', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E5 Doc Outcome', indikator: 'E5 Doc Indikator' }) })
+    const dE5V1 = await D.getDokumen(hE5)
+    const inpE5 = Cek.inputSimpanDari(dE5V1 as unknown as Parameters<typeof Cek.inputSimpanDari>[0], {}, dE5V1!.version)
+    await D.saveDokumen(hE5, { ...inpE5, ikhtisar: 'diubah' }, userId)
+    const dE5V2 = await D.getDokumen(hE5)
+    const resE5Basi = await Cek.terapkanCek(T, [{ dokumen_id: hE5, expected_version: dE5V1!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE5 }] }], userId)
+    const dE5SetelahBasi = await D.getDokumen(hE5)
+    const resE5Segar = await Cek.terapkanCek(T, [{ dokumen_id: hE5, expected_version: dE5V2!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE5 }] }], userId)
+    const dE5Baru = await D.getDokumen(hE5)
+    ok('E5 expected_version basi → bentrok tanpa perubahan; versi segar dipakai saveDokumen',
+      resE5Basi.hasil[0]?.status === 'bentrok' && resE5Basi.hasil[0].version === dE5V2!.version
+      && dE5SetelahBasi?.version === dE5V2!.version && dE5SetelahBasi.ikhtisar === 'diubah' && dE5SetelahBasi.rhk[0]?.renaksi_id === null
+      && resE5Segar.hasil[0]?.status === 'berhasil' && dE5Baru?.version === dE5V2!.version + 1 && dE5Baru.rhk[0]?.renaksi_id === idE5,
+      JSON.stringify({ basi: resE5Basi.hasil[0], segar: resE5Segar.hasil[0], v: [dE5V1?.version, dE5V2?.version, dE5Baru?.version] }))
+
+    const idE6Induk = await tambahRa(T, 'program', 'CEK Program E6 Induk', null, null, 'E6 Parent Outcome', 'E6 Parent Indikator')
+    const idE6 = await tambahRa(T, 'kegiatan', 'CEK Program E6 Induk', 'CEK Kegiatan E6', null, 'E6 Outcome', 'E6 Indikator', idE6Induk)
+    const hE6Induk = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E6 Induk', nip: 'CEK2099-E6INDUK', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E6 Parent Outcome', indikator: 'E6 Parent Indikator' }) })
+    const tDasarE6 = tabelSeperti('STANDAR')
+    const hIsiE6 = isiDariImpor(tDasarE6 as unknown as BentukBerperan, [{
+      rhk_intervensi: 'E6 Parent Outcome', rhk: 'E6 Outcome', indikator: 'E6 Indikator', cara_hitung: 'Akumulatif', target_tahunan: '9', tw: ['1', '1', '1', '1'],
+    }], 100)
+    if (!hIsiE6.ok) throw new Error('E6 isi tabel gagal: ' + hIsiE6.pesan)
+    const tE6 = bacaTabelCustom({ ...tDasarE6, ...hIsiE6.bentuk })
+    const hE6 = await buatSimpan({ tahun: T, varian: 'CUSTOM', nama: 'CEK2099 E6 Custom', nip: 'CEK2099-E6', jabatan: 'DIREKTUR',
+      atasan: hE6Induk, tabel_custom: tE6 })
+    const dE6Awal = await D.getDokumen(hE6)
+    const resE6 = await Cek.terapkanCek(T, [{ dokumen_id: hE6, expected_version: dE6Awal!.version, pilihan: [{ indeks: 0, aksi: 'samakan' }] }], userId)
+    const dE6Baru = await D.getDokumen(hE6)
+    const tE6Baru = bacaTabelCustom(dE6Baru?.tabel_custom)
+    const itemE6 = itemDariTabel(tE6Baru)[0]
+    const kolRhkE6 = tE6Baru.peran.rhk
+    const dokE6Cek = (await D.bacaDokCekTahun(T)).find(d => d.id === hE6)
+    const raE6Cek = await R.bacaRenaksiUntukIki(T)
+    const petaE6 = petaPemakaianBaris(await D.bacaDokCekTahun(T), raE6Cek)
+    const hE6Lain = await buatSimpan({ tahun: T, varian: 'DIREKTUR', nama: 'CEK2099 E6 Lain', nip: 'CEK2099-E6LAIN', jabatan: 'DIREKTUR',
+      rhk: rhkBaru({ rhk: 'E6 Lain Outcome', indikator: 'E6 Lain Indikator' }) })
+    const dE6LainAwal = await D.getDokumen(hE6Lain)
+    const errE6Lain = await tangkapPilihan(() => Cek.terapkanCek(T, [{ dokumen_id: hE6Lain, expected_version: dE6LainAwal!.version, pilihan: [{ indeks: 0, aksi: 'tautkan', renaksi_id: idE6 }] }], userId))
+    const dE6LainSetelah = await D.getDokumen(hE6Lain)
+    const peranTidakLengkap = { ...tE6.peran } as Record<string, number>
+    delete peranTidakLengkap.rhk; delete peranTidakLengkap.indikator
+    const tE6Tanpa = bacaTabelCustom({ ...tE6, peran: peranTidakLengkap })
+    const hE6Tanpa = await buatSimpan({ tahun: T, varian: 'CUSTOM', nama: 'CEK2099 E6 Tanpa', nip: 'CEK2099-E6TANPA', jabatan: 'DIREKTUR', tabel_custom: tE6Tanpa })
+    const dE6TanpaAwal = await D.getDokumen(hE6Tanpa)
+    const tabelTanpaAwal = JSON.stringify(bacaTabelCustom(dE6TanpaAwal?.tabel_custom).rows)
+    const errE6Tanpa = await tangkapPilihan(() => Cek.terapkanCek(T, [{ dokumen_id: hE6Tanpa, expected_version: dE6TanpaAwal!.version, pilihan: [{ indeks: 0, aksi: 'samakan' }] }], userId))
+    const dE6TanpaBaru = await D.getDokumen(hE6Tanpa)
+    ok('E6 CUSTOM berperan lengkap: samakan menulis sel + rid anchor, terbaca pemakaian; CUSTOM tanpa peran tidak berubah',
+      resE6.hasil[0]?.status === 'berhasil' && resE6.hasil[0].samakan === 1
+      && dE6Baru?.version === dE6Awal!.version + 1 && itemE6?.renaksi_id === idE6
+      && itemE6.target_tahunan === '10%' && itemE6.tw.join(',') === '2%,3%,2%,3%'
+      && (kolRhkE6 !== undefined && tE6Baru.rows[itemE6.baris - 1]?.[kolRhkE6]?.rid === idE6)
+      && dokE6Cek?.kartu[0]?.renaksi_id === idE6 && petaE6.pemilik.get(idE6)?.dokumen_id === hE6
+      && errE6Lain instanceof Cek.PilihanTidakSahError && dE6LainSetelah?.version === dE6LainAwal!.version && dE6LainSetelah.rhk[0]?.renaksi_id === null
+      && errE6Tanpa instanceof Cek.PilihanTidakSahError && dE6TanpaBaru?.version === dE6TanpaAwal!.version
+      && JSON.stringify(bacaTabelCustom(dE6TanpaBaru?.tabel_custom).rows) === tabelTanpaAwal,
+      JSON.stringify({ hasil: resE6.hasil[0], item: itemE6, dok: dokE6Cek?.kartu[0], pemilik: petaE6.pemilik.get(idE6),
+        errLain: errE6Lain instanceof Error ? errE6Lain.message : null, errTanpa: errE6Tanpa instanceof Error ? errE6Tanpa.message : null }))
   } finally {
     await bersih()
     await k.end()
