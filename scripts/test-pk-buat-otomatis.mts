@@ -304,5 +304,36 @@ console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
   ok('B9 event audit PK_BUAT_OTOMATIS_PREVIEW terdaftar', auditSrc.includes("'PK_BUAT_OTOMATIS_PREVIEW'"))
 }
 
+console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
+{
+  const modalPath = 'app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx'
+  const formPath = 'app/(dashboard)/perjanjian-kinerja/form/form-client.tsx'
+  const modalSrc = existsSync(modalPath) ? readFileSync(modalPath, 'utf8') : ''
+  const formSrc = existsSync(formPath) ? readFileSync(formPath, 'utf8') : ''
+  const tanpaKomentar = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  const modalKode = tanpaKomentar(modalSrc)
+
+  ok('C1 modal ada dan memanggil endpoint buat-otomatis + memakai susunDrafPk',
+    modalSrc !== '' && /\/api\/perjanjian-kinerja\/buat-otomatis/.test(modalSrc) && /susunDrafPk\(/.test(modalSrc))
+  ok('C2 modal menampilkan "Perlu dicek" dan centang bawaan kosong',
+    /Perlu dicek/.test(modalSrc) && /useState<Set<number>>\(\(\) => new Set\(\)\)/.test(modalSrc)
+    && /ikut_perlu_dicek/.test(modalSrc))
+  ok('C3 modal memakai PrimaButton, tanpa POST/PATCH sendiri, tanpa window.alert/confirm',
+    /PrimaButton/.test(modalSrc) && !/method\s*:\s*['"](POST|PATCH|PUT|DELETE)['"]/.test(modalKode)
+    && !/window\.(alert|confirm)\s*\(/.test(modalSrc))
+  ok('C4 modal tidak memakai atribut title= native',
+    modalSrc !== '' && !/\btitle\s*=/.test(modalKode))
+
+  ok('C5 form-client memasang tombol Buat otomatis hanya saat form baru & bolehUbah',
+    /BuatOtomatisModal/.test(formSrc) && /form\.id === null && bolehUbah/.test(formSrc)
+    && /Buat otomatis/.test(formSrc))
+  ok('C6 form-client onTerapkan mengisi header, lampiran, anggaran dengan _id & urutan',
+    /onTerapkan/.test(formSrc) && /unit_pertama:\s*draf\.unit/.test(formSrc)
+    && /genRowId\(\)/.test(formSrc) && /urutan:\s*i/.test(formSrc)
+    && /Form terisi — periksa lalu klik Simpan/.test(formSrc))
+  ok('C7 form-client tidak memakai window.alert/confirm baru',
+    !/window\.(alert|confirm)\s*\(/.test(formSrc))
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => '  - ' + g).join('\n')); process.exit(1) }
