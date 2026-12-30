@@ -217,7 +217,7 @@ export async function getRhkAtasan(dokumenId: number): Promise<RhkAtasanHasil | 
 export async function bacaDokCekTahun(tahun: string, q: Penanya = sql): Promise<DokCek[]> {
   type CekDokRow = {
     id: number; tahun: string; varian: IkiVarian; jenis: 'MURNI' | 'PERUBAHAN'; nama: string; nip: string; jabatan: string;
-    status: 'DRAFT' | 'FINAL'; atasan_dokumen_id: number | null; tabel_custom: unknown;
+    status: 'DRAFT' | 'FINAL'; version: number; atasan_dokumen_id: number | null; tabel_custom: unknown;
   };
   type CekRhkRow = {
     id: number; dokumen_id: number; no_urut: number; rhk_intervensi: string | null; rhk: string; aspek_a: string;
@@ -225,7 +225,7 @@ export async function bacaDokCekTahun(tahun: string, q: Penanya = sql): Promise<
     formulasi: string | null; ekspektasi: string | null; renaksi_id: number | null; atasan_rhk_id: number | null; urutan: number;
   };
   const docs = (await q`
-    SELECT id, tahun, varian, jenis, nama, nip, jabatan, status, atasan_dokumen_id, tabel_custom
+    SELECT id, tahun, varian, jenis, nama, nip, jabatan, status, version, atasan_dokumen_id, tabel_custom
     FROM iki_dokumen WHERE tahun = ${tahun}
   `) as unknown as CekDokRow[];
   if (!docs.length) return [];
@@ -295,11 +295,13 @@ export async function bacaDokCekTahun(tahun: string, q: Penanya = sql): Promise<
       }
       const k = kartuCekDariTabel(tabel as BentukBerperan);
       const pucuk = info.pucuk || (tabel.ttd === 'DIREKTUR' && indukId == null);
-      return { id, tahun: String(d.tahun), varian: 'CUSTOM', status, pucuk, kedalaman: info.kedalaman, induk_id: indukId, customLengkap: k.lengkap, kartu: k.kartu };
+      return { id, tahun: String(d.tahun), varian: 'CUSTOM', status, pucuk, kedalaman: info.kedalaman, induk_id: indukId, customLengkap: k.lengkap, kartu: k.kartu,
+        nama: d.nama, nip: d.nip, jabatan: d.jabatan, jenis: d.jenis, version: Number(d.version) };
     }
     return {
       id, tahun: String(d.tahun), varian: d.varian, status, pucuk: info.pucuk,
       kedalaman: info.kedalaman, induk_id: indukId, customLengkap: true,
+      nama: d.nama, nip: d.nip, jabatan: d.jabatan, jenis: d.jenis, version: Number(d.version),
       kartu: kartuCekDariRhk(rhkByDok.get(id) ?? []),
     };
   });

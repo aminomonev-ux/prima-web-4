@@ -39,6 +39,12 @@ export interface DokCek {
   induk_id: number | null;
   customLengkap: boolean;
   kartu: readonly KartuCek[];
+  /** Keterangan dokumen untuk tampilan laporan (opsional di data murni/uji). */
+  nama?: string;
+  nip?: string;
+  jabatan?: string;
+  jenis?: 'MURNI' | 'PERUBAHAN';
+  version?: number;
 }
 
 export type StatusKartu =

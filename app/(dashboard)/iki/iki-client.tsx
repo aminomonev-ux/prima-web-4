@@ -16,6 +16,7 @@ import { stripGolongan } from '@/lib/iki/layout';
 import { susunPohon, ringkasPohon, saringPohon, dokumenZip, jalurZip, type BarisPohon, type JenisIki } from '@/lib/iki/beranda';
 import ImportIkiModal from './ImportIkiModal';
 import CakupanRenaksi from './CakupanRenaksi';
+import CekRenaksiPanel from './CekRenaksiPanel';
 import PohonIki, { type AksiPohon } from './PohonIki';
 import { pejabatOptionValue, resolvePejabat, nameInitials, labelJumlahIsi } from './_lib/types';
 import type { IkiJenisDokumen, IkiListRow, IkiTemplat, IkiVarian, PejabatSuggest } from './_lib/types';
@@ -57,6 +58,7 @@ export default function IkiClient({ username, role, themePreference, initialRows
   const [rows, setRows] = useState<IkiListRow[]>(initialRows);
   const [showCreate, setShowCreate] = useState(false);
   const [showImportExcel, setShowImportExcel] = useState(false);
+  const [cekOpen, setCekOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<FormBuat>({
     tahun: tahunSekarang, varian: 'STANDAR', jenis: 'MURNI', nama: '', nip: '', jabatan: '', pangkat: '', templat_id: null, bentuk_awal: 'STANDAR',
@@ -585,6 +587,10 @@ export default function IkiClient({ username, role, themePreference, initialRows
                     {sibuk === SIBUK_SEMUA ? 'Menyalin…' : `Salin semua dari ${pohon.sumber} (${pohon.rencana.length})`}
                   </PrimaButton>
                 )}
+                <PrimaButton variant="purple" size="sm" iconLeft={<ClipboardCheck size={14} />}
+                  onClick={() => setCekOpen(true)}>
+                  Cek isian vs Renaksi {tahun}
+                </PrimaButton>
                 {view === 'pohon' && adaBawahan && !search && (
                   <span className="iki-plipat-semua">
                     <button type="button" className="iki-act kecil" aria-label="Lipat semua" data-tooltip="Lipat semua" data-tooltip-pos="above"
@@ -654,6 +660,8 @@ export default function IkiClient({ username, role, themePreference, initialRows
           { icon: <RefreshCw size={17} />, label: 'Muat Ulang', onClick: () => void load() },
         ]}
       />
+
+      {cekOpen && <CekRenaksiPanel tahun={tahun} role={role} onClose={() => setCekOpen(false)} />}
 
       {showImportExcel && (
         <ImportIkiModal

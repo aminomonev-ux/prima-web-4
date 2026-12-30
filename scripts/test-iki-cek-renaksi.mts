@@ -936,6 +936,49 @@ ok('F4 PilihanTidakSahError → 400 PILIHAN_TIDAK_SAH; konflik/final ditangani h
   && !srcPost.includes('IkiVersionConflictError') && !srcPost.includes('IkiFinalError')
   && srcDataCek.includes('err instanceof IkiVersionConflictError') && srcDataCek.includes('err instanceof IkiFinalError'))
 
+console.log('\nG. UI panel cek Renaksi — Opsi 1 laporan (statis)')
+const srcIkiClient = readFileSync(new URL('../app/(dashboard)/iki/iki-client.tsx', import.meta.url), 'utf8')
+const srcPanel = readFileSync(new URL('../app/(dashboard)/iki/CekRenaksiPanel.tsx', import.meta.url), 'utf8')
+const srcLap = readFileSync(new URL('../app/(dashboard)/iki/_components/CekRenaksiLaporan.tsx', import.meta.url), 'utf8')
+const srcPicker = readFileSync(new URL('../app/(dashboard)/iki/_components/PilihBarisRenaksi.tsx', import.meta.url), 'utf8')
+const srcKlien = readFileSync(new URL('../app/(dashboard)/iki/_lib/cek-renaksi-klien.ts', import.meta.url), 'utf8')
+const srcGlobals = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8')
+ok('G1 iki-client memuat tombol Cek isian vs Renaksi dan CekRenaksiPanel',
+  srcIkiClient.includes("import CekRenaksiPanel from './CekRenaksiPanel'")
+  && srcIkiClient.includes('Cek isian vs Renaksi {tahun}')
+  && srcIkiClient.includes('cekOpen && <CekRenaksiPanel tahun={tahun} role={role}')
+  && srcIkiClient.includes('const [cekOpen, setCekOpen] = useState(false)'))
+ok('G2 CekRenaksiPanel memanggil /api/iki/cek-renaksi?tahun= dan memisahkan res.json() dalam try/catch',
+  srcPanel.includes('/api/iki/cek-renaksi?tahun=')
+  && /try\s*\{\s*json = await res\.json\(\);\s*\}\s*catch/.test(srcPanel)
+  && /try\s*\{[\s\S]*?await fetch\(/.test(srcPanel)
+  && srcPanel.includes('muatLaporan') === false && srcPanel.includes('api/iki/cek-renaksi/terapkan') === false)
+ok('G3 CekRenaksiLaporan memakai confirmDialog, toast, PrimaButton; tanpa window.confirm/alert/title=',
+  srcLap.includes('confirmDialog') && srcLap.includes('toast.') && srcLap.includes('PrimaButton')
+  && srcLap.includes('confirmDialog({') && !srcLap.includes('window.confirm') && !srcLap.includes('window.alert')
+  && !/\balert\(/.test(srcLap) && !/\btitle=/.test(srcLap)
+  && srcPicker.includes('PrimaButton') && !srcPicker.includes('window.confirm') && !/\btitle=/.test(srcPicker))
+ok('G4 Batalkan final hanya di balik bolehBatalkanFinal dan memanggil DELETE /api/iki/<id>/finalize',
+  srcLap.includes('bolehBatalkanFinal &&') && srcLap.includes('Batalkan final')
+  && srcLap.includes('batalFinalDokumen(doc.id)')
+  && srcKlien.includes("fetch(`/api/iki/${id}/finalize`, { method: 'DELETE' })"))
+ok('G5 picker hanya menawarkan kartu.calon, menolak terpakai, pilihan manual mengirim renaksi_id',
+  srcPicker.includes('kartu.calon.includes(r.renaksi_id)') && srcPicker.includes('terpakai.has(r.renaksi_id)')
+  && srcPicker.includes('disabled={dipakai}') && srcPicker.includes('onPilih(pilihan)')
+  && srcLap.includes('renaksi_id: manualId') && srcLap.includes('const pemilik = useMemo') && srcLap.includes('peta.set')
+  && srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'")
+  && srcDataCek.includes('sahPilihanManual('))
+const blokCek = (() => {
+  const a = srcGlobals.indexOf('/* iki-cek mulai')
+  const b = srcGlobals.indexOf('/* iki-cek selesai */')
+  return a >= 0 && b > a ? srcGlobals.slice(a, b) : ''
+})()
+ok('G6 blok .iki-cek-* di globals.css tidak memuat hex baru',
+  blokCek.length > 0 && blokCek.includes('.iki-cek-panel') && !/#[0-9a-f]{6}/i.test(blokCek))
+ok('G7 PilihBarisRenaksi dipakai di tampilan Laporan (komponen sama untuk PerDokumen)',
+  srcLap.includes("import PilihBarisRenaksi from './PilihBarisRenaksi'")
+  && srcLap.includes('<PilihBarisRenaksi') && srcPicker.includes('kartu.calon.includes'))
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => `  - ${g}`).join('\n')); process.exit(1) }
 process.exit(0)
