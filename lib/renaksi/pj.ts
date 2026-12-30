@@ -33,6 +33,10 @@ export interface BarisPjHierarki {
   sasaran?: string | null
   induk_indikator_id: number | null
   pj_id: number | null
+  /** Teks outcome Renaksi — dipakai pencocokan entitas dengan Master Sasaran PK. */
+  outcome_program?: string | null
+  outcome_kegiatan?: string | null
+  outcome_sub_kegiatan?: string | null
 }
 
 export interface PjEfektif {

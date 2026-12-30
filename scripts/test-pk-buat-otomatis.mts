@@ -1,0 +1,275 @@
+#!/usr/bin/env npx tsx
+// scripts/test-pk-buat-otomatis.mts — uji modul murni + server Buat otomatis Form PK.
+// Jalankan: npx tsx scripts/test-pk-buat-otomatis.mts
+import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+
+let lulus = 0
+const gagal: string[] = []
+function ok(nama: string, syarat: unknown, ket = '') {
+  if (syarat) { lulus++; console.log(`  ok  ${nama}`) }
+  else { gagal.push(nama); console.log(`FAIL  ${nama}${ket ? ' — ' + ket : ''}`) }
+}
+
+console.log('A. Klasifikasi, lampiran, dan anggaran murni')
+{
+  const {
+    kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk,
+  } = await import('../lib/pk/buat-otomatis')
+  type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
+
+  type UnitUji = { nama_unit: string; level: 'program' | 'kegiatan' | 'subkegiatan'; atasan_default: string | null; active: boolean }
+  const units: UnitUji[] = [
+    { nama_unit: 'Wadir', level: 'program', atasan_default: null, active: true },
+    { nama_unit: 'Program A', level: 'program', atasan_default: 'Wadir', active: true },
+    { nama_unit: 'Kegiatan A', level: 'kegiatan', atasan_default: 'Program A', active: true },
+    { nama_unit: 'Sub A', level: 'subkegiatan', atasan_default: 'Kegiatan A', active: true },
+    { nama_unit: 'Cabang X', level: 'program', atasan_default: null, active: true },
+  ]
+  const pj = [
+    { id: 1, nama: 'Budi', jabatan: 'Kabag', unit_kerja: 'Wadir', nip: null, blud_pj_label: null, active: true },
+    { id: 2, nama: 'Ani', jabatan: 'Kasubbag', unit_kerja: 'Wadir', nip: null, blud_pj_label: null, active: true },
+    { id: 3, nama: 'Citra', jabatan: 'Kabag', unit_kerja: 'Program A', nip: null, blud_pj_label: null, active: true },
+    { id: 4, nama: 'Dedi', jabatan: 'Kabag', unit_kerja: 'Cabang X', nip: null, blud_pj_label: null, active: true },
+    { id: 5, nama: 'Eka', jabatan: 'Kabag', unit_kerja: 'Program A', nip: null, blud_pj_label: null, active: false },
+    { id: 6, nama: 'Fajar', jabatan: 'Kasubbag', unit_kerja: 'Sub A', nip: null, blud_pj_label: null, active: true },
+  ]
+  const masterProgram = [
+    { program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: 'Sub A', level: 'subkegiatan' as const },
+    { program: 'Program A', kegiatan: 'Kegiatan A', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'Program A', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    { program: 'Program Atasan', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    { program: 'Program Cabang', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    { program: 'Program Konflik', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    { program: 'Program Tanpa', kegiatan: null, subkegiatan: null, level: 'program' as const },
+  ]
+  const barisSasaran = (program: string) => ({
+    program, indikator_program: `Indikator ${program}`, target_program: '100', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+  })
+  const masterSasaran = ['Program A', 'Program Atasan', 'Program Cabang', 'Program Konflik', 'Program Tanpa'].map(barisSasaran)
+
+  const b = (id: number, level: BarisPjHierarki['level'], x: Partial<BarisPjHierarki> = {}): BarisPjHierarki => ({
+    id, level, program: `Program ${id}`, kegiatan: null, sub_kegiatan: null,
+    tujuan: null, sasaran: null, induk_indikator_id: null, pj_id: null, ...x,
+  })
+  const rowsPj: BarisPjHierarki[] = [
+    b(1, 'tujuan', { program: 'Tujuan X', pj_id: 1 }),
+    b(2, 'sasaran', { program: 'Sasaran X', tujuan: 'Tujuan X', pj_id: 2 }),
+    b(101, 'sasaran', { program: 'Sasaran X', tujuan: 'Tujuan X', pj_id: 1 }),
+    b(3, 'program', { program: 'Program A', sasaran: 'Sasaran Aman', pj_id: 3 }),
+    b(4, 'program', { program: 'Program Atasan', sasaran: 'Sasaran Aman', pj_id: 1 }),
+    b(5, 'program', { program: 'Program Cabang', sasaran: 'Sasaran Aman', pj_id: 4 }),
+    b(6, 'program', { program: 'Program Tanpa', sasaran: 'Sasaran Aman', pj_id: null }),
+    b(7, 'program', { program: 'Program Hilang', sasaran: 'Sasaran Aman', pj_id: 3 }),
+    b(8, 'program', { program: 'Program Konflik', sasaran: 'Sasaran X', pj_id: null }),
+    b(9, 'program', { program: 'Program A', sasaran: 'Sasaran Aman', pj_id: 6 }),
+    b(10, 'program', { program: 'Program A', sasaran: 'Sasaran Aman', pj_id: 5 }),
+  ]
+  const kl = klasifikasiBarisRenaksi({
+    rows: rowsPj, pj, units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram, masterSasaran,
+  })
+  const oleh = (id: number) => kl.find(x => x.renaksi_id === id)
+  ok('A1 hanya baris level PK yang sesuai level unit diklasifikasikan',
+    kl.length === 8 && kl.every(x => x.level === 'program') && !oleh(1) && !oleh(2), JSON.stringify(kl.map(x => x.renaksi_id)))
+  ok('A2 unit PJ = unit terpilih → cocok',
+    oleh(3)?.status === 'cocok' && oleh(3)?.unit_pj === 'Program A' && oleh(3)?.milik_subunit == null,
+    JSON.stringify(oleh(3)))
+  ok('A3 unit PJ atasan → bukan_wilayah',
+    oleh(4)?.status === 'bukan_wilayah', JSON.stringify(oleh(4)))
+  ok('A4 unit PJ cabang lain → perlu_dicek beda_cabang',
+    oleh(5)?.status === 'perlu_dicek' && oleh(5)?.alasan.some(a => a.kode === 'beda_cabang'),
+    JSON.stringify(oleh(5)))
+  ok('A5 tanpa PJ → tanpa_pj',
+    oleh(6)?.status === 'tanpa_pj' && oleh(6)?.pj_id === null, JSON.stringify(oleh(6)))
+  ok('A6 entitas hilang di Master → perlu_dicek entitas_hilang',
+    oleh(7)?.status === 'perlu_dicek' && oleh(7)?.alasan.some(a => a.kode === 'entitas_hilang'),
+    JSON.stringify(oleh(7)))
+  ok('A7 warisan konflik → perlu_dicek konflik_leluhur',
+    oleh(8)?.status === 'perlu_dicek' && oleh(8)?.alasan.some(a => a.kode === 'konflik_leluhur'),
+    JSON.stringify(oleh(8)))
+  ok('A8 unit PJ lebih dalam daripada baris & bawahan → perlu_dicek level_lebih_dalam + milik_subunit',
+    oleh(9)?.status === 'perlu_dicek' && oleh(9)?.milik_subunit === 'Sub A'
+    && oleh(9)?.alasan.some(a => a.kode === 'level_lebih_dalam'), JSON.stringify(oleh(9)))
+  ok('A9 PJ nonaktif → perlu_dicek pj_nonaktif',
+    oleh(10)?.status === 'perlu_dicek' && oleh(10)?.alasan.some(a => a.kode === 'pj_nonaktif'),
+    JSON.stringify(oleh(10)))
+
+  // milik_subunit: unit bawahan sederajat (level sama) pada unit terpilih atasan.
+  const klBawahan = klasifikasiBarisRenaksi({
+    rows: [b(20, 'program', { program: 'Program A', pj_id: 3 })],
+    pj, units, unit_terpilih: 'Wadir', level_unit: 'program', masterProgram, masterSasaran,
+  })
+  ok('A10 bawahan unit terpilih dengan level sama → cocok + milik_subunit',
+    klBawahan[0]?.status === 'cocok' && klBawahan[0]?.milik_subunit === 'Program A',
+    JSON.stringify(klBawahan[0]))
+
+  // Helper pratinjau untuk susunDrafPk.
+  type RenaksiUji = import('../lib/pk/buat-otomatis').BarisPkSumber
+  const ra = (id: number, level: RenaksiUji['level'], x: Partial<RenaksiUji> = {}): RenaksiUji => ({
+    id, level, program: 'Program A', kegiatan: null, sub_kegiatan: null, sasaran: 'Sasaran A', tujuan: null,
+    induk_indikator_id: null, anggaran_nominal: null, outcome_program: null, outcome_kegiatan: null,
+    outcome_sub_kegiatan: null, indikator: `Indikator ${id}`, ...x,
+  })
+  const bludOk = {
+    status: 'OK' as const, total: 500, sumber: 'dpa' as const, versi: '2026-01-01',
+    perubahan_ke: null, label: 'DPA 01-01-2026', tersedia: [],
+  }
+  const pratinjauDasar = (x: Record<string, unknown> = {}) => ({
+    tahun: 2026, unit: 'Program A', level: 'program' as const, jenis_pk: 'MURNI' as const,
+    header: {
+      unit_kedua: 'Wadir', nama_pertama: '', jabatan_pertama: '', pangkat_pertama: '', nip_pertama: '',
+      nama_kedua: '', jabatan_kedua: '', pangkat_kedua: '', nip_kedua: '',
+    },
+    klasifikasi: [{
+      renaksi_id: 12, entitas_key: kunciEntitasBaris('program', { program: 'Program A' }),
+      level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3,
+      unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null,
+    }],
+    renaksi: [
+      ra(10, 'sub-kegiatan', {
+        kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+        pagu_rincian: [
+          { sumber: 'APBD', pagu: 1000, pagu_perubahan: null },
+          { sumber: 'BLUD', pagu: 999, pagu_perubahan: null },
+        ],
+      }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+    masterProgram: [{ program: 'Program A', kegiatan: null, subkegiatan: null, level: 'program' as const }],
+    masterSasaran: [{
+      program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%',
+      kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+      subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+    }],
+    blud: bludOk, penerimaBludBawaan: 'Program A', peringatan: [], ...x,
+  }) as import('../lib/pk/buat-otomatis').PratinjauBuatOtomatis
+
+  const draf1 = susunDrafPk(pratinjauDasar(), { ikut_perlu_dicek: new Set<number>(), penerima_blud: 'Program A' })
+  ok('A11 program APBD + penerima BLUD → satu baris "APBD & BLUD" (sumber BLUD Renaksi diabaikan)',
+    draf1.anggaran.length === 1 && draf1.anggaran[0].keterangan_sumber === 'APBD & BLUD'
+    && draf1.anggaran[0].nominal === 1500 && draf1.anggaran[0].auto_filled_from_blud === true,
+    JSON.stringify(draf1.anggaran))
+  ok('A12 lampiran program mengambil sasaran & indikator Master Sasaran + renaksi_id tunggal',
+    draf1.lampiran.length === 1 && draf1.lampiran[0].uraian === 'Program A'
+    && draf1.lampiran[0].indikator === 'Indikator Program A' && draf1.lampiran[0].renaksi_id === 12,
+    JSON.stringify(draf1.lampiran))
+
+  // Kegiatan dengan 2 sub-kegiatan APBD & DBHCHT.
+  const kunciKeg = kunciEntitasBaris('kegiatan', { program: 'Program B', kegiatan: 'Kegiatan B' })
+  const pratinjauKeg = pratinjauDasar({
+    level: 'kegiatan' as const, unit: 'Kegiatan B',
+    klasifikasi: [{
+      renaksi_id: 20, entitas_key: kunciKeg, level: 'kegiatan' as const, level_pk: 'kegiatan' as const,
+      nama: 'Kegiatan B', pj_id: 3, unit_pj: 'Kegiatan B', status: 'cocok' as const, alasan: [], milik_subunit: null,
+    }],
+    renaksi: [
+      ra(20, 'kegiatan', { program: 'Program B', kegiatan: 'Kegiatan B', sasaran: 'Sasaran B', outcome_kegiatan: 'Kegiatan B', indikator: 'Indikator Kegiatan B' }),
+      ra(21, 'sub-kegiatan', { program: 'Program B', kegiatan: 'Kegiatan B', sub_kegiatan: 'Sub 1', sasaran: 'Sasaran B', pagu_rincian: [{ sumber: 'APBD', pagu: 100, pagu_perubahan: null }] }),
+      ra(22, 'sub-kegiatan', { program: 'Program B', kegiatan: 'Kegiatan B', sub_kegiatan: 'Sub 2', sasaran: 'Sasaran B', pagu_rincian: [{ sumber: 'DBHCHT', pagu: 200, pagu_perubahan: null }] }),
+    ],
+    masterProgram: [{ program: 'Program B', kegiatan: 'Kegiatan B', subkegiatan: null, level: 'kegiatan' as const }],
+    masterSasaran: [{
+      program: 'Program B', indikator_program: 'Indikator Program B', target_program: '100', satuan_program: '%',
+      kegiatan: 'Kegiatan B', indikator_kegiatan: 'Indikator Kegiatan B', target_kegiatan: '50', satuan_kegiatan: '%',
+      subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+    }],
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null,
+  })
+  const drafKeg = susunDrafPk(pratinjauKeg, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A13 kegiatan dengan 2 sub-kegiatan APBD & DBHCHT → satu baris "APBD & DBHCHT"',
+    drafKeg.anggaran.length === 1 && drafKeg.anggaran[0].keterangan_sumber === 'APBD & DBHCHT'
+    && drafKeg.anggaran[0].nominal === 300,
+    JSON.stringify(drafKeg.anggaran))
+
+  // Dua program masing-masing satu sumber (APBD dan BLUD) → dua baris terpisah.
+  const kA = kunciEntitasBaris('program', { program: 'Program A' })
+  const kB = kunciEntitasBaris('program', { program: 'Program B' })
+  const pratinjauDua = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 30, entitas_key: kB, level: 'program' as const, level_pk: 'program' as const, nama: 'Program B', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: [
+      ra(10, 'sub-kegiatan', { kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A', pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }] }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+      ra(30, 'program', { program: 'Program B', sasaran: 'Sasaran B', indikator: 'Indikator Program B' }),
+    ],
+    masterSasaran: [
+      { program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%', kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null },
+      { program: 'Program B', indikator_program: 'Indikator Program B', target_program: '100', satuan_program: '%', kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null },
+    ],
+  })
+  const drafDua = susunDrafPk(pratinjauDua, { ikut_perlu_dicek: new Set<number>(), penerima_blud: 'Program B' })
+  ok('A14 dua program satu sumber masing-masing → dua baris terpisah "APBD" dan "BLUD"',
+    drafDua.anggaran.length === 2
+    && drafDua.anggaran.find(a => a.uraian === 'Program A')?.keterangan_sumber === 'APBD'
+    && drafDua.anggaran.find(a => a.uraian === 'Program A')?.auto_filled_from_blud === false
+    && drafDua.anggaran.find(a => a.uraian === 'Program B')?.keterangan_sumber === 'BLUD'
+    && drafDua.anggaran.find(a => a.uraian === 'Program B')?.nominal === 500
+    && drafDua.anggaran.find(a => a.uraian === 'Program B')?.auto_filled_from_blud === true,
+    JSON.stringify(drafDua.anggaran))
+
+  const drafBelum = susunDrafPk(pratinjauDasar({
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+  }), { ikut_perlu_dicek: new Set<number>(), penerima_blud: 'Program A' })
+  ok('A15 BLUD belum dipetakan → hanya non-BLUD + peringatan',
+    drafBelum.anggaran.length === 1 && drafBelum.anggaran[0].keterangan_sumber === 'APBD'
+    && drafBelum.anggaran[0].nominal === 1000 && drafBelum.anggaran[0].auto_filled_from_blud === false
+    && drafBelum.peringatan.some(p => /BLUD/i.test(p)),
+    JSON.stringify([drafBelum.anggaran, drafBelum.peringatan]))
+
+  const sumurPanjang = 'SUMBER DANA YANG SANGAT PANJANG SEKALI SAMPAI MELEBIHI BATAS LIMA PULUH HURUF'
+  const pratinjauPanjang = pratinjauDasar({
+    renaksi: [
+      ra(10, 'sub-kegiatan', {
+        kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+        pagu_rincian: [{ sumber: sumurPanjang, pagu: 1000, pagu_perubahan: null }],
+      }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+  })
+  const drafPanjang = susunDrafPk(pratinjauPanjang, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A16 label > 50 huruf tidak masuk anggaran + peringatan',
+    drafPanjang.anggaran.length === 0 && drafPanjang.peringatan.some(p => /50/.test(p)),
+    JSON.stringify(drafPanjang))
+
+  // Entitas hilang selalu dilewati meski dicentang.
+  const pratinjauHilang = pratinjauDasar({
+    klasifikasi: [{
+      renaksi_id: 99, entitas_key: kunciEntitasBaris('program', { program: 'Program Hilang' }),
+      level: 'program' as const, level_pk: 'program' as const, nama: 'Program Hilang', pj_id: 3,
+      unit_pj: 'Program A', status: 'perlu_dicek' as const,
+      alasan: [{ kode: 'entitas_hilang' as const, pesan: 'Entitas tidak ada di Master' }], milik_subunit: null,
+    }],
+    renaksi: [ra(99, 'program', { program: 'Program Hilang', indikator: 'Indikator Hilang' })],
+    masterSasaran: [],
+  })
+  const drafHilang = susunDrafPk(pratinjauHilang, { ikut_perlu_dicek: new Set([99]), penerima_blud: null })
+  ok('A17 entitas_hilang selalu dilewati meski dicentang',
+    drafHilang.lampiran.length === 0 && drafHilang.anggaran.length === 0
+    && drafHilang.dilewati.some(d => d.renaksi_id === 99), JSON.stringify(drafHilang))
+
+  // Perlu dicek bawaan tidak ikut; dicentang ikut.
+  const pratinjauCek = pratinjauDasar({
+    klasifikasi: [{
+      renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const,
+      nama: 'Program A', pj_id: 3, unit_pj: 'Cabang X', status: 'perlu_dicek' as const,
+      alasan: [{ kode: 'beda_cabang' as const, pesan: 'Unit PJ cabang lain' }], milik_subunit: null,
+    }],
+  })
+  const drafCek0 = susunDrafPk(pratinjauCek, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  const drafCek1 = susunDrafPk(pratinjauCek, { ikut_perlu_dicek: new Set([12]), penerima_blud: null })
+  ok('A18 perlu_dicek bawaan dilewati, ikut hanya bila dicentang',
+    drafCek0.lampiran.length === 0 && drafCek0.anggaran.length === 0
+    && drafCek1.lampiran.length === 1 && drafCek1.anggaran.length === 1,
+    JSON.stringify([drafCek0, drafCek1]))
+}
+
+console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
+if (gagal.length) { console.log(gagal.map(g => '  - ' + g).join('\n')); process.exit(1) }
