@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opsi 2 — Cek Isian IKI 2027 (Modal per dokumen)</title>
+<style>
+  :root {
+    --canvas: #020F1C;
+    --surface: #042C53;
+    --elevated: #0C447C;
+    --hover: #185FA5;
+    --hairline: #0C447C;
+    --hairline-on: #185FA5;
+    --t1: #E6F1FB;
+    --t2: #B5D4F4;
+    --t3: #85B7EB;
+    --gold: #EF9F27;
+    --gold-hover: #FAC775;
+    --gold-bg: #633806;
+    --success: #1D9E75;
+    --success-bg: #085041;
+    --danger: #E24B4A;
+    --danger-bg: #791F1F;
+    --purple: #7C5CFC;
+    --purple-bg: #2D1A6E;
+    --warn: #BA7517;
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--t1);
+    font-family: Inter, 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+  button, input { font: inherit; color: inherit; }
+  a { color: inherit; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .mono { font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ── Halaman beranda di belakang overlay ── */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 56px; padding: 10px 22px;
+    background: var(--surface); border-bottom: 1px solid var(--hairline);
+  }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; color: var(--gold); }
+  .brand small { color: var(--t3); font-weight: 400; font-size: 11.5px; }
+  .user { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t2); }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--elevated); border: 1px solid var(--hairline-on); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
+  .page-wrap { max-width: 1200px; margin: 0 auto; padding: 26px 22px; }
+  .page-wrap h1 { margin: 0; font-size: 22px; font-weight: 500; }
+  .page-wrap .sub { margin: 5px 0 18px; color: var(--t3); font-size: 13px; }
+  .panel { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); overflow: hidden; }
+  .panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-bottom: 1px solid var(--hairline); }
+  .panel-head b { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 17px; font-weight: 500; }
+  .panel-head .sum { color: var(--t3); font-size: 12px; }
+  .panel-head .sp { flex: 1; }
+  .skel-row { display: grid; grid-template-columns: 1fr 180px 180px; gap: 12px; padding: 10px 14px; border-top: 1px solid rgba(12, 68, 124, .5); }
+  .skel { height: 10px; border-radius: 3px; background: rgba(133, 183, 235, .16); }
+  .skel.w60 { width: 60%; } .skel.w40 { width: 40%; } .skel.w80 { width: 80%; }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: var(--r-sm); border: 1px solid transparent; font-size: 12px; font-weight: 500; cursor: pointer; background: transparent; }
+  .btn.ghost { border-color: var(--hairline); color: var(--t2); }
+  .btn.ghost:hover { border-color: var(--hairline-on); color: var(--t1); background: rgba(24, 95, 165, .14); }
+  .btn.primary { background: var(--gold); color: var(--canvas); }
+  .btn.primary:hover { background: var(--gold-hover); }
+  .btn.primary:disabled { background: #3a3a3a; color: #8b8b8b; cursor: not-allowed; }
+  .btn:focus-visible, .xbtn:focus-visible, .doc-item:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+  /* ── Overlay & modal ── */
+  .overlay {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px; overflow: auto;
+    background: rgba(2, 15, 28, .72); backdrop-filter: blur(3px);
+  }
+  .overlay[hidden] { display: none; }
+  .modal {
+    width: min(1120px, 100%);
+    height: min(780px, calc(100vh - 40px));
+    min-height: 520px;
+    display: flex; flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--hairline-on);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+  }
+  .m-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 14px 18px; border-bottom: 1px solid var(--hairline); background: var(--surface); }
+  .m-head h2 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.35; }
+  .m-head p { margin: 3px 0 0; font-size: 11.5px; color: var(--t3); }
+  .m-head-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .linkbtn { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--t2); text-decoration: none; padding: 5px 7px; border-radius: var(--r-sm); }
+  .linkbtn:hover { color: var(--gold-hover); background: rgba(239, 159, 39, .08); }
+  .xbtn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: transparent; color: var(--t2); font-size: 17px; line-height: 1; cursor: pointer; }
+  .xbtn:hover { border-color: var(--hairline-on); color: var(--t1); }
+
+  .m-body { display: grid; grid-template-columns: 286px minmax(0, 1fr); flex: 1; min-height: 0; }
+
+  .tree { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--hairline); background: rgba(2, 15, 28, .42); }
+  .tree-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px 7px; }
+  .tree-head .lbl { font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); }
+  .tree-head .n { font-size: 11px; color: var(--t3); }
+  .tree-list { overflow-y: auto; padding: 0 0 8px; flex: 1; }
+  .doc-item {
+    display: block; width: 100%; text-align: left; position: relative;
+    background: transparent; border: 0; border-left: 2px solid transparent;
+    padding: 8px 12px 8px calc(12px + var(--d, 0) * 14px);
+    cursor: pointer; color: var(--t2);
+  }
+  .doc-item:hover { background: rgba(24, 95, 165, .16); }
+  .doc-item.on { background: var(--elevated); border-left-color: var(--gold); color: var(--t1); }
+  .doc-item[data-depth="1"]::before, .doc-item[data-depth="2"]::before {
+    content: ''; position: absolute; left: calc(6px + (var(--d, 0) - 1) * 14px); top: 0; bottom: 0;
+    width: 1px; background: var(--hairline);
+  }
+  .tree-jab { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11.5px; font-weight: 500; line-height: 1.4; }
+  .tree-nama { display: block; font-size: 10.5px; color: var(--t3); margin-top: 1px; }
+  .tree-meta { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 3px; font-size: 10px; color: var(--t3); }
+  .dot-item { display: inline-flex; align-items: center; gap: 4px; }
+  .dot { width: 5px; height: 5px; border-radius: 50%; display: inline-block; }
+  .dot.beda { background: var(--gold); }
+  .dot.belum { background: var(--t3); }
+  .dot.tidak { background: var(--danger); }
+  .dot.ambigu { background: var(--purple); }
+  .dot.cocok { background: var(--success); }
+  .tree-foot { padding: 9px 13px 11px; border-top: 1px solid var(--hairline); font-size: 10.5px; line-height: 1.55; color: var(--t3); background: rgba(12, 68, 124, .18); }
+
+  .detail { overflow-y: auto; padding: 15px 18px 18px; background: var(--canvas); min-width: 0; }
+  .d-head { padding-bottom: 11px; border-bottom: 1px solid var(--hairline); margin-bottom: 13px; }
+  .d-path { font-size: 11px; color: var(--t3); }
+  .d-path b { font-weight: 500; color: var(--t2); }
+  .d-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-top: 4px; }
+  .d-title h3 { margin: 0; font-size: 18px; font-weight: 500; line-height: 1.35; }
+  .d-nama { font-size: 12px; color: var(--t2); margin-top: 1px; }
+  .d-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+  .d-id { font-size: 11px; color: var(--t3); white-space: nowrap; padding-top: 4px; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 500; letter-spacing: .02em; line-height: 1.5; white-space: nowrap; }
+  .badge.pucuk { background: var(--gold-bg); color: var(--gold-hover); }
+  .badge.tkt { background: transparent; border: 1px solid var(--hairline); color: var(--t3); }
+  .badge.draft { background: var(--elevated); color: var(--t2); }
+  .badge.final { background: var(--success-bg); color: var(--t1); }
+  .badge.beda { background: var(--gold-bg); color: var(--gold-hover); }
+  .badge.belum { background: var(--elevated); color: var(--t2); }
+  .badge.tidak { background: var(--danger-bg); color: var(--t1); }
+  .badge.ambigu { background: var(--purple-bg); color: var(--t1); }
+  .badge.cocok { background: var(--success-bg); color: var(--t1); }
+  .badge.locked { background: transparent; border: 1px solid var(--hairline); color: var(--t3); }
+  .badge .ic { width: 11px; height: 11px; }
+
+  .pilih-baris { display: flex; flex-direction: column; gap: 6px; }
+  .pilih-baris label { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--t2); cursor: pointer; }
+  .pilih-baris input { margin-top: 3px; accent-color: var(--gold); }
+  .pilih-baris .btn { align-self: flex-start; }
+  .kunci-note { display: flex; align-items: flex-start; gap: 7px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: rgba(12, 68, 124, .24); color: var(--t3); font-size: 11px; margin-bottom: 12px; line-height: 1.5; }
+
+  .kartu { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); margin-bottom: 11px; overflow: hidden; }
+  .kartu-head { display: flex; align-items: flex-start; gap: 9px; padding: 9px 12px; border-bottom: 1px solid var(--hairline); }
+  .kode { font-size: 10px; color: var(--t3); background: rgba(12, 68, 124, .5); border-radius: 4px; padding: 2px 5px; margin-top: 1px; white-space: nowrap; }
+  .kartu-judul { flex: 1; min-width: 0; }
+  .kartu-judul .judul { font-size: 12.5px; color: var(--t1); line-height: 1.45; }
+  .kartu-judul .meta { font-size: 10.5px; color: var(--t3); margin-top: 1px; }
+  .kartu-kompak { display: flex; align-items: center; gap: 9px; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: var(--r-md); background: var(--surface); margin-bottom: 11px; }
+  .kartu-kompak .judul { flex: 1; min-width: 0; font-size: 12px; color: var(--t2); }
+
+  .cmp { width: 100%; border-collapse: collapse; }
+  .cmp th { padding: 5px 10px; text-align: left; font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); background: rgba(12, 68, 124, .32); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+  .cmp th .th-sub { display: block; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 9.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--t3); margin-top: 1px; }
+  .cmp td { padding: 5px 10px; vertical-align: top; border-bottom: 1px solid rgba(12, 68, 124, .5); font-size: 11.5px; line-height: 1.5; color: var(--t2); }
+  .cmp tr:last-child td { border-bottom: 0; }
+  .cmp td.lbl { width: 112px; font-size: 10.5px; color: var(--t3); padding-top: 7px; }
+  .cmp td.old { background: rgba(186, 117, 23, .13); box-shadow: inset 2px 0 0 var(--gold); }
+  .cmp td.new { background: rgba(29, 158, 117, .15); box-shadow: inset 2px 0 0 var(--success); }
+  .cmp td.old .v { color: var(--gold-hover); }
+  .cmp td.new .v { color: var(--t1); }
+  .cmp .v { word-break: break-word; }
+  .twv { display: inline-block; white-space: nowrap; margin-right: 9px; }
+  .twv:last-child { margin-right: 0; }
+  .twv .q { color: var(--t3); margin-right: 3px; }
+  .twv.old { color: var(--gold-hover); background: rgba(186, 117, 23, .22); border-radius: 3px; padding: 0 3px; }
+  .twv.new { color: var(--t1); background: rgba(29, 158, 117, .28); border-radius: 3px; padding: 0 3px; }
+
+  .kartu-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--hairline); background: rgba(12, 68, 124, .16); }
+  .kartu-foot .hint { font-size: 10.5px; color: var(--t3); }
+  .pilih { display: flex; gap: 6px; flex-wrap: wrap; }
+  .opt { position: relative; display: inline-flex; cursor: pointer; }
+  .opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .opt span { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: var(--r-sm); border: 1px solid var(--hairline); color: var(--t2); font-size: 11.5px; line-height: 1.4; }
+  .opt span::before { content: ''; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--t3); flex-shrink: 0; }
+  .opt input:checked + span { background: rgba(239, 159, 39, .14); border-color: var(--gold); color: var(--t1); }
+  .opt input:checked + span::before { background: var(--gold); border-color: var(--gold); }
+  .opt input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .opt:hover span { border-color: var(--hairline-on); }
+  .opt input:disabled + span { opacity: .45; cursor: not-allowed; }
+
+  .pesan { padding: 11px 12px; font-size: 12px; color: var(--t2); line-height: 1.6; }
+  .pesan p { margin: 0; }
+  .kandidat { margin-top: 7px; padding: 8px 10px; border: 1px dashed var(--hairline-on); border-radius: var(--r-sm); background: rgba(12, 68, 124, .25); font-size: 11px; color: var(--t2); line-height: 1.55; }
+  .kandidat ul { margin: 4px 0 0; padding-left: 16px; }
+  .kandidat li { margin-bottom: 2px; }
+  .kandidat a { color: var(--gold-hover); text-underline-offset: 2px; }
+
+  .m-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 11px 18px; border-top: 1px solid var(--hairline); background: var(--surface); }
+  .m-sum { font-size: 12px; color: var(--t2); }
+  .m-sum b { font-weight: 500; color: var(--t1); }
+  .m-sum .sub { display: block; font-size: 10.5px; color: var(--t3); margin-top: 1px; }
+  .m-acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  dialog { border: 1px solid var(--hairline-on); border-radius: var(--r-lg); background: var(--surface); color: var(--t1); padding: 0; width: min(460px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(2, 15, 28, .72); }
+  .dlg-head { padding: 15px 18px 0; }
+  .dlg-head h2 { margin: 0; font-size: 16px; font-weight: 500; }
+  .dlg-body { padding: 9px 18px 4px; font-size: 12.5px; color: var(--t2); line-height: 1.6; }
+  .dlg-note { margin-top: 9px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: rgba(12, 68, 124, .25); color: var(--t3); font-size: 11px; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 18px 15px; }
+
+  .toast { position: fixed; top: 66px; right: 20px; z-index: 80; max-width: 380px; background: var(--surface); border: 1px solid var(--gold); border-radius: var(--r-md); padding: 10px 13px; font-size: 12px; color: var(--t1); display: none; line-height: 1.5; }
+  .toast.show { display: block; }
+
+  @media (max-width: 820px) {
+    .m-body { grid-template-columns: 220px minmax(0, 1fr); }
+    .detail { padding: 12px; }
+    .cmp td.lbl { width: 86px; }
+  }
+  @media (max-width: 640px) {
+    .overlay { padding: 0; }
+    .modal { width: 100%; height: 100%; max-height: none; border-radius: 0; border-left: 0; border-right: 0; }
+    .m-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    .tree { border-right: 0; border-bottom: 1px solid var(--hairline); max-height: 190px; }
+    .tree-list { display: flex; overflow-x: auto; padding: 0 6px 8px; }
+    .doc-item { min-width: 190px; border-left: 0; border-bottom: 2px solid transparent; padding: 8px 10px; }
+    .doc-item.on { border-bottom-color: var(--gold); }
+    .doc-item::before { display: none; }
+    .tree-foot { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+</svg>
+
+<!-- Beranda di belakang overlay -->
+<div class="page" aria-hidden="true">
+  <header class="topbar">
+    <div class="brand"><svg class="ic"><use href="#i-doc"/></svg> IKI <small>Indikator Kinerja Individu</small></div>
+    <span class="user"><span class="avatar">AD</span> admin · ADMIN</span>
+  </header>
+  <div class="page-wrap">
+    <h1>Dokumen IKI</h1>
+    <p class="sub">Per tahun, disusun mengikuti atasan · Murni dan Perubahan berdampingan</p>
+    <div class="panel">
+      <div class="panel-head">
+        <b>2027</b>
+        <span class="sum">12 dari 18 jabatan sudah punya IKI · 3 dari 12 dokumen FINAL</span>
+        <span class="sp"></span>
+        <button class="btn primary" id="bukaCek" type="button">Cek isian vs Renaksi 2027</button>
+      </div>
+      <div class="skel-row"><div><div class="skel w60" style="margin-bottom:7px"></div><div class="skel w40"></div></div><div class="skel w80"></div><div class="skel w60"></div></div>
+      <div class="skel-row"><div><div class="skel w80" style="margin-bottom:7px"></div><div class="skel w40"></div></div><div class="skel w60"></div><div class="skel w80"></div></div>
+      <div class="skel-row"><div><div class="skel w40" style="margin-bottom:7px"></div><div class="skel w60"></div></div><div class="skel w80"></div><div class="skel w40"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Opsi 2 -->
+<div class="overlay" id="overlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mJudul">
+    <header class="m-head">
+      <div>
+        <h2 id="mJudul">Cek Isian 2027 vs Rencana Aksi 2027</h2>
+        <p>Periksa satu dokumen · pilih aksi per kartu · simpan dokumen itu saja · varian CUSTOM ikut lewat peran kolom & tautan baris</p>
+      </div>
+      <div class="m-head-right">
+        <a class="linkbtn" href="mockup-cek-renaksi-1.html">Buka laporan penuh <svg class="ic" style="width:13px;height:13px"><use href="#i-arrow"/></svg></a>
+        <button class="xbtn" id="tutupModal" type="button" aria-label="Tutup modal">×</button>
+      </div>
+    </header>
+
+    <div class="m-body">
+      <aside class="tree" aria-label="Dokumen IKI 2027">
+        <div class="tree-head">
+          <span class="lbl">Dokumen 2027</span>
+          <span class="n mono">5 / 12</span>
+        </div>
+        <div class="tree-list" id="docList"></div>
+        <div class="tree-foot">
+          Tingkat dikenali dari pohon jabatan: <b>Pucuk (Direktur)</b> → <b>Atasan</b> → <b>Bawahan</b>. Baris Renaksi milik atasan tidak dipakai untuk kartu bawahan.
+        </div>
+      </aside>
+
+      <section class="detail" id="detail" aria-live="polite"></section>
+    </div>
+
+    <footer class="m-foot" id="mFoot"></footer>
+  </div>
+</div>
+
+<dialog id="dlgSimpan" aria-labelledby="dlgJudul">
+  <div class="dlg-head"><h2 id="dlgJudul">Simpan perubahan dokumen?</h2></div>
+  <div class="dlg-body">
+    <p id="dlgIsi" style="margin:0"></p>
+    <div class="dlg-note">Kalau dokumen sudah diubah orang lain atau difinalisasi lebih dulu, simpan ditolak (409) dan data dimuat ulang. Uraian &amp; Target Aksi TW tidak ikut berubah.</div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" id="dlgBatal">Batal</button>
+    <button class="btn primary" type="button" id="dlgYa">Simpan sekarang</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBatalFinal" aria-labelledby="dlgBatalJudul">
+  <div class="dlg-head"><h2 id="dlgBatalJudul">Batalkan final dokumen ini?</h2></div>
+  <div class="dlg-body">
+    <p style="margin:0">Dokumen ini akan kembali menjadi DRAFT. Riwayat versi FINAL tetap disimpan.</p>
+    <div class="dlg-note">Hanya Admin. Tindakan tercatat di audit. Dokumen menjadi bisa diubah dan diterapkan sesudah laporan dimuat ulang.</div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" id="batalFinalBatal">Batal</button>
+    <button class="btn primary" type="button" id="batalFinalYa">Batalkan final</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (ch) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+    });
+  }
+  function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function sama(a, b) { return norm(a) === norm(b); }
+
+  var TW_LABEL = ['I', 'II', 'III', 'IV'];
+
+  var docs = [
+    {
+      id: 40, depth: 0, tingkat: 'Pucuk', jabatan: 'DIREKTUR', nama: 'dr. H. AMINO GONDOHUTOMO, Sp.PD',
+      status: 'DRAFT', editable: true, path: null, versi: 5,
+      cards: [
+        {
+          kode: 'K-01', state: 'beda', baris: '#208 · program',
+          rhk: ['Meningkatnya mutu pelayanan kesehatan rujukan', 'Meningkatnya mutu pelayanan kesehatan rujukan'],
+          rhkAtasan: null,
+          indikator: ['Persentase kepatuhan standar pelayanan minimal rumah sakit', 'Persentase capaian standar pelayanan minimal rumah sakit'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['85%', '90%'],
+          tw: [['20%', '20%'], ['20%', '25%'], ['20%', '20%'], ['25%', '25%']]
+        },
+        {
+          kode: 'K-02', state: 'belum', baris: '#214 · program',
+          rhk: ['Meningkatnya tata kelola rumah sakit yang akuntabel', 'Meningkatnya tata kelola rumah sakit yang akuntabel'],
+          rhkAtasan: null,
+          indikator: ['Nilai evaluasi SAKIP', 'Nilai evaluasi SAKIP'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['85 poin', '85 poin'],
+          tw: [['21 poin', '21 poin'], ['21 poin', '21 poin'], ['21 poin', '21 poin'], ['22 poin', '22 poin']]
+        },
+        {
+          kode: 'K-03', state: 'cocok', baris: '#218 · program',
+          rhk: ['Meningkatnya akuntabilitas pelaporan keuangan', 'Meningkatnya akuntabilitas pelaporan keuangan'],
+          rhkAtasan: null,
+          indikator: ['Persentase laporan keuangan tepat waktu', 'Persentase laporan keuangan tepat waktu'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['100%', '100%'],
+          tw: [['25%', '25%'], ['25%', '25%'], ['25%', '25%'], ['25%', '25%']]
+        }
+      ]
+    },
+    {
+      id: 43, depth: 1, tingkat: 'Bawahan', jabatan: 'WAKIL DIREKTUR PELAYANAN', nama: 'dr. RETNO WULANDARI, M.Kes',
+      status: 'DRAFT', editable: true, path: 'Direktur', versi: 4,
+      cards: [
+        {
+          kode: 'K-01', state: 'beda', baris: '#221 · kegiatan',
+          rhk: ['Meningkatnya pelayanan rujukan dan gawat darurat', 'Meningkatnya pelayanan rujukan dan gawat darurat'],
+          rhkAtasan: ['Meningkatnya mutu pelayanan kesehatan rujukan', 'Meningkatnya mutu pelayanan kesehatan rujukan'],
+          indikator: ['Persentase rujukan yang ditindaklanjuti', 'Persentase rujukan yang ditindaklanjuti'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['80%', '85%'],
+          tw: [['20%', '20%'], ['20%', '20%'], ['20%', '20%'], ['20%', '25%']]
+        },
+        {
+          kode: 'K-02', state: 'belum', baris: '#225 · kegiatan',
+          rhk: ['Meningkatnya pelayanan gawat darurat', 'Meningkatnya pelayanan gawat darurat'],
+          rhkAtasan: ['Meningkatnya mutu pelayanan kesehatan rujukan', 'Meningkatnya mutu pelayanan kesehatan rujukan'],
+          indikator: ['Persentase pasien gawat darurat tertangani sesuai standar', 'Persentase pasien gawat darurat tertangani sesuai standar'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['100%', '100%'],
+          tw: [['25%', '25%'], ['25%', '25%'], ['25%', '25%'], ['25%', '25%']]
+        }
+      ]
+    },
+    {
+      id: 41, depth: 2, tingkat: 'Bawahan', jabatan: 'KEPALA BIDANG PELAYANAN MEDIS', nama: 'dr. BUDI SANTOSO, M.Kes',
+      status: 'DRAFT', editable: true, path: 'Direktur → Wakil Direktur Pelayanan', versi: 3,
+      cards: [
+        {
+          kode: 'K-01', state: 'beda', baris: '#236 · sub-kegiatan',
+          rhk: ['Meningkatnya kualitas layanan rawat inap', 'Meningkatnya kualitas layanan rawat inap'],
+          rhkAtasan: ['Meningkatnya pelayanan rujukan dan gawat darurat', 'Meningkatnya pelayanan rujukan dan gawat darurat'],
+          indikator: ['Persentase kepatuhan standar pelayanan minimal rawat inap', 'Persentase kepatuhan standar pelayanan minimal rawat inap'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['85%', '90%'],
+          tw: [['20%', '20%'], ['20%', '25%'], ['20%', '20%'], ['25%', '25%']]
+        },
+        {
+          kode: 'K-02', state: 'beda', baris: '#240 · sub-kegiatan',
+          rhk: ['Meningkatnya pelayanan rawat jalan spesialis', 'Meningkatnya pelayanan rawat jalan spesialis'],
+          rhkAtasan: ['Meningkatnya pelayanan rujukan dan gawat darurat', 'Meningkatnya pelayanan rujukan dan gawat darurat'],
+          indikator: ['Jumlah kunjungan rawat jalan spesialis', 'Jumlah kunjungan rawat jalan spesialis'],
+          cara: ['Akumulatif', 'Akumulatif'],
+          target: ['24.000 kunjungan', '26.000 kunjungan'],
+          tw: [['6.000', '6.000'], ['6.000', '6.000'], ['6.000', '6.000'], ['6.000', '7.000']]
+        },
+        {
+          kode: 'K-03', state: 'belum', baris: '#244 · sub-kegiatan',
+          rhk: ['Meningkatnya pelayanan gawat darurat', 'Meningkatnya pelayanan gawat darurat'],
+          rhkAtasan: ['Meningkatnya pelayanan rujukan dan gawat darurat', 'Meningkatnya pelayanan rujukan dan gawat darurat'],
+          indikator: ['Persentase pasien gawat darurat tertangani sesuai standar', 'Persentase pasien gawat darurat tertangani sesuai standar'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['100%', '100%'],
+          tw: [['25%', '25%'], ['25%', '25%'], ['25%', '25%'], ['25%', '25%']]
+        },
+        {
+          kode: 'K-04', state: 'tidak', baris: null,
+          rhk: 'Meningkatnya pelayanan hemodialisis',
+          rhkAtasan: 'Meningkatnya pelayanan rujukan dan gawat darurat',
+          indikator: 'Jumlah tindakan hemodialisis',
+          target: '1.200 tindakan',
+          kandidat: '“Jumlah tindakan hemodialisis” baris #312 · target 1.500 tindakan',
+          mirip: '64%'
+        }
+      ]
+    },
+    {
+      id: 42, depth: 2, tingkat: 'Bawahan', jabatan: 'KEPALA BIDANG PENUNJANG', nama: 'Ns. SRI HANDAYANI, S.Kep',
+      status: 'DRAFT', editable: true, path: 'Direktur → Wakil Direktur Pelayanan', versi: 2,
+      cards: [
+        {
+          kode: 'K-01', state: 'beda', baris: '#260 · sub-kegiatan',
+          rhk: ['Meningkatnya pemeliharaan alat kesehatan', 'Meningkatnya pemeliharaan alat kesehatan'],
+          rhkAtasan: ['Meningkatnya pelayanan rujukan dan gawat darurat', 'Meningkatnya pelayanan rujukan dan gawat darurat'],
+          indikator: ['Persentase alat kesehatan laik fungsi', 'Persentase alat kesehatan laik fungsi'],
+          cara: ['Akumulatif', 'Progres Positif'],
+          target: ['95%', '95%'],
+          tw: [['23%', '23%'], ['24%', '24%'], ['24%', '24%'], ['24%', '24%']]
+        },
+        {
+          kode: 'K-02', state: 'ambigu', baris: null,
+          rhk: 'Meningkatnya ketersediaan obat dan bahan medis habis pakai',
+          rhkAtasan: 'Meningkatnya pelayanan rujukan dan gawat darurat',
+          indikator: 'Persentase ketersediaan obat esensial',
+          target: '95%',
+          kandidat: [
+            'baris #266 · sub-kegiatan — Persentase ketersediaan obat esensial · target 95%',
+            'baris #271 · sub-kegiatan — Persentase ketersediaan obat esensial · target 90%'
+          ]
+        }
+      ]
+    },
+    {
+      id: 44, depth: 1, tingkat: 'Bawahan', jabatan: 'KEPALA BAGIAN KEPEGAWAIAN', nama: 'Rr. RETNO AVRILLIA N, S.IP',
+      status: 'FINAL', editable: false, path: 'Direktur', versi: 7,
+      cards: [
+        {
+          kode: 'K-01', state: 'beda', baris: '#274 · sub-kegiatan',
+          rhk: ['Meningkatnya kompetensi pegawai', 'Meningkatnya kompetensi pegawai'],
+          rhkAtasan: ['Meningkatnya tata kelola rumah sakit yang akuntabel', 'Meningkatnya tata kelola rumah sakit yang akuntabel'],
+          indikator: ['Persentase pegawai mengikuti pelatihan minimal 20 jam', 'Persentase pegawai mengikuti pelatihan minimal 20 jam'],
+          cara: ['Progres Positif', 'Progres Positif'],
+          target: ['70%', '80%'],
+          tw: [['15%', '20%'], ['15%', '20%'], ['20%', '20%'], ['20%', '20%']]
+        }
+      ]
+    }
+  ];
+
+  var pilihan = {};
+  docs.forEach(function (doc) {
+    if (!doc.editable) return;
+    doc.cards.forEach(function (c) {
+      var key = doc.id + ':' + c.kode;
+      if (c.state === 'beda') pilihan[key] = 'samakan';
+      else if (c.state === 'belum') pilihan[key] = 'tautkan';
+    });
+  });
+
+  var activeId = 41;
+  var docListEl = document.getElementById('docList');
+  var detailEl = document.getElementById('detail');
+  var footEl = document.getElementById('mFoot');
+  var overlay = document.getElementById('overlay');
+  var dlg = document.getElementById('dlgSimpan');
+  var toastEl = document.getElementById('toast');
+  var toastTimer = null;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 5500);
+  }
+
+  function getDoc(id) {
+    for (var i = 0; i < docs.length; i++) if (docs[i].id === id) return docs[i];
+    return null;
+  }
+
+  function docCounts(doc) {
+    var out = { beda: 0, belum: 0, tidak: 0, ambigu: 0, cocok: 0 };
+    doc.cards.forEach(function (c) { out[c.state] = (out[c.state] || 0) + 1; });
+    return out;
+  }
+
+  function renderList() {
+    var html = '';
+    docs.forEach(function (doc) {
+      var n = docCounts(doc);
+      var meta = [];
+      if (n.beda) meta.push('<span class="dot-item"><i class="dot beda"></i>' + n.beda + ' beda</span>');
+      if (n.belum) meta.push('<span class="dot-item"><i class="dot belum"></i>' + n.belum + ' belum tertaut</span>');
+      if (n.tidak) meta.push('<span class="dot-item"><i class="dot tidak"></i>' + n.tidak + ' tak ketemu</span>');
+      if (n.ambigu) meta.push('<span class="dot-item"><i class="dot ambigu"></i>' + n.ambigu + ' ambigu</span>');
+      if (!meta.length) meta.push('<span class="dot-item"><i class="dot cocok"></i>sesuai semua</span>');
+      var badges = '';
+      if (doc.tingkat === 'Pucuk') badges += '<span class="badge pucuk">PUCUK</span>';
+      if (doc.status === 'FINAL') badges += '<span class="badge locked"><svg class="ic"><use href="#i-lock"/></svg>FINAL</span>';
+      html += '<button type="button" class="doc-item' + (doc.id === activeId ? ' on' : '') + '" data-id="' + doc.id + '" data-depth="' + doc.depth + '" style="--d:' + doc.depth + '"' + (doc.id === activeId ? ' aria-current="true"' : '') + '>'
+        + '<span class="tree-jab">' + esc(doc.jabatan) + badges + '</span>'
+        + '<span class="tree-nama">' + esc(doc.nama) + '</span>'
+        + '<span class="tree-meta">' + meta.join('') + '</span>'
+        + '</button>';
+    });
+    docListEl.innerHTML = html;
+  }
+
+  function badgeState(state) {
+    if (state === 'beda') return '<span class="badge beda">Beda</span>';
+    if (state === 'belum') return '<span class="badge belum">Cocok · belum tertaut</span>';
+    if (state === 'tidak') return '<span class="badge tidak">Tidak ketemu</span>';
+    if (state === 'ambigu') return '<span class="badge ambigu">Ambigu</span>';
+    return '<span class="badge cocok">Cocok · tertaut</span>';
+  }
+
+  function pilihHtml(doc, c, opts) {
+    if (!doc.editable) {
+      return '<span class="hint"><svg class="ic" style="width:12px;height:12px;vertical-align:-2px"><use href="#i-lock"/></svg> Terkunci — dokumen FINAL tidak bisa diubah dari sini</span>';
+    }
+    var key = doc.id + ':' + c.kode;
+    var cur = pilihan[key];
+    var name = 'p-' + doc.id + '-' + c.kode;
+    var html = '<div class="pilih" role="radiogroup" aria-label="Aksi untuk kartu ' + esc(c.kode) + '">';
+    opts.forEach(function (o) {
+      html += '<label class="opt"><input type="radio" name="' + name + '" value="' + o.v + '" data-doc="' + doc.id + '" data-kode="' + esc(c.kode) + '"' + (cur === o.v ? ' checked' : '') + '><span>' + o.t + '</span></label>';
+    });
+    return html + '</div>';
+  }
+
+  function rowHtml(label, a, b) {
+    var beda = !sama(a, b);
+    return '<tr><td class="lbl">' + esc(label) + '</td>'
+      + '<td class="' + (beda ? 'old' : '') + '"><span class="v">' + esc(a) + '</span></td>'
+      + '<td class="' + (beda ? 'new' : '') + '"><span class="v">' + esc(b) + '</span></td></tr>';
+  }
+
+  function twRowHtml(twA, twB) {
+    var beda = false;
+    for (var i = 0; i < 4; i++) if (!sama(twA[i], twB[i])) beda = true;
+    function cell(arr, cls) {
+      return TW_LABEL.map(function (q, i) {
+        var d = !sama(twA[i], twB[i]);
+        return '<span class="twv ' + (d ? cls : '') + '"><span class="q">' + q + '</span>' + esc(arr[i]) + '</span>';
+      }).join('');
+    }
+    return '<tr><td class="lbl">Target TW</td><td class="' + (beda ? 'old' : '') + '">' + cell(twA, 'old') + '</td><td class="' + (beda ? 'new' : '') + '">' + cell(twB, 'new') + '</td></tr>';
+  }
+
+  function cmpTable(c) {
+    var rows = '';
+    rows += rowHtml('RHK (outcome)', c.rhk[0], c.rhk[1]);
+    if (c.rhkAtasan) rows += rowHtml('RHK atasan', c.rhkAtasan[0], c.rhkAtasan[1]);
+    rows += rowHtml('Indikator', c.indikator[0], c.indikator[1]);
+    rows += rowHtml('Cara hitung', c.cara[0], c.cara[1]);
+    rows += rowHtml('Target tahunan', c.target[0], c.target[1]);
+    rows += twRowHtml(c.tw[0], c.tw[1]);
+    return '<table class="cmp"><thead><tr><th>Kolom</th><th>Sekarang (IKI)</th><th>Renaksi 2027<span class="th-sub">' + esc(c.baris) + '</span></th></tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function cardHtml(doc, c) {
+    if (c.state === 'cocok') {
+      return '<article class="kartu-kompak" data-state="cocok">'
+        + '<span class="kode mono">' + esc(c.kode) + '</span>'
+        + '<span class="judul">' + esc(c.rhk[0]) + '</span>'
+        + badgeState('cocok')
+        + '</article>';
+    }
+    if (c.state === 'tidak' || c.state === 'ambigu') {
+      var isAmbigu = c.state === 'ambigu';
+      var body = '<div class="pesan">'
+        + '<p><b>' + (isAmbigu ? 'Ada lebih dari satu baris Renaksi 2027 yang cocok' : 'Tidak ada baris Renaksi 2027 yang cocok') + '</b> untuk RHK + indikator di bawah RHK atasan ini. ' + (isAmbigu ? 'Tingkat tidak bisa memilih — tidak ditebak.' : 'Tidak ditautkan otomatis.') + '</p>'
+        + '<div class="kandidat">'
+        + '<div style="margin-bottom:6px">' + (isAmbigu
+          ? 'Pilih salah satu baris Renaksi 2027 di bawah ini (tingkat sudah disaring; server memeriksa ulang):'
+          : 'Kandidat paling mirip (<span class="mono">' + esc(c.mirip) + '</span>). Pilih baris Renaksi 2027 secara manual:') + '</div>'
+        + '<div class="pilih-baris">'
+        + (isAmbigu
+          ? c.kandidat.map(function (k, i) {
+              var m = String(k).match(/#(\d+)/);
+              return '<label><input type="radio" name="kand-' + doc.id + '-' + esc(c.kode) + '" value="' + (m ? m[1] : i + 1) + '"' + (i === 0 ? ' checked' : '') + '> <span class="mono">' + esc(k) + '</span></label>';
+            }).join('')
+          : (function () {
+              var m = String(c.kandidat).match(/#(\d+)/);
+              return '<label><input type="radio" name="kand-' + doc.id + '-' + esc(c.kode) + '" value="' + (m ? m[1] : 1) + '" checked> <span class="mono">' + esc(c.kandidat) + '</span></label>';
+            })())
+        + '<button class="btn ghost btn-pilih-baris" type="button" data-kode="' + esc(c.kode) + '">Pakai baris ini</button>'
+        + '</div></div></div>';
+      return '<article class="kartu" data-state="' + c.state + '">'
+        + '<header class="kartu-head"><span class="kode mono">' + esc(c.kode) + '</span>'
+        + '<div class="kartu-judul"><div class="judul">' + esc(c.rhk) + '</div>'
+        + '<div class="meta">RHK atasan: ' + esc(c.rhkAtasan) + ' · ' + esc(c.indikator) + ' · target ' + esc(c.target) + '</div></div>'
+        + badgeState(c.state) + '</header>'
+        + body
+        + '<footer class="kartu-foot"><span class="hint">Kartu ini dibiarkan apa adanya.</span></footer>'
+        + '</article>';
+    }
+    var opts;
+    if (c.state === 'beda') {
+      opts = [
+        { v: 'samakan', t: 'Samakan + tautkan' },
+        { v: 'tautkan', t: 'Tautkan saja' },
+        { v: 'biarkan', t: 'Biarkan' }
+      ];
+    } else {
+      opts = [
+        { v: 'tautkan', t: 'Tautkan' },
+        { v: 'biarkan', t: 'Biarkan' }
+      ];
+    }
+    var foot = '<footer class="kartu-foot">'
+      + pilihHtml(doc, c, opts)
+      + '<span class="hint">' + (c.state === 'belum' ? 'Isi sudah sama; hanya tautan Renaksi yang dipasang' : 'Uraian &amp; Target Aksi TW tidak disentuh') + '</span>'
+      + '</footer>';
+    return '<article class="kartu" data-state="' + c.state + '">'
+      + '<header class="kartu-head"><span class="kode mono">' + esc(c.kode) + '</span>'
+      + '<div class="kartu-judul"><div class="judul">' + esc(c.rhk[0]) + '</div>'
+      + '<div class="meta">RHK atasan: ' + esc(c.rhkAtasan ? c.rhkAtasan[0] : '— (pucuk, tanpa RHK atasan)') + '</div></div>'
+      + badgeState(c.state) + '</header>'
+      + cmpTable(c)
+      + foot
+      + '</article>';
+  }
+
+  function hitungPilihan(doc) {
+    var res = { samakan: 0, tautkan: 0, biarkan: 0, ubah: 0, totalAksi: 0 };
+    doc.cards.forEach(function (c) {
+      if (c.state !== 'beda' && c.state !== 'belum') return;
+      res.totalAksi++;
+      var p = pilihan[doc.id + ':' + c.kode];
+      if (p === 'samakan') { res.samakan++; res.ubah++; }
+      else if (p === 'tautkan') { res.tautkan++; res.ubah++; }
+      else res.biarkan++;
+    });
+    return res;
+  }
+
+  function renderDetail() {
+    var doc = getDoc(activeId);
+    if (!doc) return;
+    var html = '<div class="d-head">'
+      + '<div class="d-path">' + (doc.path ? 'Di bawah: <b>' + esc(doc.path) + '</b>' : 'Akar pohon jabatan · <b>pucuk pimpinan</b>') + '</div>'
+      + '<div class="d-title"><div>'
+      + '<h3>' + esc(doc.jabatan) + '</h3>'
+      + '<div class="d-nama">' + esc(doc.nama) + '</div>'
+      + '<div class="d-badges">'
+      + (doc.tingkat === 'Pucuk' ? '<span class="badge pucuk">PUCUK · DIREKTUR</span>' : '<span class="badge tkt">' + esc(doc.tingkat) + '</span>')
+      + '<span class="badge ' + (doc.status === 'FINAL' ? 'final' : 'draft') + '">' + esc(doc.status) + '</span>'
+      + '</div></div>'
+      + '<span class="d-id mono">dokumen #' + doc.id + ' · versi ' + doc.versi + '</span>'
+      + '</div></div>';
+    if (!doc.editable) {
+      html += '<div class="kunci-note" style="align-items:flex-start"><svg class="ic" style="width:13px;height:13px;margin-top:2px"><use href="#i-lock"/></svg><span style="flex:1">Dokumen ini sudah <b>FINAL</b> (2027). Selisih hanya bisa dilihat. Admin bisa membatalkan final, lalu jalankan cek lagi untuk mengubahnya.</span><button class="btn ghost btn-batal-final" id="btnBatalFinal" type="button">Batalkan final (Admin)</button></div>';
+    }
+    doc.cards.forEach(function (c) { html += cardHtml(doc, c); });
+    detailEl.innerHTML = html;
+    var bf = document.getElementById('btnBatalFinal');
+    if (bf) bf.addEventListener('click', function () {
+      if (typeof bfDlg.showModal === 'function') bfDlg.showModal(); else bfDlg.setAttribute('open', '');
+    });
+    renderFoot();
+  }
+
+  function renderFoot() {
+    var doc = getDoc(activeId);
+    if (!doc) return;
+    if (!doc.editable) {
+      footEl.innerHTML = '<div class="m-sum"><b>Dokumen FINAL — terkunci</b><span class="sub">Tidak ada perubahan yang bisa disimpan untuk dokumen ini.</span></div>'
+        + '<div class="m-acts"><button class="btn ghost" type="button" id="btnTutup" disabled>Tutup</button></div>';
+      var t = document.getElementById('btnTutup'); if (t) t.disabled = false;
+      bindClose();
+      return;
+    }
+    var h = hitungPilihan(doc);
+    var bagian = [];
+    if (h.samakan) bagian.push('<b>' + h.samakan + '</b> disamakan + ditautkan');
+    if (h.tautkan) bagian.push('<b>' + h.tautkan + '</b> ditautkan');
+    if (h.biarkan) bagian.push(h.biarkan + ' dibiarkan');
+    if (!bagian.length) bagian.push('Tidak ada kartu yang perlu diubah');
+    footEl.innerHTML = '<div class="m-sum">' + bagian.join(' · ')
+      + '<span class="sub">Uraian &amp; Target Aksi TW tidak berubah · hanya dokumen ini yang disimpan</span></div>'
+      + '<div class="m-acts"><button class="btn ghost" type="button" id="btnTutup">Tutup</button>'
+      + '<button class="btn primary" type="button" id="btnSimpan"' + (h.ubah === 0 ? ' disabled' : '') + '>Simpan dokumen ini</button></div>';
+    bindClose();
+    var btn = document.getElementById('btnSimpan');
+    if (btn) btn.addEventListener('click', openSaveDialog);
+  }
+
+  function bindClose() {
+    var t = document.getElementById('btnTutup');
+    if (t) t.addEventListener('click', tutupOverlay);
+  }
+
+  function tutupOverlay() {
+    overlay.hidden = true;
+  }
+
+  function bukaOverlay() {
+    overlay.hidden = false;
+    renderAll();
+  }
+
+  function renderAll() {
+    renderList();
+    renderDetail();
+  }
+
+  docListEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('.doc-item');
+    if (!btn) return;
+    activeId = Number(btn.getAttribute('data-id'));
+    renderAll();
+    detailEl.scrollTop = 0;
+  });
+
+  detailEl.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || t.type !== 'radio') return;
+    if (!t.getAttribute('data-doc')) return;
+    pilihan[t.getAttribute('data-doc') + ':' + t.getAttribute('data-kode')] = t.value;
+    renderFoot();
+  });
+
+  detailEl.addEventListener('click', function (e) {
+    var b = e.target.closest('.btn-pilih-baris');
+    if (!b) return;
+    var doc = getDoc(activeId);
+    if (!doc) return;
+    var kode = b.getAttribute('data-kode');
+    var card = null;
+    doc.cards.forEach(function (c) { if (c.kode === kode) card = c; });
+    if (!card) return;
+    var picked = b.closest('.kartu').querySelector('input[type="radio"]:checked');
+    var baris = picked ? picked.value : '?';
+    card.state = 'belum';
+    card.baris = '#' + baris + ' · pilihan manual';
+    card.rhk = [card.rhk, card.rhk];
+    card.rhkAtasan = card.rhkAtasan ? [card.rhkAtasan, card.rhkAtasan] : null;
+    card.indikator = [card.indikator, card.indikator];
+    card.cara = [card.cara || 'Akumulatif', card.cara || 'Akumulatif'];
+    card.target = [card.target, card.target];
+    card.tw = [['—', '—', '—', '—'], ['—', '—', '—', '—']];
+    pilihan[doc.id + ':' + kode] = 'tautkan';
+    renderDetail();
+    showToast('Baris #' + baris + ' dipilih manual untuk ' + kode + '. Perbandingan dihitung ulang dari baris itu.');
+  });
+
+  function openSaveDialog() {
+    var doc = getDoc(activeId);
+    if (!doc || !doc.editable) return;
+    var h = hitungPilihan(doc);
+    var isi = [];
+    if (h.samakan) isi.push(h.samakan + ' kartu disamakan dengan Renaksi 2027 lalu ditautkan');
+    if (h.tautkan) isi.push(h.tautkan + ' kartu hanya ditautkan');
+    if (h.biarkan) isi.push(h.biarkan + ' kartu dibiarkan');
+    document.getElementById('dlgJudul').textContent = 'Simpan perubahan dokumen #' + doc.id + '?';
+    document.getElementById('dlgIsi').textContent = doc.jabatan + ' — ' + doc.nama + '. ' + isi.join(', ') + '. Versi dokumen ' + doc.versi + ' → ' + (doc.versi + 1) + '.';
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+
+  document.getElementById('dlgBatal').addEventListener('click', function () {
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+  });
+  document.getElementById('dlgYa').addEventListener('click', function () {
+    var doc = getDoc(activeId);
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+    if (!doc) return;
+    var h = hitungPilihan(doc);
+    doc.versi = doc.versi + 1;
+    // Simulasi hasil: kartu yang diterapkan menjadi cocok/tertaut.
+    doc.cards.forEach(function (c) {
+      var p = pilihan[doc.id + ':' + c.kode];
+      if (p === 'samakan' || p === 'tautkan') c.state = 'cocok';
+    });
+    renderAll();
+    showToast('Dokumen #' + doc.id + ' tersimpan (versi ' + doc.versi + '). ' + h.ubah + ' kartu diperbarui; spanduk Renaksi ikut aktif.');
+  });
+
+  function tutupDlg(d) {
+    if (typeof d.close === 'function') d.close(); else d.removeAttribute('open');
+  }
+  var bfDlg = document.getElementById('dlgBatalFinal');
+  document.getElementById('batalFinalBatal').addEventListener('click', function () { tutupDlg(bfDlg); });
+  document.getElementById('batalFinalYa').addEventListener('click', function () {
+    tutupDlg(bfDlg);
+    var doc = getDoc(activeId);
+    if (!doc) return;
+    doc.status = 'DRAFT';
+    doc.editable = true;
+    renderAll();
+    showToast('FINAL dibatalkan → DRAFT. Dokumen #' + doc.id + ' bisa diubah dan diterapkan sesudah cek dimuat ulang.');
+  });
+
+  document.getElementById('tutupModal').addEventListener('click', tutupOverlay);
+  document.getElementById('bukaCek').addEventListener('click', bukaOverlay);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !overlay.hidden && !dlg.open) tutupOverlay();
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

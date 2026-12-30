@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Opsi 1 — Cek Isian IKI 2027 (Laporan penuh)</title>
+<style>
+  :root {
+    --canvas: #020F1C;
+    --surface: #042C53;
+    --elevated: #0C447C;
+    --hover: #185FA5;
+    --hairline: #0C447C;
+    --hairline-on: #185FA5;
+    --t1: #E6F1FB;
+    --t2: #B5D4F4;
+    --t3: #85B7EB;
+    --gold: #EF9F27;
+    --gold-hover: #FAC775;
+    --gold-bg: #633806;
+    --success: #1D9E75;
+    --success-bg: #085041;
+    --danger: #E24B4A;
+    --danger-bg: #791F1F;
+    --purple: #7C5CFC;
+    --purple-bg: #2D1A6E;
+    --warn: #BA7517;
+    --info: #378ADD;
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--canvas);
+    color: var(--t1);
+    font-family: Inter, 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.6;
+    padding-bottom: 108px;
+  }
+  button, input { font: inherit; color: inherit; }
+  a { color: inherit; }
+  .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .mono { font-family: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 56px; padding: 10px 22px;
+    background: rgba(4, 44, 83, .94); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; color: var(--gold); }
+  .brand small { color: var(--t3); font-weight: 400; font-size: 11.5px; }
+  .top-right { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--t2); }
+  .crumb { color: var(--t3); text-decoration: none; }
+  .crumb:hover { color: var(--t1); }
+  .user { display: inline-flex; align-items: center; gap: 8px; padding-left: 12px; border-left: 1px solid var(--hairline); }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--elevated); border: 1px solid var(--hairline-on); display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--t1); }
+
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px 22px 0; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  .back { display: inline-block; color: var(--t3); text-decoration: none; font-size: 12px; margin-bottom: 8px; }
+  .back:hover { color: var(--t1); }
+  h1 { margin: 0; font-size: 22px; font-weight: 500; line-height: 1.3; letter-spacing: -.2px; }
+  .sub { margin: 5px 0 0; color: var(--t3); font-size: 13px; max-width: 640px; }
+  .head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+  .seg { display: inline-flex; border: 1px solid var(--hairline); border-radius: var(--r-sm); overflow: hidden; background: var(--surface); }
+  .seg a { padding: 7px 12px; font-size: 12px; font-weight: 500; text-decoration: none; color: var(--t2); }
+  .seg a + a { border-left: 1px solid var(--hairline); }
+  .seg a.on { background: var(--elevated); color: var(--t1); }
+  .seg a:hover { background: var(--hover); color: var(--t1); }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: var(--r-sm); border: 1px solid transparent; font-size: 12px; font-weight: 500; cursor: pointer; background: transparent; }
+  .btn.ghost { border-color: var(--hairline); color: var(--t2); }
+  .btn.ghost:hover { border-color: var(--hairline-on); color: var(--t1); background: rgba(24, 95, 165, .14); }
+  .btn.primary { background: var(--gold); color: var(--canvas); }
+  .btn.primary:hover { background: var(--gold-hover); }
+  .btn:focus-visible, .seg a:focus-visible, .chip:focus-visible, .doc-toggle:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--gold); outline-offset: 2px;
+  }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  .overview {
+    display: grid; grid-template-columns: 1fr 1fr 1.2fr 1.5fr;
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md);
+    margin-bottom: 14px; overflow: hidden;
+  }
+  .stat { padding: 14px 16px; border-left: 1px solid var(--hairline); min-width: 0; }
+  .stat:first-child { border-left: 0; }
+  .stat .k { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); margin-bottom: 2px; }
+  .stat .v { display: block; font-size: 22px; line-height: 1.2; color: var(--t1); }
+  .stat .v.gold { color: var(--gold); }
+  .stat .d { display: block; font-size: 11px; color: var(--t2); margin-top: 3px; }
+
+  .filterbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--r-sm); border: 1px solid var(--hairline); background: transparent; color: var(--t2); font-size: 12px; cursor: pointer; }
+  .chip b { font-weight: 500; color: var(--t3); }
+  .chip:hover { border-color: var(--hairline-on); color: var(--t1); }
+  .chip.on { background: var(--elevated); border-color: var(--hairline-on); color: var(--t1); }
+  .chip.on b { color: var(--t1); }
+  .search { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--surface); color: var(--t3); min-width: 250px; }
+  .search input { border: 0; background: transparent; outline: none; width: 100%; font-size: 12px; color: var(--t1); }
+  .search input::placeholder { color: var(--t3); }
+
+  .doc { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-md); margin-bottom: 10px; overflow: hidden; }
+  .doc[data-depth="1"] { margin-left: 20px; }
+  .doc[data-depth="2"] { margin-left: 40px; }
+  .doc.final { opacity: .86; }
+  .doc-head { display: flex; align-items: center; gap: 8px; padding-right: 14px; }
+  .doc-head:hover { background: rgba(24, 95, 165, .10); }
+  .doc-toggle { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 11px 4px 11px 14px; background: transparent; border: 0; text-align: left; cursor: pointer; }
+  .chev { transition: transform .14s ease; color: var(--t3); }
+  .doc.collapsed .chev { transform: rotate(-90deg); }
+  .doc-id { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .doc-jab { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; font-weight: 500; }
+  .doc-nama { color: var(--t3); font-size: 11.5px; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 500; letter-spacing: .02em; line-height: 1.5; white-space: nowrap; }
+  .badge.pucuk { background: var(--gold-bg); color: var(--gold-hover); }
+  .badge.tkt { background: transparent; border: 1px solid var(--hairline); color: var(--t3); }
+  .badge.draft { background: var(--elevated); color: var(--t2); }
+  .badge.final { background: var(--success-bg); color: var(--t1); }
+  .badge.beda { background: var(--gold-bg); color: var(--gold-hover); }
+  .badge.belum { background: var(--elevated); color: var(--t2); }
+  .badge.tidak { background: var(--danger-bg); color: var(--t1); }
+  .badge.ambigu { background: var(--purple-bg); color: var(--t1); }
+  .badge.cocok { background: var(--success-bg); color: var(--t1); }
+  .badge.locked { background: transparent; border: 1px solid var(--hairline); color: var(--t3); }
+  .doc-sum { color: var(--t2); font-size: 11.5px; white-space: nowrap; }
+  .doc-open { display: inline-flex; align-items: center; gap: 5px; color: var(--t2); text-decoration: none; font-size: 12px; padding: 4px 6px; border-radius: 4px; white-space: nowrap; }
+  .doc-open:hover { color: var(--gold-hover); background: rgba(239, 159, 39, .08); }
+  .doc-body { border-top: 1px solid var(--hairline); overflow-x: auto; }
+  .doc.collapsed .doc-body { display: none; }
+
+  .tbl { width: 100%; min-width: 900px; border-collapse: collapse; }
+  .tbl th { text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); background: rgba(12, 68, 124, .32); border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+  .tbl td { padding: 9px 10px; vertical-align: top; border-bottom: 1px solid rgba(12, 68, 124, .55); }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl tbody tr:hover { background: rgba(24, 95, 165, .09); }
+  .col-check { width: 34px; }
+  .col-kartu { width: 29%; }
+  .col-renaksi { width: 29%; }
+  .col-selisih { width: 23%; }
+  .col-status { width: 130px; }
+  .tbl input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--gold); margin-top: 2px; cursor: pointer; }
+  .cell-t { color: var(--t1); font-size: 12.5px; line-height: 1.5; }
+  .cell-s { color: var(--t3); font-size: 11.5px; line-height: 1.5; margin-top: 2px; }
+  .cell-m { color: var(--t3); font-size: 10.5px; margin-top: 3px; }
+  .diff { display: block; font-size: 11px; color: var(--t2); margin-bottom: 3px; }
+  .diff b { font-weight: 500; color: var(--gold-hover); }
+  .diff .arrow { color: var(--t3); margin: 0 3px; }
+  .row-actions { margin-top: 6px; display: flex; gap: 10px; }
+  .linkish { color: var(--gold-hover); background: none; border: 0; padding: 0; font-size: 11.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .candidate { margin-top: 6px; padding: 7px 9px; border: 1px dashed var(--hairline-on); border-radius: var(--r-sm); background: rgba(12, 68, 124, .25); font-size: 11px; color: var(--t2); }
+  .locked-note { display: flex; align-items: center; gap: 7px; padding: 8px 12px; color: var(--t3); font-size: 11.5px; background: rgba(12, 68, 124, .2); border-bottom: 1px solid var(--hairline); }
+  .more { color: var(--t3); font-size: 12px; text-align: center; padding: 10px 0 4px; }
+  .empty-filter { display: none; padding: 28px; text-align: center; color: var(--t3); border: 1px dashed var(--hairline); border-radius: var(--r-md); }
+
+  .actionbar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    width: min(1156px, calc(100% - 28px)); z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    padding: 11px 14px; background: var(--surface); border: 1px solid var(--hairline-on); border-radius: var(--r-md);
+  }
+  .actionbar .info { display: flex; flex-direction: column; gap: 1px; }
+  .actionbar .info b { font-size: 13px; font-weight: 500; color: var(--t1); }
+  .actionbar .info span { font-size: 11px; color: var(--t3); }
+  .actionbar .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  dialog { border: 1px solid var(--hairline-on); border-radius: var(--r-lg); background: var(--surface); color: var(--t1); padding: 0; width: min(520px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(2, 15, 28, .72); backdrop-filter: blur(2px); }
+  .dlg-head { padding: 16px 18px 0; }
+  .dlg-head h2 { margin: 0; font-size: 17px; font-weight: 500; }
+  .dlg-body { padding: 10px 18px 4px; font-size: 12.5px; color: var(--t2); }
+  .dlg-body ul { margin: 8px 0 0; padding-left: 18px; }
+  .dlg-body li { margin-bottom: 3px; }
+  .dlg-note { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: var(--r-sm); font-size: 11.5px; color: var(--t3); background: rgba(12, 68, 124, .25); }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 16px; }
+
+  .toast {
+    position: fixed; top: 68px; right: 20px; z-index: 60; max-width: 380px;
+    background: var(--surface); border: 1px solid var(--gold); border-radius: var(--r-md);
+    padding: 11px 13px; font-size: 12px; color: var(--t1); display: none;
+  }
+  .toast.show { display: block; }
+
+  @media (max-width: 860px) {
+    .overview { grid-template-columns: 1fr 1fr; }
+    .stat:nth-child(3) { border-left: 0; border-top: 1px solid var(--hairline); }
+    .stat:nth-child(4) { border-top: 1px solid var(--hairline); }
+    .doc[data-depth="1"] { margin-left: 10px; }
+    .doc[data-depth="2"] { margin-left: 20px; }
+    .doc-head { flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brand"><svg class="ic"><use href="#i-doc"/></svg> IKI <small>Indikator Kinerja Individu</small></div>
+  <div class="top-right">
+    <a class="crumb" href="#">← Beranda IKI 2027</a>
+    <span class="user"><span class="avatar">AD</span> admin · ADMIN</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="head">
+    <div>
+      <a class="back" href="#">Beranda IKI / 2027</a>
+      <h1>Cek isian vs Rencana Aksi 2027</h1>
+      <p class="sub">Seluruh kartu IKI 2027 dipasangkan ke Renaksi 2027 menurut isi dan tingkat jabatan: Pucuk (Direktur) → Atasan → Bawahan. Kartu yang ditimpa ikut ditautkan. Varian CUSTOM ikut lewat peran kolom; tautan Renaksi baris CUSTOM disimpan di tabelnya.</p>
+    </div>
+    <div class="head-right">
+      <div class="seg" role="group" aria-label="Pilihan tampilan">
+        <a class="on" href="#" aria-current="page">Laporan</a>
+        <a href="mockup-cek-renaksi-2.html">Per dokumen</a>
+      </div>
+      <button class="btn ghost" type="button" id="muatUlang"><svg class="ic"><use href="#i-refresh"/></svg> Muat ulang</button>
+    </div>
+  </div>
+
+  <section class="overview" aria-label="Ringkasan hasil cek">
+    <div class="stat">
+      <span class="k">Dokumen</span>
+      <span class="v mono">12</span>
+      <span class="d">9 DRAFT · 3 FINAL</span>
+    </div>
+    <div class="stat">
+      <span class="k">Kartu diperiksa</span>
+      <span class="v mono">86</span>
+      <span class="d">9 kartu belum tertaut</span>
+    </div>
+    <div class="stat">
+      <span class="k">Sesuai</span>
+      <span class="v mono">61</span>
+      <span class="d">52 tertaut · 9 belum tertaut</span>
+    </div>
+    <div class="stat">
+      <span class="k">Perlu tindakan</span>
+      <span class="v mono gold">25</span>
+      <span class="d">17 beda · 6 tidak ketemu · 2 ambigu</span>
+    </div>
+  </section>
+
+  <div class="filterbar">
+    <div class="chips" role="group" aria-label="Saring status kartu">
+      <button class="chip on" type="button" data-filter="all">Semua <b class="mono">86</b></button>
+      <button class="chip" type="button" data-filter="beda">Beda <b class="mono">17</b></button>
+      <button class="chip" type="button" data-filter="belum">Belum tertaut <b class="mono">9</b></button>
+      <button class="chip" type="button" data-filter="tidak">Tidak ketemu <b class="mono">6</b></button>
+      <button class="chip" type="button" data-filter="ambigu">Ambigu <b class="mono">2</b></button>
+      <button class="chip" type="button" data-filter="cocok">Cocok <b class="mono">52</b></button>
+    </div>
+    <label class="search">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <input id="cari" type="search" placeholder="Cari jabatan, RHK, atau indikator…" aria-label="Cari jabatan, RHK, atau indikator">
+    </label>
+  </div>
+
+  <section id="report" aria-label="Daftar dokumen">
+    <!-- Dokumen pucuk: DIREKTUR -->
+    <article class="doc" data-depth="0" data-editable="1">
+      <div class="doc-head"><button class="doc-toggle" type="button" aria-expanded="true">
+        <svg class="ic chev"><use href="#i-chev"/></svg>
+        <span class="doc-id">
+          <span class="doc-jab">
+            <span>DIREKTUR</span>
+            <span class="badge pucuk">PUCUK</span>
+            <span class="badge draft">DRAFT</span>
+          </span>
+          <span class="doc-nama">dr. H. AMINO GONDOHUTOMO, Sp.PD · NIP 19630512 198803 1 004</span>
+        </span>
+        <span class="doc-sum">8 kartu · 6 cocok · 1 beda · 1 belum tertaut</span>
+        </button>
+        <a class="doc-open" href="#">Buka dokumen <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="doc-body">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th class="col-check"><span class="sr-only">Pilih</span></th>
+              <th class="col-kartu">Kartu IKI 2027</th>
+              <th class="col-renaksi">Renaksi 2027</th>
+              <th class="col-selisih">Selisih</th>
+              <th class="col-status">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-state="beda" data-search="direktur meningkatnya mutu pelayanan kesehatan rujukan persentase kepatuhan standar pelayanan minimal">
+              <td><input type="checkbox" checked aria-label="Pilih kartu K-01 Direktur"></td>
+              <td>
+                <div class="cell-m mono">K-01</div>
+                <div class="cell-t">Meningkatnya mutu pelayanan kesehatan rujukan</div>
+                <div class="cell-s">Indikator: Persentase kepatuhan standar pelayanan minimal rumah sakit</div>
+              </td>
+              <td>
+                <div class="cell-m mono">baris #208 · program</div>
+                <div class="cell-t">Meningkatnya mutu pelayanan kesehatan rujukan</div>
+                <div class="cell-s">Indikator: Persentase capaian standar pelayanan minimal rumah sakit</div>
+              </td>
+              <td>
+                <span class="diff"><b>Indikator</b></span>
+                <span class="diff"><b>Target tahunan</b> <span class="mono">85%</span><span class="arrow">→</span><span class="mono">90%</span></span>
+                <span class="diff"><b>TW II</b> <span class="mono">20%</span><span class="arrow">→</span><span class="mono">25%</span></span>
+              </td>
+              <td><span class="badge beda">Beda</span></td>
+            </tr>
+            <tr data-state="belum" data-search="direktur meningkatnya tata kelola rumah sakit akuntabel nilai evaluasi sakip">
+              <td><input type="checkbox" checked aria-label="Pilih kartu K-02 Direktur"></td>
+              <td>
+                <div class="cell-m mono">K-02</div>
+                <div class="cell-t">Meningkatnya tata kelola rumah sakit yang akuntabel</div>
+                <div class="cell-s">Indikator: Nilai evaluasi SAKIP</div>
+              </td>
+              <td>
+                <div class="cell-m mono">baris #214 · program</div>
+                <div class="cell-t">Meningkatnya tata kelola rumah sakit yang akuntabel</div>
+                <div class="cell-s">Indikator: Nilai evaluasi SAKIP · target <span class="mono">85 poin</span></div>
+              </td>
+              <td><span class="diff">Isi sama. Tautan Renaksi belum terpasang.</span></td>
+              <td><span class="badge belum">Belum tertaut</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- Bawahan tingkat 1: WAKIL DIREKTUR -->
+    <article class="doc collapsed" data-depth="1" data-editable="1">
+      <div class="doc-head"><button class="doc-toggle" type="button" aria-expanded="false">
+        <svg class="ic chev"><use href="#i-chev"/></svg>
+        <span class="doc-id">
+          <span class="doc-jab">
+            <span>WAKIL DIREKTUR PELAYANAN</span>
+            <span class="badge tkt">di bawah Direktur</span>
+            <span class="badge draft">DRAFT</span>
+          </span>
+          <span class="doc-nama">dr. RETNO WULANDARI, M.Kes · NIP 19740821 200012 2 003</span>
+        </span>
+        <span class="doc-sum">7 kartu · 1 beda · 1 belum tertaut</span>
+        </button>
+        <a class="doc-open" href="#">Buka dokumen <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="doc-body">
+        <table class="tbl">
+          <thead><tr><th class="col-check"></th><th class="col-kartu">Kartu IKI 2027</th><th class="col-renaksi">Renaksi 2027</th><th class="col-selisih">Selisih</th><th class="col-status">Status</th></tr></thead>
+          <tbody>
+            <tr data-state="beda" data-search="wakil direktur pelayanan mutu layanan rawat inap">
+              <td><input type="checkbox" aria-label="Pilih kartu K-01 Wakil Direktur Pelayanan"></td>
+              <td><div class="cell-m mono">K-01</div><div class="cell-t">Meningkatnya pelayanan rujukan dan gawat darurat</div><div class="cell-s">Indikator: Persentase rujukan yang ditindaklanjuti</div><div class="cell-m">RHK atasan: Meningkatnya mutu pelayanan kesehatan rujukan</div></td>
+              <td><div class="cell-m mono">baris #221 · kegiatan</div><div class="cell-t">Meningkatnya pelayanan rujukan dan gawat darurat</div><div class="cell-s">Indikator: Persentase rujukan yang ditindaklanjuti</div></td>
+              <td><span class="diff"><b>Target tahunan</b> <span class="mono">80%</span><span class="arrow">→</span><span class="mono">85%</span></span></td>
+              <td><span class="badge beda">Beda</span></td>
+            </tr>
+            <tr data-state="belum" data-search="wakil direktur pelayanan pelayanan gawat darurat">
+              <td><input type="checkbox" aria-label="Pilih kartu K-02 Wakil Direktur Pelayanan"></td>
+              <td><div class="cell-m mono">K-02</div><div class="cell-t">Meningkatnya pelayanan gawat darurat</div><div class="cell-s">Indikator: Persentase pasien gawat darurat tertangani sesuai standar</div></td>
+              <td><div class="cell-m mono">baris #225 · kegiatan</div><div class="cell-t">Meningkatnya pelayanan gawat darurat</div><div class="cell-s">Indikator: Persentase pasien gawat darurat tertangani sesuai standar</div></td>
+              <td><span class="diff">Isi sama. Tautan Renaksi belum terpasang.</span></td>
+              <td><span class="badge belum">Belum tertaut</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- Bawahan tingkat 2: KABID PELAYANAN MEDIS (dokumen contoh utama) -->
+    <article class="doc" data-depth="2" data-editable="1">
+      <div class="doc-head"><button class="doc-toggle" type="button" aria-expanded="true">
+        <svg class="ic chev"><use href="#i-chev"/></svg>
+        <span class="doc-id">
+          <span class="doc-jab">
+            <span>KEPALA BIDANG PELAYANAN MEDIS</span>
+            <span class="badge tkt">di bawah Wakil Direktur Pelayanan</span>
+            <span class="badge draft">DRAFT</span>
+          </span>
+          <span class="doc-nama">dr. BUDI SANTOSO, M.Kes · NIP 19800214 200501 1 008</span>
+        </span>
+        <span class="doc-sum">9 kartu · 2 beda · 1 belum tertaut · 1 tidak ketemu</span>
+        </button>
+        <a class="doc-open" href="#">Buka dokumen <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="doc-body">
+        <table class="tbl">
+          <thead><tr><th class="col-check"></th><th class="col-kartu">Kartu IKI 2027</th><th class="col-renaksi">Renaksi 2027</th><th class="col-selisih">Selisih</th><th class="col-status">Status</th></tr></thead>
+          <tbody>
+            <tr data-state="beda" data-search="kabid pelayanan medis kualitas layanan rawat inap persentase kepatuhan standar pelayanan minimal rawat inap">
+              <td><input type="checkbox" checked aria-label="Pilih kartu K-01 Kepala Bidang Pelayanan Medis"></td>
+              <td>
+                <div class="cell-m mono">K-01</div>
+                <div class="cell-t">Meningkatnya kualitas layanan rawat inap</div>
+                <div class="cell-s">Indikator: Persentase kepatuhan standar pelayanan minimal rawat inap</div>
+                <div class="cell-m">RHK atasan: Meningkatnya pelayanan rujukan dan gawat darurat</div>
+              </td>
+              <td>
+                <div class="cell-m mono">baris #236 · sub-kegiatan</div>
+                <div class="cell-t">Meningkatnya kualitas layanan rawat inap</div>
+                <div class="cell-s">Indikator: Persentase kepatuhan standar pelayanan minimal rawat inap</div>
+                <div class="cell-m">di bawah RHK atasan yang sama</div>
+              </td>
+              <td>
+                <span class="diff"><b>Target tahunan</b> <span class="mono">85%</span><span class="arrow">→</span><span class="mono">90%</span></span>
+                <span class="diff"><b>TW II</b> <span class="mono">20%</span><span class="arrow">→</span><span class="mono">25%</span></span>
+              </td>
+              <td><span class="badge beda">Beda</span></td>
+            </tr>
+            <tr data-state="beda" data-search="kabid pelayanan medis pelayanan rawat jalan spesialis jumlah kunjungan">
+              <td><input type="checkbox" aria-label="Pilih kartu K-02 Kepala Bidang Pelayanan Medis"></td>
+              <td>
+                <div class="cell-m mono">K-02</div>
+                <div class="cell-t">Meningkatnya pelayanan rawat jalan spesialis</div>
+                <div class="cell-s">Indikator: Jumlah kunjungan rawat jalan spesialis</div>
+                <div class="cell-m">RHK atasan: Meningkatnya pelayanan rujukan dan gawat darurat</div>
+              </td>
+              <td>
+                <div class="cell-m mono">baris #240 · sub-kegiatan</div>
+                <div class="cell-t">Meningkatnya pelayanan rawat jalan spesialis</div>
+                <div class="cell-s">Indikator: Jumlah kunjungan rawat jalan spesialis</div>
+              </td>
+              <td>
+                <span class="diff"><b>Target tahunan</b> <span class="mono">24.000</span><span class="arrow">→</span><span class="mono">26.000 kunjungan</span></span>
+                <span class="diff"><b>TW IV</b> <span class="mono">6.000</span><span class="arrow">→</span><span class="mono">7.000</span></span>
+              </td>
+              <td><span class="badge beda">Beda</span></td>
+            </tr>
+            <tr data-state="belum" data-search="kabid pelayanan medis pelayanan gawat darurat persentase pasien gawat darurat tertangani">
+              <td><input type="checkbox" checked aria-label="Pilih kartu K-03 Kepala Bidang Pelayanan Medis"></td>
+              <td>
+                <div class="cell-m mono">K-03</div>
+                <div class="cell-t">Meningkatnya pelayanan gawat darurat</div>
+                <div class="cell-s">Indikator: Persentase pasien gawat darurat tertangani sesuai standar</div>
+                <div class="cell-m">RHK atasan: Meningkatnya pelayanan rujukan dan gawat darurat</div>
+              </td>
+              <td>
+                <div class="cell-m mono">baris #244 · sub-kegiatan</div>
+                <div class="cell-t">Meningkatnya pelayanan gawat darurat</div>
+                <div class="cell-s">Indikator: Persentase pasien gawat darurat tertangani sesuai standar · target <span class="mono">100%</span></div>
+              </td>
+              <td><span class="diff">Isi sama. Tautan Renaksi belum terpasang.</span></td>
+              <td><span class="badge belum">Belum tertaut</span></td>
+            </tr>
+            <tr data-state="tidak" data-search="kabid pelayanan medis pelayanan hemodialisis jumlah tindakan hemodialisis">
+              <td><span aria-hidden="true" style="display:inline-block;width:15px"></span></td>
+              <td>
+                <div class="cell-m mono">K-04</div>
+                <div class="cell-t">Meningkatnya pelayanan hemodialisis</div>
+                <div class="cell-s">Indikator: Jumlah tindakan hemodialisis</div>
+                <div class="cell-m">RHK atasan: Meningkatnya pelayanan rujukan dan gawat darurat</div>
+              </td>
+              <td>
+                <div class="candidate">
+                  Tidak ada baris Renaksi 2027 yang cocok di bawah RHK atasan ini.<br>
+                  Kandidat paling mirip (<span class="mono">64%</span>): “Jumlah tindakan hemodialisis” baris <span class="mono">#312</span> — target <span class="mono">1.500</span>. <b>Tidak ditautkan otomatis.</b>
+                </div>
+              </td>
+              <td><span class="diff">Tidak bisa dibandingkan sebelum pasangan dipilih manual.</span></td>
+              <td>
+                <span class="badge tidak">Tidak ketemu</span>
+                <div class="row-actions"><button class="linkish btn-pilih" type="button">Pilih baris Renaksi…</button></div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- Bawahan tingkat 2 lain (terlipat) -->
+    <article class="doc collapsed" data-depth="2" data-editable="1">
+      <div class="doc-head"><button class="doc-toggle" type="button" aria-expanded="false">
+        <svg class="ic chev"><use href="#i-chev"/></svg>
+        <span class="doc-id">
+          <span class="doc-jab">
+            <span>KEPALA BIDANG PENUNJANG</span>
+            <span class="badge tkt">di bawah Wakil Direktur Pelayanan</span>
+            <span class="badge draft">DRAFT</span>
+          </span>
+          <span class="doc-nama">Ns. SRI HANDAYANI, S.Kep · NIP 19781103 200212 2 001</span>
+        </span>
+        <span class="doc-sum">6 kartu · 1 beda</span>
+        </button>
+        <a class="doc-open" href="#">Buka dokumen <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="doc-body">
+        <table class="tbl">
+          <thead><tr><th class="col-check"></th><th class="col-kartu">Kartu IKI 2027</th><th class="col-renaksi">Renaksi 2027</th><th class="col-selisih">Selisih</th><th class="col-status">Status</th></tr></thead>
+          <tbody>
+            <tr data-state="beda" data-search="kabid penunjang pemeliharaan alat kesehatan">
+              <td><input type="checkbox" aria-label="Pilih kartu K-01 Kepala Bidang Penunjang"></td>
+              <td><div class="cell-m mono">K-01</div><div class="cell-t">Meningkatnya pemeliharaan alat kesehatan</div><div class="cell-s">Indikator: Persentase alat kesehatan laik fungsi</div></td>
+              <td><div class="cell-m mono">baris #260 · sub-kegiatan</div><div class="cell-t">Meningkatnya pemeliharaan alat kesehatan</div><div class="cell-s">Indikator: Persentase alat kesehatan laik fungsi</div></td>
+              <td><span class="diff"><b>Cara hitung</b> Akumulatif<span class="arrow">→</span>Progres Positif</span></td>
+              <td><span class="badge beda">Beda</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <!-- Dokumen FINAL: terkunci -->
+    <article class="doc final" data-depth="1" data-editable="0">
+      <div class="doc-head"><button class="doc-toggle" type="button" aria-expanded="true">
+        <svg class="ic chev"><use href="#i-chev"/></svg>
+        <span class="doc-id">
+          <span class="doc-jab">
+            <span>KEPALA BAGIAN KEPEGAWAIAN</span>
+            <span class="badge tkt">di bawah Direktur</span>
+            <span class="badge final">FINAL</span>
+            <span class="badge locked"><svg class="ic" style="width:12px;height:12px"><use href="#i-lock"/></svg> Terkunci</span>
+          </span>
+          <span class="doc-nama">Rr. RETNO AVRILLIA N, S.IP · NIP 19850617 201001 2 006</span>
+        </span>
+        <span class="doc-sum">5 kartu · 1 beda</span>
+        </button>
+        <a class="doc-open" href="#">Buka dokumen <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="doc-body">
+        <div class="locked-note">
+          <svg class="ic" style="width:13px;height:13px"><use href="#i-lock"/></svg>
+          <span style="flex:1">Dokumen FINAL tidak bisa diubah dari sini. Selisih ditampilkan untuk dilihat saja. Admin bisa membatalkan final untuk mengubahnya.</span>
+          <button class="linkish btn-batal-final" type="button">Batalkan final (Admin)</button>
+        </div>
+        <table class="tbl">
+          <thead><tr><th class="col-check"></th><th class="col-kartu">Kartu IKI 2027</th><th class="col-renaksi">Renaksi 2027</th><th class="col-selisih">Selisih</th><th class="col-status">Status</th></tr></thead>
+          <tbody>
+            <tr data-state="beda" data-search="kepegawaian pelatihan pegawai">
+              <td><span aria-hidden="true" style="display:inline-block;width:15px"></span></td>
+              <td><div class="cell-m mono">K-01</div><div class="cell-t">Meningkatnya kompetensi pegawai</div><div class="cell-s">Indikator: Persentase pegawai mengikuti pelatihan minimal 20 jam</div></td>
+              <td><div class="cell-m mono">baris #274 · sub-kegiatan</div><div class="cell-t">Meningkatnya kompetensi pegawai</div><div class="cell-s">Indikator: Persentase pegawai mengikuti pelatihan minimal 20 jam</div></td>
+              <td><span class="diff"><b>Target tahunan</b> <span class="mono">70%</span><span class="arrow">→</span><span class="mono">80%</span></span></td>
+              <td><span class="badge locked">Terkunci</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <p class="more">+ 7 dokumen lain (4 DRAFT · 2 FINAL) tidak diisi di mockup ini. Ringkasan di atas menghitung seluruh 12 dokumen.</p>
+    <div class="empty-filter" id="kosong">Tidak ada kartu yang cocok dengan saringan ini.</div>
+  </section>
+</main>
+
+<footer class="actionbar" aria-label="Aksi terapkan">
+  <div class="info">
+    <b id="pilihTeks">4 kartu di 2 dokumen DRAFT dipilih</b>
+    <span>Hanya DRAFT yang bisa diubah · FINAL terkunci · Uraian &amp; Target Aksi TW tidak disentuh</span>
+  </div>
+  <div class="acts">
+    <button class="btn ghost" type="button" id="btnTaut">Tautkan saja (2)</button>
+    <button class="btn primary" type="button" id="btnTerap">Terapkan &amp; timpa (4)</button>
+  </div>
+</footer>
+
+<dialog id="dlgTerapkan" aria-labelledby="dlgJudul">
+  <div class="dlg-head"><h2 id="dlgJudul">Terapkan ke dokumen DRAFT?</h2></div>
+  <div class="dlg-body">
+    <p style="margin:0">Perubahan berikut akan ditulis ke dokumen IKI 2027. Kartu yang disamakan ikut ditautkan ke baris Renaksi 2027.</p>
+    <ul>
+      <li>Direktur (DRAFT) — <span class="mono">2</span> kartu: 1 disamakan &amp; ditautkan, 1 ditautkan saja</li>
+      <li>Kepala Bidang Pelayanan Medis (DRAFT) — <span class="mono">2</span> kartu: 1 disamakan &amp; ditautkan, 1 ditautkan saja</li>
+    </ul>
+    <div class="dlg-note">Bila dokumen diubah orang lain atau difinalisasi sesaat sebelum diterapkan, dokumen itu dilewati (versi bentrok) dan hasilnya dilaporkan — tidak ditimpa paksa.</div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" id="dlgBatal">Batal</button>
+    <button class="btn primary" type="button" id="dlgYa">Terapkan sekarang</button>
+  </div>
+</dialog>
+
+<dialog id="dlgPilih" aria-labelledby="dlgPilihJudul">
+  <div class="dlg-head"><h2 id="dlgPilihJudul">Pilih baris Renaksi 2027</h2></div>
+  <div class="dlg-body">
+    <p style="margin:0">Calon baris di bawah RHK atasan yang sama (tingkat sudah disaring). Pilihan ini dikirim sebagai pilihan manual; server tetap memeriksa tahun dan tingkatnya.</p>
+    <label style="display:block;margin-top:10px;border:1px solid var(--hairline);border-radius:var(--r-sm);padding:8px 10px;cursor:pointer">
+      <input type="radio" name="barisRenaksi" value="312" checked> <b>Baris #312 · sub-kegiatan</b><br>
+      <span style="font-size:11.5px;color:var(--t3)">“Jumlah tindakan hemodialisis” — target 1.500 tindakan</span>
+    </label>
+    <label style="display:block;margin-top:8px;border:1px solid var(--hairline);border-radius:var(--r-sm);padding:8px 10px;cursor:pointer">
+      <input type="radio" name="barisRenaksi" value="318"> <b>Baris #318 · sub-kegiatan</b><br>
+      <span style="font-size:11.5px;color:var(--t3)">“Jumlah tindakan hemodialisis” — target 1.200 tindakan</span>
+    </label>
+    <label style="display:block;margin-top:8px;border:1px solid var(--hairline);border-radius:var(--r-sm);padding:8px 10px;cursor:pointer">
+      <input type="radio" name="barisRenaksi" value="321"> <b>Baris #321 · sub-kegiatan</b><br>
+      <span style="font-size:11.5px;color:var(--t3)">“Jumlah pasien hemodialisis baru” — target 240 pasien</span>
+    </label>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" id="pilihBatal">Batal</button>
+    <button class="btn primary" type="button" id="pilihYa">Pakai baris ini</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBatalFinal" aria-labelledby="dlgBatalJudul">
+  <div class="dlg-head"><h2 id="dlgBatalJudul">Batalkan final dokumen ini?</h2></div>
+  <div class="dlg-body">
+    <p style="margin:0">Dokumen Kepala Bagian Kepegawaian 2027 akan kembali menjadi DRAFT. Riwayat versi FINAL tetap disimpan.</p>
+    <div class="dlg-note">Hanya Admin. Tindakan tercatat di audit. Orang lain yang sedang membuka laporan melihat dokumen ini bisa diubah sesudah laporan dimuat ulang.</div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" id="batalFinalTidak">Batal</button>
+    <button class="btn primary" type="button" id="batalFinalYa">Batalkan final</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var report = document.getElementById('report');
+  var chips = Array.prototype.slice.call(document.querySelectorAll('.chip'));
+  var cari = document.getElementById('cari');
+  var kosong = document.getElementById('kosong');
+  var activeFilter = 'all';
+
+  function applyFilter() {
+    var q = cari.value.trim().toLowerCase();
+    var totalShown = 0;
+    document.querySelectorAll('.doc').forEach(function (doc) {
+      var rows = Array.prototype.slice.call(doc.querySelectorAll('tbody tr'));
+      var shownInDoc = 0;
+      rows.forEach(function (tr) {
+        var state = tr.getAttribute('data-state');
+        var text = (tr.getAttribute('data-search') || '') + ' ' + tr.textContent.toLowerCase();
+        var okState = activeFilter === 'all' || activeFilter === state;
+        var okText = !q || text.toLowerCase().indexOf(q) !== -1;
+        var show = okState && okText;
+        tr.style.display = show ? '' : 'none';
+        if (show) shownInDoc++;
+      });
+      doc.style.display = shownInDoc > 0 ? '' : 'none';
+      totalShown += shownInDoc;
+    });
+    kosong.style.display = totalShown === 0 ? 'block' : 'none';
+  }
+
+  chips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      chips.forEach(function (c) { c.classList.remove('on'); });
+      chip.classList.add('on');
+      activeFilter = chip.getAttribute('data-filter');
+      applyFilter();
+    });
+  });
+  cari.addEventListener('input', applyFilter);
+
+  document.querySelectorAll('.doc-toggle').forEach(function (head) {
+    head.addEventListener('click', function () {
+      var doc = head.closest('.doc');
+      doc.classList.toggle('collapsed');
+      head.setAttribute('aria-expanded', String(!doc.classList.contains('collapsed')));
+    });
+  });
+
+  function selectedBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.doc[data-editable="1"] tbody input[type="checkbox"]:checked'));
+  }
+  function updateBar() {
+    var boxes = selectedBoxes();
+    var docs = new Set();
+    var taut = 0;
+    boxes.forEach(function (b) {
+      var doc = b.closest('.doc');
+      docs.add(doc);
+      var tr = b.closest('tr');
+      if (tr.getAttribute('data-state') === 'belum') taut++;
+    });
+    document.getElementById('pilihTeks').textContent = boxes.length + ' kartu di ' + docs.size + ' dokumen DRAFT dipilih';
+    document.getElementById('btnTerap').textContent = 'Terapkan & timpa (' + boxes.length + ')';
+    document.getElementById('btnTaut').textContent = 'Tautkan saja (' + taut + ')';
+  }
+  report.addEventListener('change', function (e) {
+    if (e.target && e.target.type === 'checkbox') updateBar();
+  });
+  updateBar();
+
+  var dlg = document.getElementById('dlgTerapkan');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 6000);
+  }
+  function openApplyDialog() {
+    if (selectedBoxes().length === 0) { showToast('Belum ada kartu dipilih. Centang kartu DRAFT yang mau diterapkan.'); return; }
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+  document.getElementById('btnTerap').addEventListener('click', openApplyDialog);
+  document.getElementById('btnTaut').addEventListener('click', openApplyDialog);
+  document.getElementById('dlgBatal').addEventListener('click', function () {
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+  });
+  document.getElementById('dlgYa').addEventListener('click', function () {
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+    showToast('2 dokumen tersimpan. 1 dokumen dilewati karena berubah lebih dulu (409) — data dimuat ulang.');
+  });
+  document.getElementById('muatUlang').addEventListener('click', function () {
+    showToast('Hasil cek dimuat ulang dari Renaksi 2027 terbaru.');
+  });
+
+  function tutupDialog(d) {
+    if (typeof d.close === 'function') d.close(); else d.removeAttribute('open');
+  }
+  function bukaDialog(d) {
+    if (typeof d.showModal === 'function') d.showModal(); else d.setAttribute('open', '');
+  }
+
+  var pilihDlg = document.getElementById('dlgPilih');
+  document.querySelectorAll('.btn-pilih').forEach(function (btn) {
+    btn.addEventListener('click', function () { bukaDialog(pilihDlg); });
+  });
+  document.getElementById('pilihBatal').addEventListener('click', function () { tutupDialog(pilihDlg); });
+  document.getElementById('pilihYa').addEventListener('click', function () {
+    var picked = document.querySelector('input[name="barisRenaksi"]:checked');
+    var val = picked ? picked.value : '';
+    tutupDialog(pilihDlg);
+    var tr = document.querySelector('#report tr[data-state="tidak"]');
+    if (tr && val) {
+      tr.setAttribute('data-state', 'beda');
+      var chkCell = tr.querySelector('td:first-child');
+      if (chkCell) chkCell.innerHTML = '<input type="checkbox" checked aria-label="Pilih kartu K-04 Kepala Bidang Pelayanan Medis (pilihan manual)">';
+      var actions = tr.querySelector('.row-actions');
+      if (actions) actions.innerHTML = '<span class="mono" style="font-size:11px;color:var(--t2)">Baris #' + val + ' dipilih manual</span>';
+      var badge = tr.querySelector('.badge.tidak');
+      if (badge) { badge.className = 'badge beda'; badge.textContent = 'Beda · pilihan manual'; }
+      var diff = tr.querySelector('.diff');
+      if (diff) diff.textContent = 'Baris #' + val + ' dipilih manual — perbandingan dihitung ulang.';
+      updateBar();
+    }
+    showToast('Baris #' + val + ' dipilih. Kartu K-04 dihitung ulang sebagai beda — centang untuk menyamakan & menautkan.');
+  });
+
+  var bfDlg = document.getElementById('dlgBatalFinal');
+  document.querySelector('.btn-batal-final').addEventListener('click', function () { bukaDialog(bfDlg); });
+  document.getElementById('batalFinalTidak').addEventListener('click', function () { tutupDialog(bfDlg); });
+  document.getElementById('batalFinalYa').addEventListener('click', function () {
+    tutupDialog(bfDlg);
+    var doc = document.querySelector('.doc.final');
+    if (doc) {
+      doc.classList.remove('final');
+      doc.setAttribute('data-editable', '1');
+      var locked = doc.querySelector('.locked-note');
+      if (locked) locked.remove();
+      var badgeFinal = doc.querySelector('.badge.final');
+      if (badgeFinal) { badgeFinal.className = 'badge draft'; badgeFinal.textContent = 'DRAFT'; }
+      var lockedBadge = doc.querySelector('.badge.locked');
+      if (lockedBadge) lockedBadge.remove();
+    }
+    showToast('FINAL dibatalkan → DRAFT. Muat ulang laporan, lalu dokumen ini bisa diterapkan.');
+  });
+})();
+</script>
+</body>
+</html>
