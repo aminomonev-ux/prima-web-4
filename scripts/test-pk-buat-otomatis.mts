@@ -13,7 +13,7 @@ function ok(nama: string, syarat: unknown, ket = '') {
 console.log('A. Klasifikasi, lampiran, dan anggaran murni')
 {
   const {
-    kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk,
+    kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -368,11 +368,13 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     penerimaBludBawaan: null,
   })
   const drafTanpaPagu = susunDrafPk(pratinjauTanpaPagu, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
-  ok('A19b entitas tanpa pagu tidak masuk lampiran maupun anggaran, masuk Dilewati',
-    drafTanpaPagu.lampiran.length === 1 && drafTanpaPagu.lampiran[0]?.uraian === 'Program A'
+  ok('A19b entitas tanpa pagu tetap masuk lampiran, hanya baris anggaran dilewati + peringatan',
+    drafTanpaPagu.lampiran.length === 2
+    && drafTanpaPagu.lampiran.some(l => l.uraian === 'Program B' && l.indikator === 'Indikator Program B')
     && drafTanpaPagu.anggaran.length === 1 && drafTanpaPagu.anggaran[0]?.uraian === 'Program A'
-    && drafTanpaPagu.dilewati.some(d => d.renaksi_id === 30 && /tidak punya nominal pagu/.test(d.alasan))
-    && drafTanpaPagu.peringatan.some(p => /Program B/.test(p) && /tidak punya nominal pagu/.test(p)),
+    && drafTanpaPagu.dilewati.length === 0
+    && drafTanpaPagu.peringatan.some(p => /Program B/.test(p) && /tidak punya nominal pagu/.test(p)
+      && /lampiran tetap diisi/.test(p)),
     JSON.stringify(drafTanpaPagu))
 
   // Data nyata: Master Sasaran menyimpan outcome tiap level; baris anak hanya membawa outcome levelnya.
@@ -431,6 +433,278 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && drafAnak.anggaran.length === 1 && drafAnak.anggaran[0]?.uraian === 'Sub Anak'
     && drafAnak.anggaran[0]?.nominal === 1000 && drafAnak.anggaran[0]?.keterangan_sumber === 'APBD',
     JSON.stringify({ lampiran: drafAnak.lampiran, anggaran: drafAnak.anggaran }))
+
+  // Plt. Wadir Pelayanan = Wadir Pelayanan; entitas bersama dua unit dipisah per indikator & pagu.
+  const unitsPlt: UnitUji[] = [
+    { nama_unit: 'Direktur', level: 'program', atasan_default: null, active: true },
+    { nama_unit: 'Wadir Pelayanan', level: 'program', atasan_default: 'Direktur', active: true },
+    { nama_unit: 'Plt. Wadir Pelayanan', level: 'program', atasan_default: 'Direktur', active: true },
+    { nama_unit: 'Wadir Umum dan Keuangan', level: 'program', atasan_default: 'Direktur', active: true },
+    { nama_unit: 'Kabid Pelayanan Medis', level: 'kegiatan', atasan_default: 'Plt. Wadir Pelayanan', active: true },
+    { nama_unit: 'Kabag Umum', level: 'kegiatan', atasan_default: 'Wadir Umum dan Keuangan', active: true },
+    { nama_unit: 'Kasubbag TU', level: 'subkegiatan', atasan_default: 'Kabag Umum', active: true },
+  ]
+  const pjPlt = [
+    { id: 21, nama: 'dr. RETNO WURYAN', jabatan: 'KABID PELAYANAN MEDIS', unit_kerja: 'Kabid Pelayanan Medis', nip: null, blud_pj_label: null, active: true },
+    { id: 22, nama: 'Plt. Wadir', jabatan: 'Plt. WADIR PELAYANAN', unit_kerja: 'Plt. Wadir Pelayanan', nip: null, blud_pj_label: null, active: true },
+    { id: 23, nama: 'KABUL SUTRIYONO', jabatan: 'WADIR UMUM DAN KEUANGAN', unit_kerja: 'Wadir Umum dan Keuangan', nip: null, blud_pj_label: null, active: true },
+    { id: 24, nama: 'FERY YUDATAMA', jabatan: 'KABAG UMUM', unit_kerja: 'Kabag Umum', nip: null, blud_pj_label: null, active: true },
+    { id: 25, nama: 'KELIK PRAMUDYA', jabatan: 'KASUBBAG TU', unit_kerja: 'Kasubbag TU', nip: null, blud_pj_label: null, active: true },
+  ]
+  const progSama = 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN ***'
+  const outPromosi = 'Meningkatnya Promosi dan Advokasi masyarakat di RSJD Dr. Amino Gondohutomo'
+  const rowsDuaUnit: BarisPjHierarki[] = [
+    b(301, 'program', { program: progSama, outcome_program: outPromosi, pj_id: 22 }),
+    b(302, 'kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Advokasi',
+      outcome_kegiatan: 'Outcome Kegiatan Advokasi', pj_id: 21,
+    }),
+    b(303, 'sub-kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Advokasi', sub_kegiatan: 'Sub Advokasi',
+      outcome_sub_kegiatan: 'Outcome Sub Advokasi', pj_id: 21,
+    }),
+    b(304, 'program', { program: progSama, outcome_program: outPromosi, pj_id: 23 }),
+    b(305, 'kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Promosi',
+      outcome_kegiatan: 'Outcome Kegiatan Promosi', pj_id: 24,
+    }),
+    b(306, 'sub-kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Promosi', sub_kegiatan: 'Sub Promosi',
+      outcome_sub_kegiatan: 'Outcome Sub Promosi', pj_id: 25,
+    }),
+    b(307, 'program', { program: 'PROGRAM TANPA PAGU ***', outcome_program: 'Outcome Tanpa Pagu', pj_id: 22 }),
+  ]
+  const masterProgramDua = [
+    { program: 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN', kegiatan: 'Kegiatan Advokasi', subkegiatan: 'Sub Advokasi', level: 'subkegiatan' as const },
+    { program: 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN', kegiatan: 'Kegiatan Advokasi', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN', kegiatan: 'Kegiatan Promosi', subkegiatan: 'Sub Promosi', level: 'subkegiatan' as const },
+    { program: 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN', kegiatan: 'Kegiatan Promosi', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'PROGRAM PEMBERDAYAAN MASYARAKAT BIDANG KESEHATAN', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    { program: 'PROGRAM TANPA PAGU', kegiatan: null, subkegiatan: null, level: 'program' as const },
+  ]
+  const sasaranProgram = (program: string, indikator: string) => ({
+    program, indikator_program: indikator, target_program: '10', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+  })
+  const masterSasaranDua = [
+    sasaranProgram(outPromosi, '(1) Persentase peningkatan masyarakat penerima pemberdayaan dari RSJD Dr. Amino Gondohutomo ***'),
+    sasaranProgram(outPromosi, '(2) Persentase peningkatan masyarakat penerima promosi dari RSJD Dr. Amino Gondohutomo ***'),
+    sasaranProgram('Outcome Tanpa Pagu', 'Indikator Tanpa Pagu'),
+  ]
+  ok('A22 nama unit berawalan Plt. disamakan dengan unit definitifnya',
+    namaUnitDasar('Plt. Wadir Pelayanan') === 'Wadir Pelayanan'
+    && namaUnitDasar('Wadir Pelayanan') === 'Wadir Pelayanan', namaUnitDasar('Plt. Wadir Pelayanan'))
+
+  const klPlt = klasifikasiBarisRenaksi({
+    rows: rowsDuaUnit, pj: pjPlt, units: unitsPlt, unit_terpilih: 'Wadir Pelayanan',
+    level_unit: 'program', masterProgram: masterProgramDua, masterSasaran: masterSasaranDua,
+  })
+  const olehPlt = (id: number) => klPlt.find(x => x.renaksi_id === id)
+  ok('A23 PJ Plt. Wadir Pelayanan cocok langsung untuk unit Wadir Pelayanan',
+    olehPlt(301)?.status === 'cocok' && olehPlt(301)?.unit_pj === 'Plt. Wadir Pelayanan'
+    && olehPlt(307)?.status === 'cocok' && olehPlt(304)?.status === 'perlu_dicek'
+    && olehPlt(304)?.alasan.some(a => a.kode === 'beda_cabang'), JSON.stringify(klPlt))
+
+  const milikPelayanan = new Set(idBarisMilikUnit({
+    rows: rowsDuaUnit, pj: pjPlt, units: unitsPlt, unit_terpilih: 'Wadir Pelayanan',
+  }))
+  const milikUmum = new Set(idBarisMilikUnit({
+    rows: rowsDuaUnit, pj: pjPlt, units: unitsPlt, unit_terpilih: 'Wadir Umum dan Keuangan',
+  }))
+  ok('A24 baris milik unit mengikuti wilayah PJ termasuk aturan Plt.',
+    [301, 302, 303, 307].every(id => milikPelayanan.has(id)) && !milikPelayanan.has(304)
+    && !milikPelayanan.has(306) && [304, 305, 306].every(id => milikUmum.has(id))
+    && !milikUmum.has(301) && !milikUmum.has(307), JSON.stringify([...milikPelayanan]))
+
+  const klUmum = klasifikasiBarisRenaksi({
+    rows: rowsDuaUnit, pj: pjPlt, units: unitsPlt, unit_terpilih: 'Wadir Umum dan Keuangan',
+    level_unit: 'program', masterProgram: masterProgramDua, masterSasaran: masterSasaranDua,
+  })
+  const renaksiDua = [
+    ra(301, 'program', { program: progSama, outcome_program: outPromosi, indikator: '(1) Persentase peningkatan masyarakat penerima pemberdayaan dari RSJD Dr. Amino Gondohutomo ***' }),
+    ra(302, 'kegiatan', { program: progSama, kegiatan: 'Kegiatan Advokasi', outcome_kegiatan: 'Outcome Kegiatan Advokasi' }),
+    ra(303, 'sub-kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Advokasi', sub_kegiatan: 'Sub Advokasi',
+      outcome_sub_kegiatan: 'Outcome Sub Advokasi',
+      pagu_rincian: [{ sumber: 'APBD', pagu: 210_000_000, pagu_perubahan: null }],
+    }),
+    ra(304, 'program', { program: progSama, outcome_program: outPromosi, indikator: '(2) Persentase peningkatan masyarakat penerima promosi dari RSJD Dr. Amino Gondohutomo ***' }),
+    ra(305, 'kegiatan', { program: progSama, kegiatan: 'Kegiatan Promosi', outcome_kegiatan: 'Outcome Kegiatan Promosi' }),
+    ra(306, 'sub-kegiatan', {
+      program: progSama, kegiatan: 'Kegiatan Promosi', sub_kegiatan: 'Sub Promosi',
+      outcome_sub_kegiatan: 'Outcome Sub Promosi', pagu_rincian: null,
+    }),
+    ra(307, 'program', { program: 'PROGRAM TANPA PAGU ***', outcome_program: 'Outcome Tanpa Pagu', indikator: 'Indikator Tanpa Pagu' }),
+  ]
+  const pratinjauPelayanan = pratinjauDasar({
+    unit: 'Wadir Pelayanan', klasifikasi: klPlt, renaksi: renaksiDua,
+    masterProgram: masterProgramDua, masterSasaran: masterSasaranDua,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null, barisMilikUnit: [...milikPelayanan],
+  })
+  const drafPlt = susunDrafPk(pratinjauPelayanan, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A25 Wadir Pelayanan hanya mengambil indikator & pagu miliknya, entitas tanpa pagu tetap masuk lampiran',
+    drafPlt.lampiran.some(l => l.uraian === outPromosi && /pemberdayaan/i.test(l.indikator ?? ''))
+    && !drafPlt.lampiran.some(l => /promosi/i.test(l.indikator ?? ''))
+    && drafPlt.lampiran.some(l => l.uraian === 'Outcome Tanpa Pagu' && l.indikator === 'Indikator Tanpa Pagu')
+    && drafPlt.anggaran.length === 1 && drafPlt.anggaran[0]?.nominal === 210_000_000
+    && drafPlt.anggaran[0]?.keterangan_sumber === 'APBD',
+    JSON.stringify({ lampiran: drafPlt.lampiran, anggaran: drafPlt.anggaran }))
+
+  const pratinjauUmum = pratinjauDasar({
+    unit: 'Wadir Umum dan Keuangan', klasifikasi: klUmum, renaksi: renaksiDua,
+    masterProgram: masterProgramDua, masterSasaran: masterSasaranDua,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null, barisMilikUnit: [...milikUmum],
+  })
+  const drafUmum = susunDrafPk(pratinjauUmum, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A26 Wadir Umum tidak mendapat indikator/pagu Wadir Pelayanan; tanpa pagu tetap masuk lampiran',
+    drafUmum.lampiran.length === 1
+    && /promosi/i.test(drafUmum.lampiran[0]?.indikator ?? '')
+    && !/pemberdayaan/i.test(drafUmum.lampiran[0]?.indikator ?? '')
+    && drafUmum.anggaran.length === 0
+    && !drafUmum.dilewati.some(d => d.renaksi_id === 304)
+    && drafUmum.peringatan.some(p => /tidak punya nominal pagu/.test(p) && /lampiran tetap diisi/.test(p)),
+    JSON.stringify({ lampiran: drafUmum.lampiran, anggaran: drafUmum.anggaran, peringatan: drafUmum.peringatan }))
+
+  // Hierarki Master Unit: Kabid Pelayanan vs Kabid Penunjang bersaudara di bawah Plt. Wadir Pelayanan.
+  const unitsKabid: UnitUji[] = [
+    { nama_unit: 'Direktur', level: 'program', atasan_default: null, active: true },
+    { nama_unit: 'Wadir Pelayanan', level: 'program', atasan_default: 'Direktur', active: true },
+    { nama_unit: 'Plt. Wadir Pelayanan', level: 'program', atasan_default: 'Direktur', active: true },
+    { nama_unit: 'Kabid Pelayanan', level: 'kegiatan', atasan_default: 'Plt. Wadir Pelayanan', active: true },
+    { nama_unit: 'Kabid Keperawatan', level: 'kegiatan', atasan_default: 'Plt. Wadir Pelayanan', active: true },
+    { nama_unit: 'Kabid Penunjang', level: 'kegiatan', atasan_default: 'Plt. Wadir Pelayanan', active: true },
+    { nama_unit: 'Plt. Kabid Penunjang', level: 'kegiatan', atasan_default: 'Plt. Wadir Pelayanan', active: true },
+    { nama_unit: 'Kasi Penunjang Medis', level: 'subkegiatan', atasan_default: 'Plt. Kabid Penunjang', active: true },
+  ]
+  const pjKabid = [
+    { id: 41, nama: 'dr. RETNO WURYAN', jabatan: 'KABID PELAYANAN', unit_kerja: 'Kabid Pelayanan', nip: null, blud_pj_label: null, active: true },
+    { id: 42, nama: 'LIARSIH', jabatan: 'Plt. KABID PENUNJANG', unit_kerja: 'Plt. Kabid Penunjang', nip: null, blud_pj_label: null, active: true },
+    { id: 43, nama: 'Plt. Wadir', jabatan: 'Plt. WADIR PELAYANAN', unit_kerja: 'Plt. Wadir Pelayanan', nip: null, blud_pj_label: null, active: true },
+  ]
+  const progKeg = 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT ***'
+  const kegBersama = 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN ***'
+  const outProgramKeg = 'Outcome Program Pemenuhan'
+  const outKegiatanBersama = 'Outcome Kegiatan Bersama'
+  const rowsKabid: BarisPjHierarki[] = [
+    b(400, 'program', { program: progKeg, outcome_program: outProgramKeg, pj_id: 43 }),
+    b(401, 'kegiatan', {
+      program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama, pj_id: 41,
+    }),
+    b(402, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Pelayanan',
+      outcome_sub_kegiatan: 'Outcome Sub Pelayanan', pj_id: 41,
+    }),
+    b(403, 'kegiatan', {
+      program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama, pj_id: 42,
+    }),
+    b(404, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Penunjang',
+      outcome_sub_kegiatan: 'Outcome Sub Penunjang', pj_id: 42,
+    }),
+  ]
+  const masterProgramKabid = [
+    { program: 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT', kegiatan: 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN', subkegiatan: 'Sub Kegiatan Pelayanan', level: 'subkegiatan' as const },
+    { program: 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT', kegiatan: 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN', subkegiatan: 'Sub Kegiatan Penunjang', level: 'subkegiatan' as const },
+    { program: 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT', kegiatan: 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT', kegiatan: null, subkegiatan: null, level: 'program' as const },
+  ]
+  const sasaranKegiatan = (indikator: string) => ({
+    program: outProgramKeg, indikator_program: null, target_program: null, satuan_program: null,
+    kegiatan: outKegiatanBersama, indikator_kegiatan: indikator, target_kegiatan: '100', satuan_kegiatan: '%',
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+  })
+  const masterSasaranKabid = [
+    sasaranKegiatan('Indikator Kegiatan Pelayanan'),
+    sasaranKegiatan('Indikator Kegiatan Penunjang'),
+    sasaranKegiatan('Indikator Manual Kabid Pelayanan'),
+  ]
+  const renaksiKabid = [
+    ra(400, 'program', { program: progKeg, outcome_program: outProgramKeg, indikator: 'Indikator Program' }),
+    ra(401, 'kegiatan', {
+      program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama,
+      indikator: 'Indikator Kegiatan Pelayanan', target_tahunan: '100', satuan: '%',
+    }),
+    ra(402, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Pelayanan',
+      outcome_sub_kegiatan: 'Outcome Sub Pelayanan',
+      pagu_rincian: [{ sumber: 'DBHCHT', pagu: 20_600_000_000, pagu_perubahan: null }],
+    }),
+    ra(403, 'kegiatan', {
+      program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama,
+      indikator: 'Indikator Kegiatan Penunjang', target_tahunan: '50', satuan: '%',
+    }),
+    ra(404, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Penunjang',
+      outcome_sub_kegiatan: 'Outcome Sub Penunjang',
+      pagu_rincian: [{ sumber: 'APBD', pagu: 3_000_000_000, pagu_perubahan: null }],
+    }),
+  ]
+  const klKabidPelayanan = klasifikasiBarisRenaksi({
+    rows: rowsKabid, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Kabid Pelayanan',
+    level_unit: 'kegiatan', masterProgram: masterProgramKabid, masterSasaran: masterSasaranKabid,
+  })
+  const klKabidPenunjang = klasifikasiBarisRenaksi({
+    rows: rowsKabid, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Kabid Penunjang',
+    level_unit: 'kegiatan', masterProgram: masterProgramKabid, masterSasaran: masterSasaranKabid,
+  })
+  const milikKabidPelayanan = idBarisMilikUnit({
+    rows: rowsKabid, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Kabid Pelayanan',
+  })
+  const milikKabidPenunjang = idBarisMilikUnit({
+    rows: rowsKabid, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Kabid Penunjang',
+  })
+  ok('A27 Kabid Pelayanan vs Kabid Penunjang: baris PJ PLT. Kabid Penunjang dikenali milik Kabid Penunjang',
+    klKabidPelayanan.find(x => x.renaksi_id === 401)?.status === 'cocok'
+    && klKabidPelayanan.find(x => x.renaksi_id === 403)?.status === 'perlu_dicek'
+    && klKabidPelayanan.find(x => x.renaksi_id === 403)?.alasan.some(a => a.kode === 'beda_cabang')
+    && klKabidPenunjang.find(x => x.renaksi_id === 403)?.status === 'cocok'
+    && klKabidPenunjang.find(x => x.renaksi_id === 403)?.unit_pj === 'Plt. Kabid Penunjang'
+    && klKabidPenunjang.find(x => x.renaksi_id === 401)?.status === 'perlu_dicek',
+    JSON.stringify({ pelayanan: klKabidPelayanan, penunjang: klKabidPenunjang }))
+  ok('A28 baris milik Kabid Pelayanan tidak memuat sub-kegiatan Kabid Penunjang (dan sebaliknya)',
+    [401, 402].every(id => milikKabidPelayanan.includes(id))
+    && ![403, 404].some(id => milikKabidPelayanan.includes(id))
+    && [403, 404].every(id => milikKabidPenunjang.includes(id))
+    && ![401, 402].some(id => milikKabidPenunjang.includes(id)),
+    JSON.stringify({ pelayanan: milikKabidPelayanan, penunjang: milikKabidPenunjang }))
+
+  const pratinjauKabidPelayanan = pratinjauDasar({
+    level: 'kegiatan' as const, unit: 'Kabid Pelayanan', klasifikasi: klKabidPelayanan,
+    renaksi: renaksiKabid, masterProgram: masterProgramKabid, masterSasaran: masterSasaranKabid,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null, barisMilikUnit: milikKabidPelayanan,
+  })
+  const drafKabidPelayanan = susunDrafPk(pratinjauKabidPelayanan, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A29 Kabid Pelayanan hanya mendapat indikator & pagu kegiatannya, bukan milik Kabid Penunjang',
+    drafKabidPelayanan.lampiran.some(l => l.indikator === 'Indikator Kegiatan Pelayanan')
+    && !drafKabidPelayanan.lampiran.some(l => l.indikator === 'Indikator Kegiatan Penunjang')
+    && drafKabidPelayanan.anggaran.length === 1
+    && (drafKabidPelayanan.anggaran[0]?.uraian ?? '').includes('PENYEDIAAN FASILITAS PELAYANAN KESEHATAN')
+    && drafKabidPelayanan.anggaran[0]?.nominal === 20_600_000_000
+    && drafKabidPelayanan.anggaran[0]?.keterangan_sumber === 'DBHCHT',
+    JSON.stringify({ lampiran: drafKabidPelayanan.lampiran, anggaran: drafKabidPelayanan.anggaran }))
+
+  const pratinjauKabidPenunjang = pratinjauDasar({
+    level: 'kegiatan' as const, unit: 'Kabid Penunjang', klasifikasi: klKabidPenunjang,
+    renaksi: renaksiKabid, masterProgram: masterProgramKabid, masterSasaran: masterSasaranKabid,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null, barisMilikUnit: milikKabidPenunjang,
+  })
+  const drafKabidPenunjang = susunDrafPk(pratinjauKabidPenunjang, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A30 Kabid Penunjang hanya mendapat indikator & pagu miliknya, bukan milik Kabid Pelayanan',
+    drafKabidPenunjang.lampiran.some(l => l.indikator === 'Indikator Kegiatan Penunjang')
+    && !drafKabidPenunjang.lampiran.some(l => l.indikator === 'Indikator Kegiatan Pelayanan')
+    && drafKabidPenunjang.anggaran.length === 1
+    && drafKabidPenunjang.anggaran[0]?.nominal === 3_000_000_000
+    && drafKabidPenunjang.anggaran[0]?.keterangan_sumber === 'APBD',
+    JSON.stringify({ lampiran: drafKabidPenunjang.lampiran, anggaran: drafKabidPenunjang.anggaran }))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -464,6 +738,9 @@ console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
     /pilihanVersiBlud/.test(serviceSrc) && /sumberPaguTahun/.test(serviceSrc) && /nominalBludUnit/.test(serviceSrc))
   const auditSrc = readFileSync('lib/security/auditlog.ts', 'utf8')
   ok('B9 event audit PK_BUAT_OTOMATIS_PREVIEW terdaftar', auditSrc.includes("'PK_BUAT_OTOMATIS_PREVIEW'"))
+  ok('B10 service mengirim barisMilikUnit dan memakai pagu per wilayah unit + pejabat Plt',
+    /idBarisMilikUnit/.test(serviceSrc) && /barisMilikUnit:/.test(serviceSrc)
+    && /barisSubMilikEntitas/.test(serviceSrc) && /pejabatUnitAtauPlt/.test(serviceSrc))
 }
 
 console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')

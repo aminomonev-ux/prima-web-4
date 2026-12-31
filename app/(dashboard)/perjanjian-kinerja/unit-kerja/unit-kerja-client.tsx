@@ -5,7 +5,7 @@
 
 import { useState, useCallback } from 'react'
 import {
-  ShieldCheck, RefreshCw, AlertCircle, Plus, Save, CheckCircle2, RotateCcw, X,
+  ShieldCheck, RefreshCw, AlertCircle, Plus, Save, CheckCircle2, RotateCcw, X, Download,
 } from 'lucide-react'
 import { fetchJson } from '@/lib/shared/api'
 import { confirmDialog } from '@/components/ui/ConfirmDialog'
@@ -39,6 +39,7 @@ export default function UnitKerjaClient({ bolehUbah }: { bolehUbah: boolean }) {
   const [pjLabels, setPjLabels] = useState<BludLabel[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [unduhBusy, setUnduhBusy] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null)
   const [mappingModalUnit, setMappingModalUnit] = useState<string | null>(null)
@@ -206,6 +207,36 @@ export default function UnitKerjaClient({ bolehUbah }: { bolehUbah: boolean }) {
     }
   }
 
+  // Unduh berkas Master Unit Kerja dari data TERSIMPAN. Route membalas biner saat berhasil
+  // dan JSON saat ditolak (401/403/404), jadi tipe balasan yang diperiksa — bukan status saja.
+  async function unduhExcel() {
+    setUnduhBusy(true)
+    try {
+      const res = await fetch('/api/perjanjian-kinerja/units/export')
+      if (!res.ok || (res.headers.get('content-type') ?? '').includes('application/json')) {
+        let pesan = 'Gagal mengunduh berkas.'
+        try {
+          const j = await res.json() as { message?: string }
+          if (j?.message) pesan = j.message
+        } catch { /* balasannya memang bukan JSON */ }
+        showToast('err', pesan)
+        return
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'Master-Unit-Kerja.xlsx'
+      a.click()
+      URL.revokeObjectURL(url)
+      showToast('ok', 'Master Unit Kerja diunduh sebagai Excel (data tersimpan).')
+    } catch {
+      showToast('err', 'Gagal terhubung ke server.')
+    } finally {
+      setUnduhBusy(false)
+    }
+  }
+
   const modalUnit = mappingModalUnit ? units.find(u => u.nama_unit === mappingModalUnit) : null
   const modalLabels = mappingModalUnit ? mapping[mappingModalUnit] ?? new Set() : new Set<string>()
 
@@ -230,6 +261,10 @@ export default function UnitKerjaClient({ bolehUbah }: { bolehUbah: boolean }) {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <PrimaButton variant="ghost" iconLeft={<Download size={14} />}
+            onClick={unduhExcel} disabled={loading || saving || unduhBusy || units.length === 0}>
+            {unduhBusy ? 'Menyiapkan…' : 'Unduh Excel'}
+          </PrimaButton>
           <PrimaButton variant="ghost" iconLeft={<RefreshCw size={14} />}
             onClick={() => setReloadKey(k => k + 1)} disabled={loading || saving}>
             Muat Ulang

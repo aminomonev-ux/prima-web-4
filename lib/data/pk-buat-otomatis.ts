@@ -13,11 +13,12 @@ import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
 import { kalimatSumberBlud, versiAwal, type SumberBlud } from '@/lib/pk/nominal-blud'
 import {
-  keBarisPagu, LEVEL_RENAKSI, kunciEntitasBaris, klasifikasiBarisRenaksi,
+  barisSubMilikEntitas, idBarisMilikUnit, kunciEntitasBaris, kunciUnit,
+  klasifikasiBarisRenaksi, LEVEL_RENAKSI, totalPaguSubKegiatan,
   type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
 import type { BarisProgramPk, BarisSasaranPk } from '@/lib/pk/selaras-renaksi'
-import { kunciSumber, paguEntitas, type BarisPagu, type RincianPagu } from '@/lib/renaksi/pagu'
+import { kunciSumber, type RincianPagu } from '@/lib/renaksi/pagu'
 
 export interface InputPratinjauBuatOtomatis {
   tahun: number
@@ -46,20 +47,41 @@ function tentukanPenerimaBludBawaan(
   klasifikasi: readonly BarisKlasifikasi[],
   renaksi: readonly BarisPkSumber[],
   levelPk: PkLevel,
-  barisPagu: readonly BarisPagu[],
+  milikUnit: ReadonlySet<number>,
 ): string | null {
   const kandidat = new Set<string>()
+  const levelRa = LEVEL_RENAKSI[levelPk]
   for (const k of klasifikasi) {
     if (k.status !== 'cocok' || k.alasan.some(a => a.kode === 'entitas_hilang')) continue
-    const levelRa = LEVEL_RENAKSI[levelPk]
     const barisEntitas = renaksi.filter(r => r.level === levelRa && kunciEntitasBaris(levelPk, r) === k.entitas_key)
     if (barisEntitas.length === 0) continue
-    const total = paguEntitas(keBarisPagu(barisEntitas[0]), barisPagu)?.total
-    if (total?.perSumber.some(s => kunciSumber(s.sumber) === 'blud' && s.nilai > 0)) {
+    const total = totalPaguSubKegiatan(
+      barisSubMilikEntitas(renaksi, levelPk, barisEntitas[0], { milik_unit: milikUnit }),
+    )
+    if (total.perSumber.some(s => kunciSumber(s.sumber) === 'blud' && s.nilai > 0)) {
       kandidat.add(k.entitas_key)
     }
   }
   return kandidat.size === 1 ? [...kandidat][0] : null
+}
+
+/** Pejabat unit; bila kosong, coba unit bernama sama dengan awalan Plt./Plh./Pjs. */
+async function pejabatUnitAtauPlt(
+  namaUnit: string | null,
+  units: readonly UnitRingkas[],
+  tahun: string,
+): Promise<PkPejabat | null> {
+  if (!namaUnit) return null
+  const kunci = kunciUnit(namaUnit)
+  const kandidat = [
+    namaUnit,
+    ...units.filter(u => u.nama_unit !== namaUnit && kunciUnit(u.nama_unit) === kunci).map(u => u.nama_unit),
+  ]
+  for (const nama of kandidat) {
+    const pejabat = await getPejabatByUnit(nama, tahun)
+    if (pejabat) return pejabat
+  }
+  return null
 }
 
 function headerDariPejabat(p1: PkPejabat | null, p2: PkPejabat | null, unitKedua: string | null) {
@@ -138,8 +160,8 @@ export async function muatPratinjauBuatOtomatis(
     pilihanVersiBlud(tahun),
     listRenaksiPj(true),
     listPejabatRingkas(String(tahun)),
-    getPejabatByUnit(unit.nama_unit, String(tahun)),
-    unit.atasan_default ? getPejabatByUnit(unit.atasan_default, String(tahun)) : Promise.resolve(null),
+    pejabatUnitAtauPlt(unit.nama_unit, units, String(tahun)),
+    pejabatUnitAtauPlt(unit.atasan_default, units, String(tahun)),
   ])
 
   if (input.sumber_blud || input.versi_blud) {
@@ -244,10 +266,16 @@ export async function muatPratinjauBuatOtomatis(
     pejabat,
   })
 
-  const barisPagu = renaksi.map(keBarisPagu)
+  const milikUnit = new Set(idBarisMilikUnit({
+    rows: rowsPj as Parameters<typeof klasifikasiBarisRenaksi>[0]['rows'],
+    pj: pjMaster,
+    units,
+    unit_terpilih: unit.nama_unit,
+    pejabat,
+  }))
   const penerimaBludBawaan = input.penerima_blud !== undefined
     ? (input.penerima_blud?.trim() || null)
-    : tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, barisPagu)
+    : tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, milikUnit)
 
   return {
     ok: true,
@@ -264,6 +292,7 @@ export async function muatPratinjauBuatOtomatis(
       blud,
       penerimaBludBawaan,
       peringatan: [],
+      barisMilikUnit: [...milikUnit],
     },
   }
 }

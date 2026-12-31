@@ -91,8 +91,11 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
    warisan, §3.3).
 3. Golongkan tiap baris:
    - **Cocok** — unit PJ = unit terpilih, atau unit PJ adalah bawahan unit terpilih (dicatat
-     "milik <sub-unit>"). Bila unit PJ tidak dikenal di Master Unit Kerja, NIP lalu nama PJ dicocokkan
-     ke `pk_pejabat` tahun itu sebagai fallback; pencocokan unit kerja tetap jalur utama.
+     "milik <sub-unit>"). Unit berawalan `Plt.`/`Plh.`/`Pjs.` dianggap unit yang sama dengan jabatan
+     definitifnya (mis. `Plt. Wadir Pelayanan` = `Wadir Pelayanan`), termasuk rantai bawahannya;
+     pejabat Pihak Pertama memakai pejabat unit Plt bila unit definitif belum punya pejabat tahun itu.
+     Bila unit PJ tidak dikenal di Master Unit Kerja, NIP lalu nama PJ dicocokkan ke `pk_pejabat`
+     tahun itu sebagai fallback; pencocokan unit kerja tetap jalur utama.
    - **Dilewati (tanpa PJ)** — tidak ada tag di baris maupun leluhurnya. Bisa ditambahkan manual
      lewat picker yang ada, atau dicentang di pratinjau.
    - **Dilewati (bukan wilayah)** — unit PJ adalah atasan unit terpilih atau unit cabang lain.
@@ -111,12 +114,15 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 ### 5.4 Lampiran
 
 - Hanya baris pada level unit (aturan Form PK sekarang).
-- Tiap entitas cocok mengambil **semua** sasaran, indikator, target, satuan dari Master Sasaran
-  memakai aturan picker yang ada (`pilihanSasaran`, `sidikLampiran`, `sisipLampiran`): satu sasaran
-  satu nomor. Tautan `renaksi_id` diisi bila cocok tunggal.
+- Tiap entitas cocok mengambil sasaran, indikator, target, satuan dari Master Sasaran memakai
+  aturan picker yang ada (`pilihanSasaran`, `sidikLampiran`, `sisipLampiran`): satu sasaran satu
+  nomor. Bila satu entitas dipakai beberapa unit, hanya indikator yang milik baris Renaksi unit
+  terpilih yang diambil; indikator Master Sasaran yang cocok dengan baris Renaksi unit lain tidak ikut.
+  Indikator manual Master Sasaran (tidak ada di Renaksi) tetap ikut. Tautan `renaksi_id` diisi bila
+  cocok tunggal.
 - Baris yang tidak ada di Master Sasaran tidak dibuat; masuk daftar "Dilewati".
-- Entitas tanpa pagu non-BLUD dan bukan penerima BLUD tidak masuk lampiran maupun anggaran;
-  entitas itu masuk daftar "Dilewati". Entitas yang punya pagu tetapi sumber dananya kosong tetap
+- Entitas tanpa pagu non-BLUD dan bukan penerima BLUD tetap masuk lampiran; hanya baris anggarannya
+  yang dilewati dengan peringatan. Entitas yang punya pagu tetapi sumber dananya kosong juga tetap
   masuk lampiran; hanya baris anggarannya yang dilewati.
 
 ### 5.5 Anggaran (format Word sekarang tidak diubah)
@@ -125,10 +131,11 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
   entitas, Keterangan Sumber = label sumber, Nominal = jumlah. Label gabungan memakai pola yang
   sudah ada (`lib/pk/sumber-dana.ts`, `lib/pk/tabel-word.ts`), mis. "APBD & BLUD"; baris yang
   memuat BLUD ditandai `auto_filled_from_blud`.
-- **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan, `paguEntitas` di
-  `lib/renaksi/pagu.ts`), dijumlah per sumber. Sumber `BLUD` di Renaksi diabaikan karena diganti
-  angka Rekap PJ BLUD. Sumber non-BLUD hanya milik entitas itu sendiri (hasil gulung seluruh
-  bawahannya); sumber yang kosong/`Tanpa sumber` tidak diberi label karangan.
+- **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan), dijumlah per sumber.
+  Bila entitas dipakai beberapa unit, hanya sub-kegiatan yang PJ-nya di wilayah unit terpilih yang
+  dihitung (tidak dobel antar-PK unit). Sumber `BLUD` di Renaksi diabaikan karena diganti angka
+  Rekap PJ BLUD. Sumber non-BLUD hanya milik entitas itu sendiri; sumber yang kosong/`Tanpa sumber`
+  tidak diberi label karangan.
 - **Sumber digabung hanya di dalam satu entitas yang memang punya lebih dari satu sumber.**
   Contoh: satu program punya APBD dan BLUD → satu baris "APBD & BLUD"; satu kegiatan punya dua
   sub-kegiatan dengan sumber APBD dan DBHCHT → satu baris kegiatan "APBD & DBHCHT". Sebaliknya,
