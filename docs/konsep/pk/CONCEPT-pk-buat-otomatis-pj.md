@@ -1,0 +1,172 @@
+# Konsep: Master PJ, tag PJ di Renaksi, cek IKI lebih pintar, dan Buat Otomatis Form PK
+
+Status: DISETUJUI 30 Des 2026 dengan dua perubahan pemilik: Master PJ global (bukan per tahun) dan sumber anggaran hanya digabung di dalam satu entitas yang memang punya lebih dari satu sumber. Rencana kerja: `docs/superpowers/plans/2026-12-30-pk-buat-otomatis-pj.md`.
+
+## 1. Masalah
+
+- Renaksi belum menyimpan siapa penanggung jawab (PJ) tiap baris. Akibatnya Form PK masih diisi
+  manual: petugas mencocokkan sendiri baris Renaksi, sasaran di Master Sasaran, program di Master
+  Program, hierarki Master Unit Kerja, dan nominal BLUD.
+- Salah tag PJ di Renaksi (unit PJ bukan wilayah unit PK, atau levelnya tidak cocok) tidak ketahuan;
+  sistem menerima apa adanya.
+- Cek IKI vs Renaksi hanya mencocokkan teks persis (RHK + indikator). Contoh yang gagal:
+  `NDR (Net Death Rate) RSJD Dr. Amino Gondohutomo` vs `Net Death Rate (NDR) RSJD ...`, dan
+  `Indeks Kepuasan Masyarakat Perangkat Daerah ...` vs `Indeks Kepuasan Masyarakat (IKM) ...`.
+
+## 2. Master PJ (menu baru di Renaksi)
+
+1. Tabel baru `renaksi_pj`, **global** (satu daftar untuk semua tahun): id, nama (wajib),
+   jabatan (wajib), unit_kerja (wajib, nama unit dari `pk_unit_kerja`), nip (opsional),
+   blud_pj_label (opsional), active. Nama unit bertahan lintas tahun sampai ada aturan baru
+   (mis. Pergub) yang menggantinya; nama pejabat tetap dicatat per tahun di `pk_pejabat`.
+2. Form entri mirip tabel Master Unit Kerja PK: tambah, ubah, nonaktifkan; impor Excel dengan
+   pratinjau dan deteksi duplikat (nama + jabatan + unit_kerja sama; NIP sama hanya ditolak bila
+   jabatan dan unit kerjanya juga sama, sebab satu orang boleh tercatat di beberapa baris untuk
+   jabatan rangkap/plt). Hasil impor masuk form dulu, menulis lewat Simpan. Bila pejabat berganti,
+   tambah baris baru lalu nonaktifkan yang lama supaya tag PJ tahun-tahun sebelumnya tetap menunjuk
+   orang yang benar.
+3. **Relasi dengan `blud_pj_label`: terpisah, dipetakan lewat kolom opsional.** `blud_pj_label`
+   adalah label jabatan di DPA (mis. "Kasubbag Akuntansi"); Master PJ adalah orang yang menjabat di
+   unit PK. Nominal BLUD PK tetap memakai peta lama `pk_unit_kerja_blud_pj` (unit ↔ label PJ) lewat
+   `nominalBludUnit`. Kolom `blud_pj_label` di Master PJ hanya rujukan, bukan sumber nominal.
+   Bila labelnya tidak ada di peta unit, itu hanya jadi peringatan di Master PJ.
+
+## 3. Tag PJ di Renaksi
+
+1. Kolom baru `rencana_aksi.pj_id` (NULL boleh, rujukan lunak ke `renaksi_pj` global, index tahun + pj_id).
+2. Dropdown PJ di form Data Entry **semua level** (tujuan, sasaran, program, kegiatan,
+   sub-kegiatan), opsional. Pilihan bisa dikosongkan.
+3. **Warisan PJ:** PJ efektif satu baris = tag sendiri; bila kosong, ambil leluhur terdekat yang
+   ber-tag mengikuti hierarki Renaksi (`sasaran` → `tujuan`; `program` → `sasaran`; `kegiatan` →
+   `program`; `sub-kegiatan` → `kegiatan`). Tampilan menyebut asalnya ("tag sendiri" / "warisan
+   dari Sasaran X").
+4. Peringatan ringan saat memilih PJ: unit PJ lebih dalam daripada level baris (mis. unit
+   sub-kegiatan di baris program) atau PJ nonaktif. Pemeriksaan tegas ada di Buat Otomatis (§5.3).
+5. Tag PJ dipakai cek IKI (§4) dan Buat Otomatis (§5); ekspor/impor Renaksi belum wajib membawa kolom PJ.
+
+## 4. Cek IKI vs Renaksi lebih pintar
+
+Aturan lama (`lib/iki/pasangkan-renaksi.ts`) tetap: cocok teks = RHK + indikator, hanya pasangan
+tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
+
+1. **Normalisasi teks** sebelum membandingkan: buang penanda matriks, nomor urut, tanda baca, huruf
+   besar/spasi, dan samakan singkatan dalam tanda kurung dengan kepanjangannya
+   (`NDR (Net Death Rate)` = `Net Death Rate (NDR)`), urutan kata bebas.
+2. **Calon "Mirip":** baris Renaksi yang tidak cocok persis tetapi skornya lewat ambang tampil di
+   kartu sebagai calon mirip, dengan skor dan alasannya. Calon mirip **tidak pernah** ditautkan
+   otomatis; penautan tetap lewat pilih manual yang sudah ada.
+3. **Tag PJ memperkuat calon:** bila kartu IKI punya unit/PJ dan baris Renaksi punya PJ yang sama
+   atau satu rantai unit, calon itu didahulukan dan skornya naik. Calon dari unit lain tidak
+   dihilangkan, hanya diurut belakang.
+
+## 5. Buat otomatis Form PK
+
+### 5.1 Tempat dan alur
+
+- Tombol **Buat otomatis** di Form PK, untuk dokumen baru. **Satu unit per sekali jalan, tidak
+  bulk.** Pengguna memilih unit Pihak Pertama; sistem mengisi form; pengguna memeriksa lalu menekan
+  Simpan. **Berhenti di form** (L78): tidak ada endpoint tulis baru.
+- Pihak Pertama = unit yang dipilih (hanya unit aktif yang `selectable_as_pertama`).
+  Pihak Kedua = atasan unit itu (`atasan_default`). Nama, jabatan, pangkat, NIP diisi dari
+  `pk_pejabat` tahun itu bila ada; bila tidak ada, dibiarkan kosong untuk diisi manual.
+- Dokumen PK **sudah ada** untuk tahun + unit + jenis yang sama → ditolak dengan arahan membuka
+  dan mengedit dokumen itu di Riwayat.
+
+### 5.2 Pintu masuk: Master Program dan Master Sasaran harus terisi
+
+- Sebelum tombol jalan, sistem memeriksa tahun itu sudah punya isi Master Program dan Master
+  Sasaran. Bila salah satu kosong → tombol nonaktif dengan pesan: isi dulu lewat tombol
+  **Import Renaksi** yang sudah ada di menu Master Program dan Master Sasaran, lalu Simpan.
+- Sudah dicek: kedua menu itu memang **tidak menampilkan anggaran**. Master Program hanya hierarki
+  program/kegiatan/sub-kegiatan; Master Sasaran hanya sasaran, indikator, target, satuan. Karena itu
+  nominal anggaran tidak diambil dari keduanya, melainkan dari Renaksi dan Rekap PJ BLUD (§5.5).
+
+### 5.3 Deteksi kecocokan PJ dan hierarki
+
+1. Ambil level unit PK terpilih dan seluruh bawahannya dari `pk_unit_kerja` (rantai `atasan_default`).
+2. Ambil baris Renaksi tahun itu pada level unit. Hitung PJ efektif tiap baris (tag sendiri atau
+   warisan, §3.3).
+3. Golongkan tiap baris:
+   - **Cocok** — unit PJ = unit terpilih, atau unit PJ adalah bawahan unit terpilih (dicatat
+     "milik <sub-unit>").
+   - **Dilewati (tanpa PJ)** — tidak ada tag di baris maupun leluhurnya. Bisa ditambahkan manual
+     lewat picker yang ada, atau dicentang di pratinjau.
+   - **Dilewati (bukan wilayah)** — unit PJ adalah atasan unit terpilih atau unit cabang lain.
+     Dilaporkan, tidak dipakai.
+   - **Perlu dicek** — tidak pernah dipakai otomatis tanpa konfirmasi; bawaan tidak ikut, pengguna
+     mencentang yang memang benar:
+     a. unit PJ beda cabang dari unit terpilih;
+     b. level unit PJ lebih dalam daripada level baris (mis. unit sub-kegiatan pada baris program);
+     c. tag baris bertentangan dengan tag leluhur (cabang berbeda);
+     d. PJ nonaktif;
+     e. entitas Renaksi tidak ada di Master Program atau Master Sasaran → dilewati dan dilaporkan,
+        indikator tidak dikarang.
+4. Bila ada baris "Perlu dicek", pratinjau menyebut baris dan alasannya. Pengguna memilih ikut atau
+   tidak sebelum menerapkan ke form.
+
+### 5.4 Lampiran
+
+- Hanya baris pada level unit (aturan Form PK sekarang).
+- Tiap entitas cocok mengambil **semua** sasaran, indikator, target, satuan dari Master Sasaran
+  memakai aturan picker yang ada (`pilihanSasaran`, `sidikLampiran`, `sisipLampiran`): satu sasaran
+  satu nomor. Tautan `renaksi_id` diisi bila cocok tunggal.
+- Baris yang tidak ada di Master Sasaran tidak dibuat; masuk daftar "Dilewati".
+
+### 5.5 Anggaran (format Word sekarang tidak diubah)
+
+- Satu baris per entitas level unit, sama seperti tabel Anggaran PK sekarang: Uraian = nama
+  entitas, Keterangan Sumber = label sumber, Nominal = jumlah. Label gabungan memakai pola yang
+  sudah ada (`lib/pk/sumber-dana.ts`, `lib/pk/tabel-word.ts`), mis. "APBD & BLUD"; baris yang
+  memuat BLUD ditandai `auto_filled_from_blud`.
+- **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan, `paguEntitas` di
+  `lib/renaksi/pagu.ts`), dijumlah per sumber. Sumber `BLUD` di Renaksi diabaikan karena diganti
+  angka Rekap PJ BLUD. Sumber non-BLUD hanya milik entitas itu sendiri (hasil gulung seluruh
+  bawahannya); sumber yang kosong/`Tanpa sumber` tidak diberi label karangan.
+- **Sumber digabung hanya di dalam satu entitas yang memang punya lebih dari satu sumber.**
+  Contoh: satu program punya APBD dan BLUD → satu baris "APBD & BLUD"; satu kegiatan punya dua
+  sub-kegiatan dengan sumber APBD dan DBHCHT → satu baris kegiatan "APBD & DBHCHT". Sebaliknya,
+  jangan menggabungkan sumber dari entitas yang berbeda: program A hanya APBD dan program B hanya
+  BLUD tetap dua baris terpisah; bila di bawah satu entitas hanya ada satu sumber, labelnya sumber
+  itu saja.
+- **Nominal BLUD** = fungsi yang sudah ada `nominalBludUnit` (aturan sama dengan Cetak Rekap PJ),
+  memakai versi yang sedang berlaku (`sumberPaguTahun`, mis. Pergeseran/DPA terbaru). Sumber dan
+  versinya disebut di pratinjau. Bila `BELUM_DIPETAKAN` atau `VERSI_TIDAK_ADA`, jangan mengisi nol
+  diam-diam: tampilkan peringatan dan isi bagian non-BLUD saja.
+- **Satu program dengan dua sumber** (kasus Wadir Umum dan Keuangan): program Penunjang punya APBD
+  dari pagu Renaksi dan BLUD dari Rekap PJ, sehingga satu baris berlabel "APBD & BLUD". Angka
+  mengikuti Renaksi + Rekap PJ terbaru; angka contoh di dokumen Word lama bisa berbeda karena
+  diketik manual.
+- Baris anggaran penerima BLUD dipilih di pratinjau; bawaannya entitas yang di Renaksi punya pagu
+  BLUD. Bila lebih dari satu atau tidak jelas, pengguna memilih barisnya. Penerima BLUD hanya
+  menambahkan porsi BLUD ke barisnya sendiri; baris lain tidak ikut berlabel BLUD.
+- Panjang keterangan sumber dibatasi kolom yang ada (50 huruf); bila gabungan sumber melebihi itu,
+  pratinjau memberi tahu supaya pengguna merapikan labelnya.
+
+### 5.6 Pratinjau dan isi form
+
+- Modal pratinjau memuat: unit dan level, Pihak Pertama/Kedua dari pejabat, daftar Lampiran, daftar
+  Anggaran (uraian, sumber, nominal, asal angka), daftar Dilewati, daftar Perlu dicek dengan
+  centang, versi BLUD, dan peringatan.
+- **Terapkan ke form** hanya mengisi state form (`setForm`), belum menyimpan. Semua baris masih bisa
+  diedit atau dihapus dengan picker dan aksi yang ada. Baris tanpa PJ bisa ditambahkan manual.
+- Simpan dan Finalisasi tetap lewat jalur lama (validasi, CAS versi, `saveDokumen`).
+
+## 6. Data, akses, dan uji
+
+- Migrasi: tabel `renaksi_pj`; kolom `rencana_aksi.pj_id` + index; perbarui `docs/schema-mysql.sql`.
+- Hak menu: Master PJ mengikuti hak edit menu Renaksi; tombol Buat Otomatis mengikuti hak ubah Form
+  PK yang sudah ada. Event audit baru didaftarkan di daftar retensi.
+- Uji: aturan murni (warisan PJ, klasifikasi cocok/perlu dicek/dilewati, agregasi pagu per sumber,
+  penyusunan baris lampiran & anggaran) diuji tanpa DB; alur Simpan diuji di kotak pasir. Contoh
+  nyata dari §1 dan §5.5 dipakai sebagai uji regresi.
+
+## 7. Keputusan pemilik (disetujui 30 Des 2026)
+
+1. Master PJ **global** — nama unit bertahan lintas tahun; hanya nama pejabat yang dicatat per tahun
+   di `pk_pejabat`. `blud_pj_label` tetap rujukan opsional.
+2. Tag PJ di Renaksi diwarisi dari leluhur terdekat bila baris tidak ber-tag.
+3. Sumber **tidak** digabung lintas entitas. Satu entitas yang punya beberapa sumber di dalam
+   wilayahnya sendiri (1 program dengan 2 sumber, atau 1 kegiatan dengan 2 sub-kegiatan bersumber
+   beda) memakai satu label "X & Y" seperti format PK sekarang; entitas lain tetap baris sendiri.
+4. Baris penerima BLUD dipilih di pratinjau (bawaan: entitas yang punya pagu BLUD di Renaksi).
+5. Baris "Perlu dicek" bawaan tidak ikut; pengguna yang mencentang.
