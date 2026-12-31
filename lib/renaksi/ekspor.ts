@@ -60,6 +60,7 @@ export function dokListPdf(mentah: RaRow[], tahun: number, level: RaRow['level']
       kol('Sasaran (Outcome)', 'teks', 30), kol('Indikator', 'uraian', 34), kol('Jenis', 'teks', 12), kol('Satuan', 'teks', 10),
       kol('RPJMD', 'desimal', 9), kol('Tahunan', 'desimal', 9),
       kol('TW1 R/T', 'teks', 10), kol('TW2 R/T', 'teks', 10), kol('TW3 R/T', 'teks', 10), kol('TW4 R/T', 'teks', 10),
+      kol('Penanggung Jawab', 'teks', 24),
     ],
     baris: rows.map((r, i) => ({ sel: [
       i + 1, r.program, r.kegiatan ?? '—', r.sub_kegiatan ?? '—', outcomeOf(r) || '—', r.indikator, r.jenis, r.satuan,
@@ -69,6 +70,7 @@ export function dokListPdf(mentah: RaRow[], tahun: number, level: RaRow['level']
       `${tulisRealisasi(r.q2_realisasi)}/${tulisDesimal(r.q2_target)}`,
       `${tulisRealisasi(r.q3_realisasi)}/${tulisDesimal(r.q3_target)}`,
       `${tulisRealisasi(r.q4_realisasi)}/${tulisDesimal(r.q4_target)}`,
+      r.pj_nama ?? '',
     ] })),
     mendatar: true,
   };
@@ -122,6 +124,7 @@ export function dokList(mentah: RaRow[], level: RaRow['level'], induk: RaRow[] =
       [kol(`TW${q} Realisasi`, 'desimal', 12), (r: RaRow) => r[`q${q}_realisasi`] ?? '—'],
     ] as [KolomDok, (r: RaRow) => string | number | null][]),
     [kol('Real Akhir', 'desimal', 12), r => realisasiAkhirTahun(r) ?? '—'],
+    [kol('Penanggung Jawab', 'teks', 24), r => r.pj_nama ?? ''],
   ];
   return {
     kop: kopRenaksi(`DATA ENTRY ${LEVEL_LABELS[level].toUpperCase()}`, mentah[0]?.tahun ?? null),
@@ -150,6 +153,7 @@ function xlsxColWidth(key: string): number {
   if (key === 'tujuan' || key === 'sasaran' || key === 'program' || key === 'kegiatan' || key === 'sub_kegiatan') return 28;
   if (key === 'anggaran') return 16;
   if (key === 'sumber_anggaran') return 30;
+  if (key === 'pj') return 24;
   if (key === 'jenis') return 14;
   return 10;
 }

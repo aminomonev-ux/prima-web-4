@@ -24,7 +24,8 @@ Status: DISETUJUI 30 Des 2026 dengan dua perubahan pemilik: Master PJ global (bu
    jabatan dan unit kerjanya juga sama, sebab satu orang boleh tercatat di beberapa baris untuk
    jabatan rangkap/plt). Hasil impor masuk form dulu, menulis lewat Simpan. Bila pejabat berganti,
    tambah baris baru lalu nonaktifkan yang lama supaya tag PJ tahun-tahun sebelumnya tetap menunjuk
-   orang yang benar.
+   orang yang benar. Bila unit di berkas tidak dikenali, impor mencocokkan NIP lalu nama ke
+   `pk_pejabat` sebagai fallback (status "dari pejabat — cek"); unit yang sudah cocok tidak diubah.
 3. **Relasi dengan `blud_pj_label`: terpisah, dipetakan lewat kolom opsional.** `blud_pj_label`
    adalah label jabatan di DPA (mis. "Kasubbag Akuntansi"); Master PJ adalah orang yang menjabat di
    unit PK. Nominal BLUD PK tetap memakai peta lama `pk_unit_kerja_blud_pj` (unit ↔ label PJ) lewat
@@ -42,7 +43,9 @@ Status: DISETUJUI 30 Des 2026 dengan dua perubahan pemilik: Master PJ global (bu
    dari Sasaran X").
 4. Peringatan ringan saat memilih PJ: unit PJ lebih dalam daripada level baris (mis. unit
    sub-kegiatan di baris program) atau PJ nonaktif. Pemeriksaan tegas ada di Buat Otomatis (§5.3).
-5. Tag PJ dipakai cek IKI (§4) dan Buat Otomatis (§5); ekspor/impor Renaksi belum wajib membawa kolom PJ.
+5. Tag PJ dipakai cek IKI (§4) dan Buat Otomatis (§5). Unduhan dan cetak Renaksi menampilkan kolom
+   **Penanggung Jawab** berisi PJ efektif tiap baris (tag sendiri atau warisan); impor Renaksi belum
+   membaca kolom PJ (kolom tambahan diabaikan pembaca berkas).
 
 ## 4. Cek IKI vs Renaksi lebih pintar
 
@@ -88,7 +91,8 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
    warisan, §3.3).
 3. Golongkan tiap baris:
    - **Cocok** — unit PJ = unit terpilih, atau unit PJ adalah bawahan unit terpilih (dicatat
-     "milik <sub-unit>").
+     "milik <sub-unit>"). Bila unit PJ tidak dikenal di Master Unit Kerja, NIP lalu nama PJ dicocokkan
+     ke `pk_pejabat` tahun itu sebagai fallback; pencocokan unit kerja tetap jalur utama.
    - **Dilewati (tanpa PJ)** — tidak ada tag di baris maupun leluhurnya. Bisa ditambahkan manual
      lewat picker yang ada, atau dicentang di pratinjau.
    - **Dilewati (bukan wilayah)** — unit PJ adalah atasan unit terpilih atau unit cabang lain.

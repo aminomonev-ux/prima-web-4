@@ -116,8 +116,9 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
   // Jumlah kolom per tampilan — dipakai colSpan kepala kelompok.
   const adaOutcome = level !== 'tujuan' && level !== 'sasaran';
   const jumlahKolom = tampilan === 'ringkas'
-    ? 5 + (isSub ? 1 : 0)
-    : 2 + (isSub ? 1 : 0) + 1 + (adaOutcome ? 1 : 0) + 4 + (isSub ? 12 : 0) + 8 + 1;
+    ? 6 + (isSub ? 1 : 0)
+    : 2 + 1 + (isSub ? 1 : 0) + 1 + (adaOutcome ? 1 : 0) + 4 + (isSub ? 12 : 0) + 8 + 1;
+  const pjSel = (r: RaRow) => r.pj_nama || <span className="text-slate-300">—</span>;
 
   const stickyNo = 'sticky left-0 z-[2]';
   const stickyNama = 'sticky left-[44px] z-[2]';
@@ -135,6 +136,7 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
             <span className="mt-0.5 block text-xs font-semibold text-slate-700 leading-snug">{penanda.indikator(r)}</span>
             {r.kode && <span className="mt-0.5 block text-[10px] text-slate-400" style={MONO}>{r.kode}</span>}
           </td>
+          <td className="px-3 py-3 text-[11px] text-slate-600 leading-snug min-w-[110px]">{pjSel(r)}</td>
           <td className="px-3 py-3 whitespace-nowrap">
             <span className="font-bold text-[#1D9E75]" style={MONO}>{tulisDesimal(r.target_tahunan)}</span>{' '}
             <span className="text-[10px] font-bold text-[#378ADD]">{r.satuan}</span>
@@ -167,6 +169,7 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
           </Tip>
           {r.kode && <span className="block text-[10px] text-slate-400" style={MONO}>{r.kode}</span>}
         </td>
+        <td className="px-3 py-3 text-[11px] text-slate-600 leading-snug min-w-[130px] max-w-[180px]">{pjSel(r)}</td>
         {isSub && <td className="px-3 py-3 text-right font-bold text-slate-700 min-w-[150px] max-w-[190px]" style={MONO}>{paguSel(r)}</td>}
         <td className="px-3 py-3 font-bold text-slate-700 leading-normal min-w-[200px] max-w-[260px]">{penanda.indikator(r)}</td>
         {adaOutcome && (
@@ -198,6 +201,7 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
     <tr className="bg-slate-50 border-b border-slate-100 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
       <th className="px-3 py-3 w-[44px] bg-slate-50">No</th>
       <th className="px-3 py-3 bg-slate-50">{JUDUL_ENTITAS[level]} / Indikator</th>
+      <th className="px-3 py-3 bg-slate-50">Penanggung Jawab</th>
       <th className="px-3 py-3 bg-slate-50">Target Tahunan</th>
       {isSub && <th className="px-3 py-3 text-right bg-slate-50">Pagu (Rp)</th>}
       <th className="px-3 py-3 bg-slate-50">Triwulan (target / realisasi)</th>
@@ -208,6 +212,7 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
       <tr className="bg-slate-50 border-b border-slate-100 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
         <th rowSpan={2} className={`${stickyNo} bg-slate-50 px-3 py-3 w-[44px]`}>No</th>
         <th rowSpan={2} className={`${stickyNama} bg-slate-50 px-3 py-3 border-r border-slate-100`}>{JUDUL_ENTITAS[level]}</th>
+        <th rowSpan={2} className="px-3 py-3">Penanggung Jawab</th>
         {isSub && <th rowSpan={2} className="px-3 py-3 text-right">Anggaran (Rp)</th>}
         <th rowSpan={2} className="px-3 py-3">Indikator</th>
         {adaOutcome && <th rowSpan={2} className="px-3 py-3">Sasaran (Outcome)</th>}
@@ -355,6 +360,7 @@ export default function DataEntryTabel({ level, rows, busy, onEdit, onHapus, aks
                     </div>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
                       <span>Target <b className="text-[#1D9E75]" style={MONO}>{tulisDesimal(r.target_tahunan)}</b> {r.satuan}</span>
+                      <span>PJ <b>{r.pj_nama || '—'}</b></span>
                       {isSub && <span style={MONO}>{r.anggaran_nominal != null ? `Rp ${r.anggaran_nominal.toLocaleString('id-ID')}` : 'Pagu —'}</span>}
                     </div>
                     <div className="mt-2 grid grid-cols-4 gap-1">

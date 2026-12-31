@@ -84,6 +84,18 @@ tetap muncul (dengan indentasi) seperti sekarang — menyembunyikan kolom bukan 
   Kolom `Tahunan` tetap selalu ada.
 - Berlaku sama di web, PDF, Excel, dan salinan LKJIP.
 
+### 3.4 Kolom Penanggung Jawab (2026-12-31)
+
+- Kolom `pj` ("Penanggung Jawab") ada di ujung `tail` — tampil di layar Cetak, PDF, Excel,
+  dan katalog kolom LKJIP. Isinya `source.pj_nama`, yaitu nama **PJ efektif** baris itu: tag sendiri,
+  atau warisan leluhur terdekat (aturan sama dengan dropdown Data Entry, `pjEfektifBaris`).
+- `pj_nama` diisi server oleh `lengkapiPjEfektif` (`lib/data/renaksi-pj.ts`) di GET `/api/rencana-aksi`,
+  halaman awal Renaksi, dan `bacaSemuaRenaksi` (salinan Drive). Nama diambil dari Master PJ termasuk
+  yang nonaktif; PJ tanpa nama/tanpa tag = sel kosong.
+- Tabel Data Entry (Lengkap, Ringkas, kartu ponsel) dan unduhan Data Entry PDF/Excel memakai
+  `pj_nama` yang sama, jadi layar, cetak, LKJIP, dan Drive tidak bisa berbeda pendapat.
+- Impor Renaksi belum membaca kolom ini (kolom tambahan diabaikan pembaca berkas).
+
 ## 4. Jalur yang ikut (L69)
 
 | Berkas | Yang berubah |

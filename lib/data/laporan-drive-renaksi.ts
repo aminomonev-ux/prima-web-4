@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { sql, queryMany } from '@/lib/data/db';
 import { listRencanaAksi } from '@/lib/data/rencana-aksi';
+import { lengkapiPjEfektif } from '@/lib/data/renaksi-pj';
 import { buatWorkbookGabungan, buatWorkbookMatriks } from '@/lib/renaksi/ekspor';
 import { bacaRab, bacaSemuaRab, daftarRab } from '@/lib/data/renaksi-rab';
 import { OPSI_CETAK_BAWAAN, namaBerkasRab, subRekapRab } from '@/lib/renaksi/rab-cetak';
@@ -23,7 +24,8 @@ const TINGKAT: RaLevel[] = ['tujuan', 'sasaran', 'program', 'kegiatan', 'sub-keg
 /** Semua baris setahun persis seperti yang diterima layar Cetak (lewat JSON, bentuk balasan route). */
 export async function bacaSemuaRenaksi(tahun: number): Promise<RaRow[]> {
   const per = await Promise.all(TINGKAT.map(l => listRencanaAksi(tahun, l)));
-  return JSON.parse(JSON.stringify(per.flat()));
+  const rows = await lengkapiPjEfektif(per.flat(), tahun);
+  return JSON.parse(JSON.stringify(rows));
 }
 
 export const penyediaRenaksi: PenyediaLaporan = {

@@ -96,6 +96,61 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     oleh(10)?.status === 'perlu_dicek' && oleh(10)?.alasan.some(a => a.kode === 'pj_nonaktif'),
     JSON.stringify(oleh(10)))
 
+  // Bintang penanda matriks: Master PK bersih (Import Renaksi), Renaksi hasil impor masih berbintang.
+  const klBintang = klasifikasiBarisRenaksi({
+    rows: [b(30, 'program', { program: 'Program A ***', sasaran: 'Sasaran A **', pj_id: 3 })],
+    pj, units, unit_terpilih: 'Program A', level_unit: 'program', masterProgram, masterSasaran,
+  })
+  ok('A9a program Renaksi berbintang tetap cocok dengan Master Program bersih',
+    klBintang[0]?.status === 'cocok' && !klBintang[0]?.alasan.some(a => a.kode === 'entitas_hilang'),
+    JSON.stringify(klBintang[0]))
+  const masterSasaranKeg = [
+    ...masterSasaran,
+    {
+      program: 'Program A', indikator_program: null, target_program: null, satuan_program: null,
+      kegiatan: 'Kegiatan A', indikator_kegiatan: 'Indikator Kegiatan A', target_kegiatan: '100', satuan_kegiatan: '%',
+      subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+    },
+  ]
+  const klBintangKeg = klasifikasiBarisRenaksi({
+    rows: [b(31, 'kegiatan', { program: 'Program A ***', kegiatan: 'Kegiatan A ****', pj_id: 6 })],
+    pj, units, unit_terpilih: 'Kegiatan A', level_unit: 'kegiatan', masterProgram, masterSasaran: masterSasaranKeg,
+  })
+  ok('A9b kegiatan Renaksi berbintang tetap ketemu di Master Program & Sasaran',
+    !klBintangKeg[0]?.alasan.some(a => a.kode === 'entitas_hilang'), JSON.stringify(klBintangKeg[0]))
+
+  const pjUnitHilang = {
+    id: 11, nama: 'Master Lama', jabatan: 'Kabag', unit_kerja: 'Unit Lama',
+    nip: '199001012020011001', blud_pj_label: null, active: true,
+  }
+  const pejabatFallback = [
+    { nama: 'Master Lama', nip: '199001012020011001', unit_kerja: 'Program A', tahun: '2026' },
+  ]
+  const klFallback = klasifikasiBarisRenaksi({
+    rows: [b(40, 'program', { program: 'Program A', pj_id: 11 })],
+    pj: [...pj, pjUnitHilang], units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram, masterSasaran, pejabat: pejabatFallback,
+  })
+  ok('A11 unit PJ tidak dikenal → fallback NIP pejabat ke unit terpilih jadi cocok',
+    klFallback[0]?.status === 'cocok' && klFallback[0]?.unit_pj === 'Program A'
+    && klFallback[0]?.milik_subunit == null, JSON.stringify(klFallback[0]))
+  const klTanpaFallback = klasifikasiBarisRenaksi({
+    rows: [b(40, 'program', { program: 'Program A', pj_id: 11 })],
+    pj: [...pj, pjUnitHilang], units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram, masterSasaran,
+  })
+  ok('A12 tanpa pejabat, unit PJ tidak dikenal tetap perlu_dicek',
+    klTanpaFallback[0]?.status === 'perlu_dicek'
+    && klTanpaFallback[0]?.alasan.some(a => a.kode === 'beda_cabang'), JSON.stringify(klTanpaFallback[0]))
+  const klUnitUtama = klasifikasiBarisRenaksi({
+    rows: [b(41, 'program', { program: 'Program A', pj_id: 3 })],
+    pj, units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram, masterSasaran,
+    pejabat: [{ nama: 'Citra', nip: null, unit_kerja: 'Cabang X', tahun: '2026' }],
+  })
+  ok('A13 pencocokan unit kerja tetap utama, fallback pejabat tidak menimpanya',
+    klUnitUtama[0]?.status === 'cocok' && klUnitUtama[0]?.unit_pj === 'Program A', JSON.stringify(klUnitUtama[0]))
+
   // milik_subunit: unit bawahan sederajat (level sama) pada unit terpilih atasan.
   const klBawahan = klasifikasiBarisRenaksi({
     rows: [b(20, 'program', { program: 'Program A', pj_id: 3 })],

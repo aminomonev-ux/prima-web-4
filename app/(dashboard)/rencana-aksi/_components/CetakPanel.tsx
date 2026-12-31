@@ -468,6 +468,7 @@ function HierarchyTable({ rows, rollupRows, filter, tahun }: {
               {filter.showAnggaran && filter.showSumberAnggaran && (
                 <th rowSpan={2} className="px-3 py-2.5 text-left font-bold uppercase tracking-wider min-w-[180px]">Sumber Dana</th>
               )}
+              <th rowSpan={2} className="px-3 py-2.5 text-left font-bold uppercase tracking-wider min-w-[150px]">Penanggung Jawab</th>
             </tr>
             <tr className="bg-slate-50">
               {quarters.map(q => [
@@ -557,6 +558,7 @@ function HierarchyTable({ rows, rollupRows, filter, tahun }: {
                   {filter.showAnggaran && filter.showSumberAnggaran && (
                     <td className="px-3 py-2 text-slate-600 leading-snug">{tulisPerSumber(paguBaris(r, rollupRows))}</td>
                   )}
+                  <td className="px-3 py-2 text-slate-700 leading-snug">{r.pj_nama ?? ''}</td>
                 </tr>
               );
             })}

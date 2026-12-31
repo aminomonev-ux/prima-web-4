@@ -351,6 +351,7 @@ export function cetakHeader(f: CetakFilter): CetakHeader {
         value: (h, rollup) => tulisPerSumber(paguBaris(h.source, rollup)) });
     }
   }
+  tail.push({ key: 'pj', header: 'Penanggung Jawab', align: 'left', value: h => h.source.pj_nama ?? '' });
 
   const flat = [...lead, ...twQuarters.flatMap(t => t.sub), ...tail];
   return { lead, twQuarters, tail, flat };
@@ -362,7 +363,7 @@ export function cetakHeader(f: CetakFilter): CetakHeader {
 // (`minKata`, diukur pembuat PDF di ukuran huruf tabel); kolom angka berhenti di situ (bobot 0) dan
 // sisa lebar halaman dibagi ke kolom uraian.
 const KOLOM_ANGKA_PDF = new Set(['no', 'rpjmd', 'tahunan', 'akhir', 'capaian', 'anggaran', 'jenis', 'satuan']);
-const BOBOT_TEKS_PDF: Record<string, number> = { indikator: 3, outcome: 2, sumber_anggaran: 1.5 };
+const BOBOT_TEKS_PDF: Record<string, number> = { indikator: 3, outcome: 2, sumber_anggaran: 1.5, pj: 1.5 };
 export const LEBAR_MIN_TEKS_PDF = 10;
 const LEBAR_MIN_ANGKA_PDF = 6;
 /** Satu "kata" sepanjang tautan tidak boleh merebut seluruh halaman. */

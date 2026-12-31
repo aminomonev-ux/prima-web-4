@@ -8,7 +8,7 @@ import { sql } from '@/lib/data/db';
 import { jenisPerubahan } from '@/lib/renaksi/pemakai';
 import type { GantiNama } from '@/lib/renaksi/ganti-nama';
 import { RaMasihPunyaRabError } from '@/lib/data/renaksi-rab-kait';
-import { PjTidakDikenalError } from '@/lib/data/renaksi-pj';
+import { PjTidakDikenalError, lengkapiPjEfektif } from '@/lib/data/renaksi-pj';
 import {
   ListQuerySchema,
   UpsertRencanaAksiSchema,
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const data = await listRencanaAksi(parsed.data.tahun, parsed.data.level);
+    const data = await lengkapiPjEfektif(await listRencanaAksi(parsed.data.tahun, parsed.data.level), parsed.data.tahun);
     return NextResponse.json({ ok: true, data });
   } catch (e) {
     console.error('[RA GET]', e);

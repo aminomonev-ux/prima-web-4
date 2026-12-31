@@ -40,7 +40,10 @@ Diukur di layar 1024 px pada Data Entry Sub Kegiatan 2026 (18 indikator):
 - **Kelompok per induk** (Sub Kegiatan: Program › Kegiatan; Kegiatan: Program; Program: Sasaran;
   Sasaran: Tujuan), bisa dilipat satu-satu atau semua. Kolom induk tidak diulang di baris. Nomor urut
   bersambung antarkelompok.
-- **Ringkas**: No · Nama/Indikator · Target tahunan + satuan · Pagu · TW I–IV (target / realisasi) · Aksi.
+- **Ringkas**: No · Nama/Indikator · Penanggung Jawab · Target tahunan + satuan · Pagu · TW I–IV (target / realisasi) · Aksi.
+- **Penanggung Jawab** (2026-12-31): kolom `pj_nama` — PJ efektif baris itu (tag sendiri atau warisan
+  leluhur) diisi server lewat `lengkapiPjEfektif`; tampil di Lengkap, Ringkas, dan kartu ponsel.
+  Unduhan Data Entry PDF/Excel (`dokListPdf`/`dokList`) juga memuat kolom yang sama di ujung tabel.
 - **Ponsel** (< 640 px): kartu per indikator, panel selebar layar.
 - Pilihan Lengkap/Ringkas diingat per peramban (`localStorage`, try/catch). Teks cari dan chip
   sengaja **tidak** diingat — membuka menu dengan saringan tersembunyi membuat baris tampak hilang.

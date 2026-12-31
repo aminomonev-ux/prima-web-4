@@ -90,6 +90,25 @@ export async function getAtasanDefault(namaUnit: string): Promise<string | null>
 
 // ─── Pejabat ────────────────────────────────────────────────────────────────
 
+/** Ringkasan pejabat aktif untuk fallback NIP/nama → unit kerja (impor Master PJ & Buat Otomatis). */
+export type PkPejabatRingkas = Pick<PkPejabat, 'unit_kerja' | 'nama' | 'nip' | 'tahun'>;
+
+export async function listPejabatRingkas(tahun?: string): Promise<PkPejabatRingkas[]> {
+  return tahun
+    ? await queryMany<PkPejabatRingkas>(sql`
+        SELECT unit_kerja, nama, nip, tahun
+        FROM pk_pejabat
+        WHERE tahun = ${tahun} AND is_active = TRUE
+        ORDER BY tahun DESC, id
+      `)
+    : await queryMany<PkPejabatRingkas>(sql`
+        SELECT unit_kerja, nama, nip, tahun
+        FROM pk_pejabat
+        WHERE is_active = TRUE
+        ORDER BY tahun DESC, id
+      `);
+}
+
 /**
  * Get pejabat aktif untuk unit_kerja + tahun tertentu. Untuk auto-fill form PK.
  */

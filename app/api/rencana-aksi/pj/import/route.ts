@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fileTypeFromBuffer } from 'file-type';
 import { sql } from '@/lib/data/db';
+import { listPejabatRingkas } from '@/lib/data/pk';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import { rencanaAksiRateLimit } from '@/lib/data/rencana-aksi-schemas';
 import { parsePjImport, type ImportPjFormat } from '@/lib/renaksi/import-pj';
@@ -50,7 +51,8 @@ export async function POST(req: NextRequest) {
     const unitRows = await sql`
       SELECT nama_unit FROM pk_unit_kerja WHERE active = TRUE ORDER BY urutan, nama_unit
     ` as { nama_unit: string }[];
-    const hasil = await parsePjImport(buf, ext, unitRows.map(u => u.nama_unit));
+    const pejabat = await listPejabatRingkas();
+    const hasil = await parsePjImport(buf, ext, unitRows.map(u => u.nama_unit), pejabat);
     await writeAuditLog({
       req,
       eventType: 'RA_IMPORT_PJ_PREVIEW',

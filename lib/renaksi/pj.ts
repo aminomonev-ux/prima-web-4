@@ -173,3 +173,91 @@ export function peringatanTagPj(
 export function labelPj(pj: Pick<PjMaster, 'nama' | 'jabatan' | 'unit_kerja'>): string {
   return `${pj.nama} — ${pj.jabatan} (${pj.unit_kerja})`
 }
+
+export interface PjTampil {
+  pj_id: number | null;
+  nama: string | null;
+  asal: PjEfektif['asal'];
+}
+
+/** PJ efektif tiap baris (tag sendiri atau warisan leluhur) untuk kolom tampilan & cetak. */
+export function petaPjEfektif(
+  rows: readonly BarisPjHierarki[],
+  daftar: readonly Pick<PjMaster, 'id' | 'nama'>[],
+): Map<number, PjTampil> {
+  const namaById = new Map(daftar.map(p => [p.id, p.nama]));
+  const out = new Map<number, PjTampil>();
+  for (const r of rows) {
+    const ef = pjEfektifBaris(r, rows);
+    out.set(r.id, {
+      pj_id: ef.pj_id,
+      nama: ef.pj_id != null ? (namaById.get(ef.pj_id) ?? `PJ #${ef.pj_id}`) : null,
+      asal: ef.asal,
+    });
+  }
+  return out;
+}
+
+export interface PejabatPjRingkas {
+  nama: string
+  nip: string | null
+  unit_kerja: string
+  tahun?: string | number | null
+}
+
+export interface HasilCocokPejabatPj {
+  unit_kerja: string
+  dasar: 'nip' | 'nama'
+}
+
+const kunciNipOrang = (s: string | null | undefined): string => (s ?? '').replace(/\D/g, '')
+const kunciNamaOrang = (s: string | null | undefined): string =>
+  (s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim()
+
+function pilihUnitPejabat(
+  cocok: readonly PejabatPjRingkas[],
+  unitNames?: readonly string[],
+): string | null {
+  const kanonik = (unit: string): string | null => {
+    const u = unit.trim().toLowerCase()
+    if (!u) return null
+    if (!unitNames) return unit.trim()
+    return unitNames.find(n => n.trim().toLowerCase() === u) ?? null
+  }
+  const sebaran = new Map<string, string>()
+  let tahunTerbaru = ''
+  let terbaru: { unit: string }[] = []
+  for (const p of cocok) {
+    const unit = kanonik(p.unit_kerja)
+    if (!unit) continue
+    sebaran.set(unit.toLowerCase(), unit)
+    const t = String(p.tahun ?? '')
+    if (t > tahunTerbaru) {
+      tahunTerbaru = t
+      terbaru = [{ unit }]
+    } else if (t === tahunTerbaru) {
+      terbaru.push({ unit })
+    }
+  }
+  if (sebaran.size === 1) return [...sebaran.values()][0]
+  if (sebaran.size === 0) return null
+  const unitTerbaru = new Set(terbaru.map(x => x.unit))
+  return unitTerbaru.size === 1 ? [...unitTerbaru][0] : null
+}
+
+/** Fallback identitas: cocokkan NIP lalu nama PJ ke pejabat per tahun. Bukan pengganti unit kerja. */
+export function cocokPejabatPj(
+  pj: { nama: string; nip?: string | null },
+  pejabat: readonly PejabatPjRingkas[],
+  unitNames?: readonly string[],
+): HasilCocokPejabatPj | null {
+  const nip = kunciNipOrang(pj.nip)
+  if (nip) {
+    const unit = pilihUnitPejabat(pejabat.filter(p => kunciNipOrang(p.nip) === nip), unitNames)
+    if (unit) return { unit_kerja: unit, dasar: 'nip' }
+  }
+  const nama = kunciNamaOrang(pj.nama)
+  if (!nama) return null
+  const unit = pilihUnitPejabat(pejabat.filter(p => kunciNamaOrang(p.nama) === nama), unitNames)
+  return unit ? { unit_kerja: unit, dasar: 'nama' } : null
+}

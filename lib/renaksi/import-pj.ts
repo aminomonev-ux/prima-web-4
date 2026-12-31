@@ -6,14 +6,14 @@ import ExcelJS from 'exceljs';
 import { nilaiSelExcel } from '@/lib/shared/excel-sel';
 import { adalahBarisHiasan, adalahBarisJudul } from '@/lib/shared/impor-tabel';
 import { matchUnit, unitTokens } from '@/lib/pk/import-pejabat';
-import type { PjInput } from '@/lib/renaksi/pj';
+import { cocokPejabatPj, type PejabatPjRingkas, type PjInput } from '@/lib/renaksi/pj';
 
 export type ImportPjFormat = 'xlsx' | 'csv';
 export type PjField = 'nama' | 'jabatan' | 'unit_kerja' | 'nip' | 'blud_pj_label';
 
 export interface ImportPjRow extends PjInput {
   unit_file: string;
-  unitMatch: 'auto' | 'suggest' | 'unmatched';
+  unitMatch: 'auto' | 'suggest' | 'unmatched' | 'pejabat';
   nama: string;
   jabatan: string;
   unit_kerja: string;
@@ -91,6 +91,7 @@ function gridToPj(
   grid: Grid,
   canonicals: { name: string; tokens: Set<string> }[],
   source: string,
+  pejabat: readonly PejabatPjRingkas[],
 ): ImportPjResult {
   const warnings: string[] = [];
   const header = detectHeaderRow(grid);
@@ -118,12 +119,26 @@ function gridToPj(
     if (rows.length >= MAX_IMPORT_ROWS) { truncated = true; break; }
 
     const match = matchUnit(unitFile, canonicals);
+    let unitKerja = match.canonical ?? unitFile;
+    let unitMatch: ImportPjRow['unitMatch'] = match.status;
+    let dasarPejabat: 'nip' | 'nama' | null = null;
+    if (unitFile && match.status !== 'auto' && pejabat.length > 0) {
+      const cocok = cocokPejabatPj({ nama, nip }, pejabat, canonicals.map(c => c.name));
+      if (cocok) {
+        unitKerja = cocok.unit_kerja;
+        unitMatch = 'pejabat';
+        dasarPejabat = cocok.dasar;
+      }
+    }
     const w: string[] = [];
     if (!nama) w.push('Nama kosong — wajib diisi');
     if (!jabatan) w.push('Jabatan kosong — wajib diisi');
     if (!unitFile) w.push('Unit kerja kosong');
-    if (match.status === 'unmatched') w.push(`Unit "${unitFile}" tidak dikenali — pilih unit manual`);
-    if (match.status === 'suggest') w.push(`Unit "${unitFile}" mirip "${match.canonical}" — mohon dicek`);
+    if (unitMatch === 'unmatched') w.push(`Unit "${unitFile}" tidak dikenali — pilih unit manual`);
+    if (unitMatch === 'suggest') w.push(`Unit "${unitFile}" mirip "${match.canonical}" — mohon dicek`);
+    if (unitMatch === 'pejabat') {
+      w.push(`Unit "${unitFile}" tidak dikenali — dicocokkan lewat ${dasarPejabat === 'nip' ? 'NIP' : 'nama'} pejabat ke "${unitKerja}" — mohon dicek`);
+    }
     if (nip && nip.replace(/\D/g, '').length !== 18) w.push('NIP bukan 18 digit');
     if (!cols.unit_kerja) w.push('Kolom unit kerja tidak ditemukan');
 
@@ -131,8 +146,8 @@ function gridToPj(
       id: undefined,
       nama, jabatan,
       unit_file: unitFile,
-      unitMatch: match.status,
-      unit_kerja: match.canonical ?? unitFile,
+      unitMatch,
+      unit_kerja: unitKerja,
       nip: nip || null,
       blud_pj_label: blud || null,
       active: true,
@@ -221,6 +236,7 @@ export async function parsePjImport(
   buf: Buffer,
   format: ImportPjFormat,
   unitNames: string[],
+  pejabat: readonly PejabatPjRingkas[] = [],
 ): Promise<ImportPjResult> {
   const canonicals = unitNames.map(name => ({ name, tokens: unitTokens(name) }));
 
@@ -228,7 +244,7 @@ export async function parsePjImport(
     const grids = await xlsxGrids(buf);
     let best: ImportPjResult | null = null;
     for (const { grid, source } of grids) {
-      const parsed = gridToPj(grid, canonicals, source);
+      const parsed = gridToPj(grid, canonicals, source, pejabat);
       if (!best || parsed.rows.length > best.rows.length) best = parsed;
     }
     if (!best || best.rows.length === 0)
@@ -236,7 +252,7 @@ export async function parsePjImport(
     return best;
   }
 
-  const parsed = gridToPj(csvGrid(buf.toString('utf8')), canonicals, 'CSV');
+  const parsed = gridToPj(csvGrid(buf.toString('utf8')), canonicals, 'CSV', pejabat);
   if (parsed.rows.length === 0)
     throw new Error('Tidak ada data PJ terdeteksi di file CSV.');
   return parsed;

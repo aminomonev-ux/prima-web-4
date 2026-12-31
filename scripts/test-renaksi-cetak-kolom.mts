@@ -73,15 +73,19 @@ const akumNolNyata: RaRow = { ...sasaran, id: 12, q1_realisasi: 0, q2_realisasi:
 const kunciEkor = (f: CetakFilter) => cetakHeader(f).tail.map(c => c.key)
 
 console.log('\nA. Spesifikasi kolom')
-ok('A1 bawaan: Real Akhir → Capaian → Anggaran',
-  JSON.stringify(kunciEkor(DEFAULT_CETAK_FILTER)) === JSON.stringify(['akhir', 'capaian', 'anggaran']),
+ok('A1 bawaan: Real Akhir → Capaian → Anggaran → Penanggung Jawab',
+  JSON.stringify(kunciEkor(DEFAULT_CETAK_FILTER)) === JSON.stringify(['akhir', 'capaian', 'anggaran', 'pj']),
   JSON.stringify(kunciEkor(DEFAULT_CETAK_FILTER)))
 ok('A2 sakelar Realisasi saja: Capaian ikut',
   kunciEkor({ ...DEFAULT_CETAK_FILTER, colMode: 'realisasi' }).includes('capaian'))
 ok('A3 sakelar Target saja: Real Akhir & Capaian tidak ada (sama dgn layar)',
   !kunciEkor({ ...DEFAULT_CETAK_FILTER, colMode: 'target' }).some(k => k === 'akhir' || k === 'capaian'))
-ok('A4 Anggaran disembunyikan: Capaian tetap ada',
-  JSON.stringify(kunciEkor({ ...DEFAULT_CETAK_FILTER, showAnggaran: false })) === JSON.stringify(['akhir', 'capaian']))
+ok('A4 Anggaran disembunyikan: Capaian & Penanggung Jawab tetap ada',
+  JSON.stringify(kunciEkor({ ...DEFAULT_CETAK_FILTER, showAnggaran: false })) === JSON.stringify(['akhir', 'capaian', 'pj']))
+const kolPj = cetakHeader(DEFAULT_CETAK_FILTER).tail.find(c => c.key === 'pj')
+ok('A7 kolom Penanggung Jawab berisi pj_nama baris sumbernya',
+  kolPj?.header === 'Penanggung Jawab'
+  && kolPj.value({ no: 1, tujuan: '', sasaran: 'S', program: '', kegiatan: '', sub_kegiatan: '', source: { ...program, pj_nama: 'Budi' } }, semua) === 'Budi')
 const kolCapaian = cetakHeader(DEFAULT_CETAK_FILTER).tail.find(c => c.key === 'capaian')
 ok('A5 kolom Capaian bertanda persen, judul sama dgn layar', kolCapaian?.persen === true && kolCapaian.header === 'Capaian')
 ok('A6 isi kolom = capaianTahunan baris sumbernya',
@@ -166,6 +170,7 @@ ok('E7 Progres Negatif belum diisi → "—", bukan 2 (200%)', barisData('Net De
 ok('E8 Real Akhir belum diisi → "—"; yang berisi tetap ANGKA',
   barisData('Net Death Rate')?.getCell(iAkhir).value === '—' && barisData('Angka Kejadian')?.getCell(iAkhir).value === 8,
   `${barisData('Net Death Rate')?.getCell(iAkhir).value} / ${barisData('Angka Kejadian')?.getCell(iAkhir).value}`)
+ok('E9 kepala Excel memuat kolom Penanggung Jawab', judul.includes('Penanggung Jawab'), judul.join(' | '))
 
 console.log('\nF. PDF sungguhan')
 let pdfTeks = ''

@@ -8,6 +8,7 @@ import { urlPemeliharaan } from '@/lib/registry/apps';
 import { bekuLayarModul } from '@/lib/security/penjaga-layar';
 import { KunciTulisProvider } from '@/components/ui/KunciTulis';
 import { listRencanaAksi } from '@/lib/data/rencana-aksi';
+import { lengkapiPjEfektif } from '@/lib/data/renaksi-pj';
 import type { RaLevel } from '@/lib/data/rencana-aksi-schemas';
 import RaClient from './ra-client';
 import { petaIzinRenaksi } from '@/lib/renaksi/izin-server';
@@ -61,7 +62,7 @@ export default async function RencanaAksiPage({
     sp.mode === 'rab' ? 'rab' : 'dashboard';
 
   const beku = await bekuLayarModul('rencana_aksi');
-  const initialRows = await listRencanaAksi(tahun, level);
+  const initialRows = await lengkapiPjEfektif(await listRencanaAksi(tahun, level), tahun);
   // Izin per menu (Pusat Kendali §13.2) — aturan yang sama dengan pagar route `app/api/rencana-aksi/_guard.ts`.
   const izin = await petaIzinRenaksi(Number(userId), role);
   const themePreference = (row?.theme_preference ?? 'dark') as 'dark' | 'light';

@@ -7,7 +7,7 @@
 import { queryMany, queryOne, sql } from '@/lib/data/db'
 import { listRencanaAksi } from '@/lib/data/rencana-aksi'
 import { listRenaksiPj } from '@/lib/data/renaksi-pj'
-import { getPejabatByUnit } from '@/lib/data/pk'
+import { getPejabatByUnit, listPejabatRingkas } from '@/lib/data/pk'
 import type { PkLevel, PkUnitKerja, PkPejabat } from '@/lib/data/pk'
 import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
@@ -134,9 +134,10 @@ export async function muatPratinjauBuatOtomatis(
     }
   }
 
-  const [tersedia, pjMaster, pejabat1, pejabat2] = await Promise.all([
+  const [tersedia, pjMaster, pejabat, pejabat1, pejabat2] = await Promise.all([
     pilihanVersiBlud(tahun),
     listRenaksiPj(true),
+    listPejabatRingkas(String(tahun)),
     getPejabatByUnit(unit.nama_unit, String(tahun)),
     unit.atasan_default ? getPejabatByUnit(unit.atasan_default, String(tahun)) : Promise.resolve(null),
   ])
@@ -240,6 +241,7 @@ export async function muatPratinjauBuatOtomatis(
     level_unit: unit.level,
     masterProgram,
     masterSasaran,
+    pejabat,
   })
 
   const barisPagu = renaksi.map(keBarisPagu)

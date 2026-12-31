@@ -45,7 +45,7 @@ if (existsSync(new URL(`../${migPath}`, import.meta.url))) {
 
 console.log('B. Aturan murni PJ')
 {
-  const { pjEfektifBaris, cariDuplikatPj, peringatanTagPj, labelPj } =
+  const { pjEfektifBaris, cariDuplikatPj, peringatanTagPj, labelPj, cocokPejabatPj } =
     await import('../lib/renaksi/pj')
   const b = (x: Record<string, unknown> = {}) => ({
     id: 1, level: 'sub-kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
@@ -88,6 +88,24 @@ console.log('B. Aturan murni PJ')
   ok('B11 baris kosong tidak dianggap duplikat',
     cariDuplikatPj({ nama: '', jabatan: '', unit_kerja: '', active: true },
       [...daftarPj, { ...daftarPj[0], id: 2, nama: '', jabatan: '', unit_kerja: '' }]).length === 0)
+  const pejabatPj = [
+    { nama: 'Budi', nip: '198001012005011001', unit_kerja: 'Kabag Umum', tahun: '2025' },
+    { nama: 'Budi', nip: '198001012005011001', unit_kerja: 'Kasubbag TU', tahun: '2026' },
+    { nama: 'Citra', nip: null, unit_kerja: 'Kasubbag X', tahun: '2026' },
+    { nama: 'Citra', nip: null, unit_kerja: 'Kabag Umum', tahun: '2026' },
+    { nama: 'Dedi', nip: null, unit_kerja: 'Kabag Umum', tahun: '2026' },
+  ]
+  const unitPilihan = ['Kabag Umum', 'Kasubbag TU', 'Kasubbag X']
+  const nipCocok = cocokPejabatPj({ nama: 'Siapa Saja', nip: '1980 0101 2005 0110 01' }, pejabatPj, unitPilihan)
+  ok('B12 fallback NIP (format spasi) mengambil unit tahun terbaru',
+    nipCocok?.unit_kerja === 'Kasubbag TU' && nipCocok?.dasar === 'nip', JSON.stringify(nipCocok))
+  const namaCocok = cocokPejabatPj({ nama: ' dedi ', nip: null }, pejabatPj, unitPilihan)
+  ok('B13 fallback nama saat NIP kosong',
+    namaCocok?.unit_kerja === 'Kabag Umum' && namaCocok?.dasar === 'nama', JSON.stringify(namaCocok))
+  ok('B14 nama dengan dua unit di tahun terbaru dianggap ambigu (tidak ditebak)',
+    cocokPejabatPj({ nama: 'Citra', nip: '' }, pejabatPj, unitPilihan) === null)
+  ok('B15 unit hasil pejabat di luar daftar unit aktif ditolak',
+    cocokPejabatPj({ nama: 'Dedi', nip: null }, pejabatPj, ['Kasubbag TU']) === null)
 }
 
 console.log('C. Data layer dan API')
@@ -143,6 +161,21 @@ console.log('C. Data layer dan API')
     && hasil.rows[0].unitMatch === 'auto' && hasil.rows[0].unit_kerja === 'Kabag Umum'
     && hasil.rows[1].unitMatch === 'unmatched'
     && hasil.rows[1].warnings.some(w => /tidak dikenali/i.test(w)), JSON.stringify(hasil.rows))
+  const pejabatImpor = [
+    { nama: 'Budi', nip: '198001012005011001', unit_kerja: 'Kasubbag TU', tahun: '2026' },
+  ]
+  const csvFallback = Buffer.from('Nama;Jabatan;Unit Kerja;NIP\nBudi;Kasubbag;Unit Lama;198001012005011001\n', 'utf8')
+  const hasilFallback = await parsePjImport(csvFallback, 'csv', ['Kabag Umum', 'Kasubbag TU'], pejabatImpor)
+  ok('C13 unit file tak dikenal dicocokkan lewat NIP pejabat',
+    hasilFallback.rows[0]?.unitMatch === 'pejabat' && hasilFallback.rows[0]?.unit_kerja === 'Kasubbag TU'
+    && hasilFallback.rows[0]?.warnings.some(w => /NIP pejabat/i.test(w)), JSON.stringify(hasilFallback.rows))
+  const csvAuto = Buffer.from('Nama;Jabatan;Unit Kerja;NIP\nBudi;Kasubbag;Kabag Umum;198001012005011001\n', 'utf8')
+  const hasilAuto = await parsePjImport(csvAuto, 'csv', ['Kabag Umum', 'Kasubbag TU'], pejabatImpor)
+  ok('C14 unit yang sudah cocok tidak ditimpa fallback pejabat',
+    hasilAuto.rows[0]?.unitMatch === 'auto' && hasilAuto.rows[0]?.unit_kerja === 'Kabag Umum', JSON.stringify(hasilAuto.rows))
+  ok('C15 endpoint impor & pratinjau PK memakai fallback pejabat',
+    tanpaKomentar(sumber('app/api/rencana-aksi/pj/import/route.ts')).includes('listPejabatRingkas')
+    && tanpaKomentar(sumber('lib/data/pk-buat-otomatis.ts')).includes('listPejabatRingkas'))
 }
 
 console.log('D. Layar Master PJ dan dropdown Data Entry')
@@ -177,6 +210,37 @@ console.log('D. Layar Master PJ dan dropdown Data Entry')
     .filter(f => existsSync(new URL(`../${f}`, import.meta.url)))
   ok('D8 tidak ada atribut title= native di elemen HTML layar PJ',
     layar.every(f => !/\stitle=/.test(sumber(f))))
+}
+
+console.log('E. Kolom Penanggung Jawab (PJ efektif) di Cetak & Data Entry')
+{
+  const { petaPjEfektif } = await import('../lib/renaksi/pj')
+  const b = (id: number, level: 'tujuan' | 'sasaran' | 'program' | 'kegiatan' | 'sub-kegiatan', x: Record<string, unknown> = {}) => ({
+    id, level, program: 'Program A', kegiatan: null, sub_kegiatan: null, tujuan: null, sasaran: null,
+    induk_indikator_id: null, pj_id: null, ...x,
+  })
+  const peta = petaPjEfektif([
+    b(1, 'program', { pj_id: 7 }),
+    b(2, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+    b(3, 'tujuan'),
+  ], [{ id: 7, nama: 'Budi' }])
+  ok('E1 PJ efektif: tag sendiri dipakai, leluhur diwariskan, tanpa PJ null',
+    peta.get(1)?.nama === 'Budi' && peta.get(2)?.nama === 'Budi' && peta.get(2)?.asal === 'warisan' && peta.get(3)?.nama === null,
+    JSON.stringify([...peta]))
+  const cetak = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_lib/cetak-filter.ts'))
+  ok('E2 Cetak (layar/PDF/Excel) punya kolom Penanggung Jawab dari pj_nama',
+    cetak.includes("key: 'pj'") && cetak.includes("header: 'Penanggung Jawab'") && cetak.includes('pj_nama'))
+  const panel = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_components/CetakPanel.tsx'))
+  ok('E3 tabel layar Cetak menampilkan kolom Penanggung Jawab', panel.includes('>Penanggung Jawab<') && panel.includes('{r.pj_nama'))
+  const tabel = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_components/DataEntryTabel.tsx'))
+  ok('E4 tabel Data Entry (lengkap, ringkas, kartu ponsel) menampilkan Penanggung Jawab',
+    (tabel.match(/Penanggung Jawab/g) ?? []).length >= 2 && tabel.includes('r.pj_nama'))
+  const ekspor = tanpaKomentar(sumber('lib/renaksi/ekspor.ts'))
+  ok('E5 unduhan Data Entry (PDF & Excel) memuat kolom Penanggung Jawab',
+    (ekspor.match(/kol\('Penanggung Jawab'/g) ?? []).length === 2 && ekspor.includes('r.pj_nama'))
+  const route = tanpaKomentar(sumber('app/api/rencana-aksi/route.ts'))
+  ok('E6 GET Renaksi mengisi pj_nama (LKJIP & muat ulang ikut membawa)',
+    route.includes('lengkapiPjEfektif'))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

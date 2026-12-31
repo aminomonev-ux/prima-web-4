@@ -1,8 +1,8 @@
 // lib/data/renaksi-pj.ts — Master PJ global (docs/konsep/pk/CONCEPT-pk-buat-otomatis-pj.md).
 // Tabel renaksi_pj tanpa kolom tahun; unit_kerja ber-FK ke pk_unit_kerja.
 
-import { sql, withTransaction, bulkInsert, type Penanya } from '@/lib/data/db';
-import { cariDuplikatPj, type PjMaster, type PjInput } from '@/lib/renaksi/pj';
+import { sql, queryMany, withTransaction, bulkInsert, type Penanya } from '@/lib/data/db';
+import { cariDuplikatPj, petaPjEfektif, type BarisPjHierarki, type PjMaster, type PjInput, type PjLevel } from '@/lib/renaksi/pj';
 
 export class PjTidakSahError extends Error {
   constructor(pesan: string) { super(pesan); this.name = 'PjTidakSahError'; }
@@ -51,6 +51,42 @@ export async function listRenaksiPj(includeInactive = false, q: Penanya = sql): 
         ORDER BY unit_kerja, nama
       `) as PjRow[];
   return rows.map(normalPj);
+}
+
+type BarisPjRenaksi = {
+  id: number | string;
+  level: PjLevel;
+  program: string;
+  kegiatan: string | null;
+  sub_kegiatan: string | null;
+  tujuan: string | null;
+  sasaran: string | null;
+  induk_indikator_id: number | string | null;
+  pj_id: number | string | null;
+};
+
+/** Isi `pj_nama` tiap baris dengan nama PJ efektif (tag sendiri atau warisan leluhur tahun itu). */
+export async function lengkapiPjEfektif<T extends { id: number; pj_nama?: string | null }>(
+  rows: T[], tahun: number,
+): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const [semua, daftar] = await Promise.all([
+    queryMany<BarisPjRenaksi>(sql`
+      SELECT id, level, program, kegiatan, sub_kegiatan, tujuan, sasaran, induk_indikator_id, pj_id
+      FROM rencana_aksi WHERE tahun = ${Number(tahun)}
+    `),
+    listRenaksiPj(true),
+  ]);
+  const hierarki: BarisPjHierarki[] = semua.map(r => ({
+    ...r,
+    id: Number(r.id),
+    program: r.program ?? '',
+    induk_indikator_id: r.induk_indikator_id == null ? null : Number(r.induk_indikator_id),
+    pj_id: r.pj_id == null ? null : Number(r.pj_id),
+  }));
+  const peta = petaPjEfektif(hierarki, daftar);
+  for (const r of rows) r.pj_nama = peta.get(Number(r.id))?.nama ?? null;
+  return rows;
 }
 
 /** Tolak pj_id yang tidak ada — FK keras juga menolak, tapi pesannya 500 tanpa cek ini. */

@@ -17,6 +17,7 @@ interface Props {
 const BADGE: Record<ImportPjRow['unitMatch'], { label: string; cls: string }> = {
   auto: { label: 'cocok', cls: 'bg-emerald-50 text-emerald-700' },
   suggest: { label: 'mirip — cek', cls: 'bg-amber-50 text-amber-700' },
+  pejabat: { label: 'dari pejabat — cek', cls: 'bg-amber-50 text-amber-700' },
   unmatched: { label: 'tidak dikenali', cls: 'bg-rose-50 text-rose-700' },
 };
 

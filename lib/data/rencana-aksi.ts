@@ -230,6 +230,8 @@ export interface RaRow {
   induk_indikator_id: number | null;
   /** FK `renaksi_pj.id` — tag PJ baris ini. NULL = tanpa tag. (Opsional di tipe agar fixture lama tetap sah.) */
   pj_id?: number | null;
+  /** Nama PJ efektif (tag sendiri atau warisan leluhur) — diisi `lengkapiPjEfektif` untuk kolom tampilan. */
+  pj_nama?: string | null;
   jenis: 'Akumulatif' | 'Progres Positif' | 'Progres Negatif' | 'Pengulangan';
   satuan: string;
   target_rpjmd: number;

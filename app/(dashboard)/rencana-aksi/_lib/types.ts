@@ -23,6 +23,8 @@ export interface RaRow {
   induk_indikator_id: number | null;
   /** FK `renaksi_pj.id` — tag PJ baris ini. NULL = tanpa tag (warisan dilihat saat tampil). */
   pj_id?: number | null;
+  /** Nama PJ efektif (tag sendiri atau warisan leluhur) — diisi server untuk kolom Penanggung Jawab. */
+  pj_nama?: string | null;
   jenis: RaJenis;
   satuan: string;
   target_rpjmd: number;
