@@ -203,7 +203,16 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1080px] border-collapse text-xs">
+              <table className="pj-table w-full min-w-[1120px] table-fixed border-collapse text-xs">
+                <colgroup>
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '19%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '17%' }} />
+                </colgroup>
                 <thead>
                   <tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wide text-slate-500">
                     <th className="px-3 py-2.5">Nama</th>
@@ -226,17 +235,17 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
                     const opsiBlud = mapping.filter(m => m.unit_pk === r.unit_kerja);
                     return (
                       <tr key={r._key} className="border-t border-slate-100 align-top">
-                        <td className="w-[19%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <input className={inputCls} value={r.nama} disabled={!bolehUbah}
                             placeholder="Nama lengkap" aria-label="Nama PJ"
                             onChange={e => ubah(r._key, { nama: e.target.value })} />
                         </td>
-                        <td className="w-[16%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <input className={inputCls} value={r.jabatan} disabled={!bolehUbah}
                             placeholder="Jabatan" aria-label="Jabatan PJ"
                             onChange={e => ubah(r._key, { jabatan: e.target.value })} />
                         </td>
-                        <td className="w-[22%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <SoftSelect
                             value={r.unit_kerja}
                             options={[
@@ -248,15 +257,14 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
                             ]}
                             onChange={v => ubah(r._key, { unit_kerja: v, blud_pj_label: '' })}
                             disabled={!bolehUbah}
-                            minWidth={220}
                           />
                         </td>
-                        <td className="w-[15%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <input className={inputCls} value={r.nip ?? ''} disabled={!bolehUbah}
                             placeholder="NIP (opsional)" aria-label="NIP PJ"
                             onChange={e => ubah(r._key, { nip: e.target.value || null })} />
                         </td>
-                        <td className="w-[16%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <SoftSelect
                             value={r.blud_pj_label ?? ''}
                             options={[
@@ -268,16 +276,14 @@ export default function MasterPjPanel({ bolehUbah, notify }: Props) {
                             ]}
                             onChange={v => ubah(r._key, { blud_pj_label: v || null })}
                             disabled={!bolehUbah || !r.unit_kerja}
-                            minWidth={180}
                           />
                         </td>
-                        <td className="w-[9%] px-3 py-2">
+                        <td className="px-3 py-2">
                           <SoftSelect
                             value={r.active ? '1' : '0'}
                             options={[{ value: '1', label: 'Aktif' }, { value: '0', label: 'Nonaktif' }]}
                             onChange={v => ubah(r._key, { active: v === '1' })}
                             disabled={!bolehUbah}
-                            minWidth={105}
                           />
                         </td>
                         <td className="px-3 py-2 text-[11px] leading-snug text-slate-500">

@@ -123,9 +123,13 @@ export function cariDuplikatPj(kandidat: PjInput, daftar: readonly PjMaster[]): 
       && rapikan(kandidat.unit_kerja) === rapikan(x.unit_kerja)) {
       alasan.push(`Nama, jabatan, dan unit sudah ada (ID ${x.id}).`)
     }
+    // Satu orang boleh memegang beberapa jabatan (rangkap/plt), jadi NIP sama hanya
+    // dianggap duplikat bila jabatan sekaligus unit kerjanya sama.
     const nipBaru = rapikanNip(kandidat.nip)
-    if (nipBaru && nipBaru === rapikanNip(x.nip)) {
-      alasan.push(`NIP sudah terdaftar (ID ${x.id}).`)
+    if (nipBaru && nipBaru === rapikanNip(x.nip)
+      && rapikan(kandidat.jabatan) === rapikan(x.jabatan)
+      && rapikan(kandidat.unit_kerja) === rapikan(x.unit_kerja)) {
+      alasan.push(`NIP sudah terdaftar pada jabatan dan unit yang sama (ID ${x.id}).`)
     }
   }
   return [...new Set(alasan)]

@@ -539,6 +539,8 @@ export default function RaClient({
            Default .soft-select = inline-block + minWidth 160px. Override jadi block full-width. */
         .ra-scope .ra-cascade-cell .soft-select { display: block; width: 100%; min-width: 0 !important; }
         .ra-scope .ra-cascade-cell .soft-select-trigger { width: 100%; }
+        .ra-scope .pj-table .soft-select { display: block; width: 100%; min-width: 0 !important; }
+        .ra-scope .pj-table .soft-select-trigger { width: 100%; }
       `}</style>
 
       {/* Sidebar */}

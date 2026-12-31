@@ -73,7 +73,11 @@ console.log('B. Aturan murni PJ')
 
   const daftarPj = [{ id: 1, nama: 'Budi', jabatan: 'Kasubbag', unit_kerja: 'Kabag Umum', nip: '198001012005011001', blud_pj_label: null, active: true }]
   ok('B6 duplikat nama+jabatan+unit ditolak', cariDuplikatPj({ nama: ' budi ', jabatan: 'KASUBBAG', unit_kerja: 'Kabag Umum', active: true }, daftarPj).length === 1)
-  ok('B7 NIP sama ditolak', cariDuplikatPj({ nama: 'Lain', jabatan: 'Lain', unit_kerja: 'Unit Lain', nip: '198001012005011001', active: true }, daftarPj).some(s => /NIP/i.test(s)))
+  ok('B7 NIP sama untuk jabatan/unit berbeda (rangkap/plt) tidak ditolak',
+    cariDuplikatPj({ nama: 'Lain', jabatan: 'Plt Kasi', unit_kerja: 'Unit Lain', nip: '198001012005011001', active: true }, daftarPj).length === 0)
+  ok('B7b NIP sama pada jabatan dan unit yang sama ditolak',
+    cariDuplikatPj({ nama: 'Budi Lain', jabatan: 'kasubbag', unit_kerja: ' kabag umum ', nip: '1980 0101 2005 0110 01', active: true }, daftarPj)
+      .some(s => /NIP sudah terdaftar pada jabatan dan unit yang sama/i.test(s)))
   ok('B8 baris yang sama (id sendiri) tidak dianggap duplikat', cariDuplikatPj({ id: 1, nama: 'Budi', jabatan: 'Kasubbag', unit_kerja: 'Kabag Umum', nip: '198001012005011001', active: true }, daftarPj).length === 0)
   const units = [{ nama_unit: 'Kabag Umum', level: 'kegiatan' as const, active: true }, { nama_unit: 'Kasubbag X', level: 'subkegiatan' as const, active: true }]
   const pjNonaktif = { id: 2, nama: 'Ani', jabatan: 'Kasubbag X', unit_kerja: 'Kasubbag X', nip: null, blud_pj_label: 'Label Hilang', active: false }
