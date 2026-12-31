@@ -78,14 +78,22 @@ Saran `ssh.domainmu.com` → `ssh://localhost:22` dengan
 - Apa pun jalurnya, SSH tetap tidak bisa dipakai saat laptop mati. Jadi ini bukan alasan
   menunda atau mengubah rencana jadwal mati/nyala.
 
-## 6. Yang dibahas nanti sore / belum diputuskan
+## 6. Keputusan (2026-12-31)
 
-1. Mati tiap hari atau hari kerja saja?
-2. Jam 19:00 dan 07:00 sudah pas?
-3. BIOS laptop ini mendukung alarm RTC atau tidak — belum dicek (hasil `ls` dan uji
-   `rtcwake` di atas).
-4. Bila RTC tidak didukung: pakai tidur, WOL, atau nyala manual?
-5. Ada yang butuh akses di luar jam 07:00–19:00?
+1. **Mati tiap hari**, bukan hari kerja saja (cron `0 19 * * *`).
+2. **Jam 19:00 dan 07:00 sudah pas.**
+3. **Ada kebutuhan akses di luar jam 07:00–19:00, kadang-kadang.** Belum dipilih caranya:
+   - **Nyalakan manual** sesudah jam 19:00 (paling sederhana; cron 19:00 berikutnya
+     tetap mematikan seperti biasa).
+   - **Penanda “malam ini tetap nyala”** sebelum 19:00: cron memeriksa berkas penanda
+     lebih dulu, mis. `0 19 * * * [ -f /run/prima-nyala-terus ] || /sbin/shutdown -h now`.
+     Penanda di `/run` hilang sendiri saat nyala ulang, jadi tidak bisa lupa.
+   - **Wake-on-LAN** dari perangkat yang menyala 24 jam — belum ada; router mungkin bisa,
+     perlu dicek.
+4. **Alarm RTC dicek dulu** (baca saja, belum ada yang diubah): `ls /sys/class/rtc/rtc0/`,
+   `cat /sys/class/rtc/rtc0/wakealarm`, `timedatectl`.
+5. Bila RTC tidak didukung: pakai tidur, WOL, atau nyala manual — diputuskan sesudah
+   hasil cek.
 
 ## 7. Urutan bila nanti disetujui
 
