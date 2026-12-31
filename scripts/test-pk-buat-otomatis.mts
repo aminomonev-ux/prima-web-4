@@ -150,6 +150,16 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   })
   ok('A13 pencocokan unit kerja tetap utama, fallback pejabat tidak menimpanya',
     klUnitUtama[0]?.status === 'cocok' && klUnitUtama[0]?.unit_pj === 'Program A', JSON.stringify(klUnitUtama[0]))
+  const pjUnitHilangPlt = { ...pjUnitHilang, id: 12, nip: '199001012020011002' }
+  const klFallbackPlt = klasifikasiBarisRenaksi({
+    rows: [b(42, 'program', { program: 'Program A', pj_id: 12 })],
+    pj: [...pj, pjUnitHilangPlt], units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram, masterSasaran,
+    pejabat: [{ nama: 'Master Lama', nip: '199001012020011002', unit_kerja: 'Plt. Program A', tahun: '2026' }],
+  })
+  ok('A13a fallback pejabat menormalkan Plt. ke unit definitif, bukan jatuh ke Perlu dicek',
+    klFallbackPlt[0]?.status === 'cocok' && klFallbackPlt[0]?.unit_pj === 'Program A',
+    JSON.stringify(klFallbackPlt[0]))
 
   // milik_subunit: unit bawahan sederajat (level sama) pada unit terpilih atasan.
   const klBawahan = klasifikasiBarisRenaksi({
@@ -684,9 +694,12 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     drafKabidPelayanan.lampiran.some(l => l.indikator === 'Indikator Kegiatan Pelayanan')
     && !drafKabidPelayanan.lampiran.some(l => l.indikator === 'Indikator Kegiatan Penunjang')
     && drafKabidPelayanan.anggaran.length === 1
-    && (drafKabidPelayanan.anggaran[0]?.uraian ?? '').includes('PENYEDIAAN FASILITAS PELAYANAN KESEHATAN')
+    && drafKabidPelayanan.anggaran[0]?.uraian === 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN'
     && drafKabidPelayanan.anggaran[0]?.nominal === 20_600_000_000
-    && drafKabidPelayanan.anggaran[0]?.keterangan_sumber === 'DBHCHT',
+    && drafKabidPelayanan.anggaran[0]?.keterangan_sumber === 'DBHCHT'
+    && drafKabidPelayanan.anggaran[0]?.program === 'PROGRAM PEMENUHAN UPAYA KESEHATAN PERORANGAN DAN UPAYA KESEHATAN MASYARAKAT'
+    && drafKabidPelayanan.anggaran[0]?.kegiatan === 'PENYEDIAAN FASILITAS PELAYANAN KESEHATAN'
+    && !/\*/.test(JSON.stringify(drafKabidPelayanan.anggaran[0] ?? {})),
     JSON.stringify({ lampiran: drafKabidPelayanan.lampiran, anggaran: drafKabidPelayanan.anggaran }))
 
   const pratinjauKabidPenunjang = pratinjauDasar({
@@ -705,6 +718,83 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && drafKabidPenunjang.anggaran[0]?.nominal === 3_000_000_000
     && drafKabidPenunjang.anggaran[0]?.keterangan_sumber === 'APBD',
     JSON.stringify({ lampiran: drafKabidPenunjang.lampiran, anggaran: drafKabidPenunjang.anggaran }))
+
+  // Data 2027: sub-kegiatan DBHCHT tanpa PJ di bawah kegiatan bernama sama (PJ berbeda).
+  const sasaranProgramPemenuhan = {
+    program: outProgramKeg, indikator_program: 'Indikator Program Pemenuhan', target_program: '100', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+  }
+  const rowsSubKembar: BarisPjHierarki[] = [
+    b(14, 'program', { program: progKeg, outcome_program: outProgramKeg, pj_id: 43 }),
+    b(15, 'kegiatan', { program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama, pj_id: 41 }),
+    b(16, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Pelayanan',
+      outcome_sub_kegiatan: 'Outcome Sub Pelayanan', pj_id: null,
+    }),
+    b(17, 'program', { program: progKeg, outcome_program: outProgramKeg, pj_id: 43 }),
+    b(18, 'kegiatan', { program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama, pj_id: 42 }),
+    b(19, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Penunjang',
+      outcome_sub_kegiatan: 'Outcome Sub Penunjang', pj_id: 42,
+    }),
+  ]
+  const milikWadirSubKembar = new Set(idBarisMilikUnit({
+    rows: rowsSubKembar, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Wadir Pelayanan',
+  }))
+  const klWadirSubKembar = klasifikasiBarisRenaksi({
+    rows: rowsSubKembar, pj: pjKabid, units: unitsKabid, unit_terpilih: 'Wadir Pelayanan',
+    level_unit: 'program', masterProgram: masterProgramKabid,
+    masterSasaran: [...masterSasaranKabid, sasaranProgramPemenuhan],
+  })
+  const renaksiSubKembar = [
+    ra(14, 'program', { program: progKeg, outcome_program: outProgramKeg, indikator: 'Indikator Program Pemenuhan 1' }),
+    ra(15, 'kegiatan', { program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama }),
+    ra(16, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Pelayanan',
+      outcome_sub_kegiatan: 'Outcome Sub Pelayanan',
+      pagu_rincian: [{ sumber: 'DBHCHT', pagu: 20_600_000_000, pagu_perubahan: null }],
+    }),
+    ra(17, 'program', { program: progKeg, outcome_program: outProgramKeg, indikator: 'Indikator Program Pemenuhan 2' }),
+    ra(18, 'kegiatan', { program: progKeg, kegiatan: kegBersama, outcome_kegiatan: outKegiatanBersama }),
+    ra(19, 'sub-kegiatan', {
+      program: progKeg, kegiatan: kegBersama, sub_kegiatan: 'Sub Kegiatan Penunjang',
+      outcome_sub_kegiatan: 'Outcome Sub Penunjang',
+      pagu_rincian: [{ sumber: 'APBD', pagu: 3_000_000_000, pagu_perubahan: null }],
+    }),
+  ]
+  const pratinjauSubKembar = pratinjauDasar({
+    unit: 'Wadir Pelayanan', klasifikasi: klWadirSubKembar, renaksi: renaksiSubKembar,
+    masterProgram: masterProgramKabid,
+    masterSasaran: [...masterSasaranKabid, sasaranProgramPemenuhan],
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null, barisMilikUnit: [...milikWadirSubKembar], subPjTidakJelas: [],
+  })
+  const drafSubKembar = susunDrafPk(pratinjauSubKembar, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A31 sub-kegiatan tanpa PJ di bawah kegiatan bernama sama ikut kegiatan terdekat sebelumnya sehingga pagu DBHCHT masuk',
+    milikWadirSubKembar.has(16) && milikWadirSubKembar.has(19)
+    && drafSubKembar.anggaran.length === 1
+    && drafSubKembar.anggaran[0]?.keterangan_sumber === 'APBD & DBHCHT'
+    && drafSubKembar.anggaran[0]?.nominal === 23_600_000_000,
+    JSON.stringify({ milik: [...milikWadirSubKembar], anggaran: drafSubKembar.anggaran, peringatan: drafSubKembar.peringatan }))
+
+  const pratinjauPeringatan = {
+    ...pratinjauPelayanan,
+    subPjTidakJelas: [303],
+    barisMilikUnit: [...milikPelayanan].filter(id => id !== 303),
+  }
+  const drafPeringatan = susunDrafPk(pratinjauPeringatan, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A32 sub-kegiatan yang pagunya tidak terhitung karena PJ bentrok/tidak jelas memberi peringatan bernominal',
+    drafPeringatan.peringatan.some(p => /Sub Advokasi/.test(p) && /210\.000\.000/.test(p)
+      && /tidak dihitung/i.test(p) && /bentrok|tidak jelas/i.test(p)),
+    JSON.stringify(drafPeringatan.peringatan))
+  ok('A33 sub-kegiatan yang pagunya sudah terhitung tidak memicu peringatan pagu hilang',
+    !drafPlt.peringatan.some(p => /tidak dihitung/i.test(p)),
+    JSON.stringify(drafPlt.peringatan))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -741,6 +831,8 @@ console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
   ok('B10 service mengirim barisMilikUnit dan memakai pagu per wilayah unit + pejabat Plt',
     /idBarisMilikUnit/.test(serviceSrc) && /barisMilikUnit:/.test(serviceSrc)
     && /barisSubMilikEntitas/.test(serviceSrc) && /pejabatUnitAtauPlt/.test(serviceSrc))
+  ok('B11 service mengirim daftar sub-kegiatan ber-PJ bentrok/tidak jelas untuk peringatan pratinjau',
+    /idSubPjTidakJelas/.test(serviceSrc) && /subPjTidakJelas:/.test(serviceSrc), serviceSrc.slice(0, 200))
 }
 
 console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')

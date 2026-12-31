@@ -63,11 +63,26 @@ console.log('B. Aturan murni PJ')
   ok('B2 sub mewarisi tag kegiatan', warisi.pj_id === 2 && warisi.asal === 'warisan' && warisi.dari?.level === 'kegiatan', JSON.stringify(warisi))
   const berantai = pjEfektifBaris(b({ id: 15, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan B', sub_kegiatan: null }), rows)
   ok('B3 warisan berantai sampai tujuan', berantai.pj_id === 1 && berantai.dari?.level === 'tujuan', JSON.stringify(berantai))
-  const konflik = pjEfektifBaris(rows[4], [
+  const konflik = pjEfektifBaris({ ...rows[4], id: 1 }, [
+    b({ id: 13, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 2 }),
+    b({ id: 16, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 3 }),
+  ])
+  ok('B4 dua tag berbeda di leluhur tanpa kegiatan Sebelumnya → konflik, bukan ditebak',
+    konflik.asal === 'konflik' && konflik.pj_id === null && konflik.kandidat.length === 2, JSON.stringify(konflik))
+  const dekatKegiatan = pjEfektifBaris(rows[4], [
+    ...rows,
+    b({ id: 16, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 3 }),
+    b({ id: 18, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 4 }),
+  ])
+  ok('B4b sub tanpa PJ di bawah kegiatan bernama sama mengikuti kegiatan terdekat sebelumnya (urutan id)',
+    dekatKegiatan.asal === 'warisan' && dekatKegiatan.pj_id === 2 && dekatKegiatan.dari?.level === 'kegiatan',
+    JSON.stringify(dekatKegiatan))
+  const tertaut = pjEfektifBaris({ ...rows[4], induk_indikator_id: 16 }, [
     ...rows,
     b({ id: 16, level: 'kegiatan', program: 'Program A', kegiatan: 'Kegiatan A', sub_kegiatan: null, pj_id: 3 }),
   ])
-  ok('B4 dua tag berbeda di leluhur → konflik, bukan ditebak', konflik.asal === 'konflik' && konflik.pj_id === null && konflik.kandidat.length === 2, JSON.stringify(konflik))
+  ok('B4c tautan induk_indikator_id mengalahkan tebakan kegiatan terdekat',
+    tertaut.asal === 'warisan' && tertaut.pj_id === 3 && tertaut.dari?.level === 'kegiatan', JSON.stringify(tertaut))
   const sendiri = pjEfektifBaris({ ...rows[4], pj_id: 7 }, rows)
   ok('B5 tag sendiri menang atas leluhur', sendiri.pj_id === 7 && sendiri.asal === 'sendiri')
 
@@ -106,6 +121,26 @@ console.log('B. Aturan murni PJ')
     cocokPejabatPj({ nama: 'Citra', nip: '' }, pejabatPj, unitPilihan) === null)
   ok('B15 unit hasil pejabat di luar daftar unit aktif ditolak',
     cocokPejabatPj({ nama: 'Dedi', nip: null }, pejabatPj, ['Kasubbag TU']) === null)
+  const pejabatPlt = [
+    { nama: 'Plt Wadir', nip: '197001012000011001', unit_kerja: 'Plt. Wadir Pelayanan', tahun: '2026' },
+    { nama: 'Plh Kabag', nip: null, unit_kerja: 'Plh. Kabag Umum', tahun: '2026' },
+    { nama: 'Pjs Kabag', nip: null, unit_kerja: 'Pjs. Kabag Umum', tahun: '2026' },
+  ]
+  const unitPlt = ['Direktur', 'Wadir Pelayanan', 'Kabag Umum']
+  const cocokPltNip = cocokPejabatPj({ nama: 'Siapa Saja', nip: '1970 0101 2000 0110 01' }, pejabatPlt, unitPlt)
+  ok('B16 fallback NIP menormalkan awalan Plt. ke unit definitif',
+    cocokPltNip?.unit_kerja === 'Wadir Pelayanan' && cocokPltNip?.dasar === 'nip', JSON.stringify(cocokPltNip))
+  const cocokPlhNama = cocokPejabatPj({ nama: 'Plh Kabag', nip: null }, pejabatPlt, unitPlt)
+  ok('B17 fallback nama menormalkan awalan Plh. ke unit definitif',
+    cocokPlhNama?.unit_kerja === 'Kabag Umum' && cocokPlhNama?.dasar === 'nama', JSON.stringify(cocokPlhNama))
+  ok('B18 pejabat Plh. dan Pjs. pada unit definitif yang sama tidak dianggap ambigu',
+    cocokPejabatPj({ nama: 'Pjs Kabag', nip: null }, pejabatPlt, unitPlt)?.unit_kerja === 'Kabag Umum')
+  const peringatanPlt = peringatanTagPj('program',
+    { id: 9, nama: 'Plt Wadir', jabatan: 'Plt. Wadir', unit_kerja: 'Plt. Wadir Pelayanan', nip: null, blud_pj_label: null, active: true },
+    [{ nama_unit: 'Wadir Pelayanan', level: 'program', active: true }],
+    [{ unit_pk: 'Wadir Pelayanan', blud_pj_label: 'Label A' }])
+  ok('B19 peringatanTagPj mengenali unit berawalan Plt. sebagai unit definitif',
+    !peringatanPlt.some(s => /tidak ada/i.test(s)), JSON.stringify(peringatanPlt))
 }
 
 console.log('C. Data layer dan API')
@@ -193,6 +228,8 @@ console.log('D. Layar Master PJ dan dropdown Data Entry')
   const form = tanpaKomentar(sumber('app/(dashboard)/rencana-aksi/_components/DataEntryForm.tsx'))
   ok('D4 Data Entry memuat dropdown PJ dan mengirim pj_id',
     form.includes('Penanggung Jawab') && form.includes('pj_id:') && form.includes('pjEfektifBaris') && form.includes('peringatanTagPj'))
+  ok('D4b pilihan PJ di Data Entry memakai label nama — jabatan (unit) agar nama kembar tidak ambigu',
+    form.includes('labelPj(p)') && /label:\s*`\$\{labelPj\(p\)\}/.test(form), form.match(/labelPj\(p\)/g)?.join(','))
   if (existsSync(new URL(`../${masterFile}`, import.meta.url))) {
     const m = tanpaKomentar(sumber(masterFile))
     ok('D5 MasterPjPanel memakai PrimaButton, cariDuplikatPj, dan tanpa dialog native',

@@ -87,11 +87,26 @@ export function pjEfektifBaris(baris: BarisPjHierarki, rows: readonly BarisPjHie
   let kini = baris
   const dilihat = new Set<number>([baris.id])
   while (TINGKAT[kini.level] > 0) {
-    const leluhur = leluhurEntitas(kini, rows)
+    let leluhur = leluhurEntitas(kini, rows)
     if (leluhur.length === 0) break
+    if (kini === baris && baris.induk_indikator_id != null) {
+      const tertaut = leluhur.find(r => r.id === baris.induk_indikator_id)
+      if (tertaut) leluhur = [tertaut]
+    }
     const kandidat = [...new Set(leluhur.map(r => r.pj_id).filter((n): n is number => n != null))]
     const entitas = { level: leluhur[0].level, nama: namaEntitas(leluhur[0]) }
     if (kandidat.length > 1) {
+      // Data lama tanpa tautan induk: beberapa baris kegiatan bernama sama bisa punya PJ
+      // berbeda. Sub-kegiatan mengikuti kegiatan terdekat sebelum barisnya (urutan id).
+      if (kini.level === 'sub-kegiatan') {
+        const dekat = leluhur.filter(r => r.id < kini.id).sort((a, b) => b.id - a.id)[0]
+        if (dekat?.pj_id != null) {
+          return {
+            pj_id: dekat.pj_id, asal: 'warisan',
+            dari: { level: dekat.level, nama: namaEntitas(dekat) }, kandidat: [dekat.pj_id],
+          }
+        }
+      }
       return { pj_id: null, asal: 'konflik', dari: entitas, kandidat: kandidat.sort((a, b) => a - b) }
     }
     if (kandidat.length === 1) {
@@ -109,6 +124,17 @@ const rapikan = (s: string | null | undefined): string => (s ?? '').trim().toLow
 const rapikanNip = (s: string | null | undefined): string => {
   const angka = (s ?? '').replace(/\D/g, '')
   return angka || rapikan(s)
+}
+
+/** "Plt. Wadir Pelayanan" dan "Wadir Pelayanan" adalah unit yang sama untuk pencocokan PJ. */
+export function namaUnitDasar(nama: string | null | undefined): string {
+  const s = (nama ?? '').replace(/\s+/g, ' ').trim()
+  const tanpa = s.replace(/^(?:\s*(?:plt|plh|pjs)\.?\s+)+/i, '').trim()
+  return tanpa || s
+}
+
+export function kunciUnit(nama: string | null | undefined): string {
+  return namaUnitDasar(nama).toLowerCase()
 }
 
 export function cariDuplikatPj(kandidat: PjInput, daftar: readonly PjMaster[]): string[] {
@@ -153,7 +179,7 @@ export function peringatanTagPj(
 ): string[] {
   const out: string[] = []
   if (!pj.active) out.push(`PJ "${pj.nama}" nonaktif.`)
-  const unit = units.find(u => rapikan(u.nama_unit) === rapikan(pj.unit_kerja))
+  const unit = units.find(u => kunciUnit(u.nama_unit) === kunciUnit(pj.unit_kerja))
   if (!unit) {
     out.push(`Unit PJ "${pj.unit_kerja}" tidak ada di Master Unit Kerja.`)
   } else {
@@ -164,7 +190,7 @@ export function peringatanTagPj(
   }
   const label = rapikan(pj.blud_pj_label)
   if (label) {
-    const mapped = mappingBlud.some(m => rapikan(m.unit_pk) === rapikan(pj.unit_kerja) && rapikan(m.blud_pj_label) === label)
+    const mapped = mappingBlud.some(m => kunciUnit(m.unit_pk) === kunciUnit(pj.unit_kerja) && rapikan(m.blud_pj_label) === label)
     if (!mapped) out.push(`Label BLUD "${pj.blud_pj_label}" tidak ada di peta BLUD unit "${pj.unit_kerja}".`)
   }
   return out
@@ -219,30 +245,31 @@ function pilihUnitPejabat(
   unitNames?: readonly string[],
 ): string | null {
   const kanonik = (unit: string): string | null => {
-    const u = unit.trim().toLowerCase()
+    const u = unit.trim()
     if (!u) return null
-    if (!unitNames) return unit.trim()
-    return unitNames.find(n => n.trim().toLowerCase() === u) ?? null
+    if (!unitNames) return u
+    const k = kunciUnit(u)
+    return unitNames.find(n => kunciUnit(n) === k) ?? null
   }
   const sebaran = new Map<string, string>()
   let tahunTerbaru = ''
-  let terbaru: { unit: string }[] = []
+  let terbaru = new Map<string, string>()
   for (const p of cocok) {
     const unit = kanonik(p.unit_kerja)
     if (!unit) continue
-    sebaran.set(unit.toLowerCase(), unit)
+    const k = kunciUnit(unit)
+    sebaran.set(k, unit)
     const t = String(p.tahun ?? '')
     if (t > tahunTerbaru) {
       tahunTerbaru = t
-      terbaru = [{ unit }]
+      terbaru = new Map([[k, unit]])
     } else if (t === tahunTerbaru) {
-      terbaru.push({ unit })
+      terbaru.set(k, unit)
     }
   }
   if (sebaran.size === 1) return [...sebaran.values()][0]
   if (sebaran.size === 0) return null
-  const unitTerbaru = new Set(terbaru.map(x => x.unit))
-  return unitTerbaru.size === 1 ? [...unitTerbaru][0] : null
+  return terbaru.size === 1 ? [...terbaru.values()][0] : null
 }
 
 /** Fallback identitas: cocokkan NIP lalu nama PJ ke pejabat per tahun. Bukan pengganti unit kerja. */

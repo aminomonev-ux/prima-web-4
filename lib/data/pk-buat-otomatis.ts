@@ -13,7 +13,7 @@ import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
 import { kalimatSumberBlud, versiAwal, type SumberBlud } from '@/lib/pk/nominal-blud'
 import {
-  barisSubMilikEntitas, idBarisMilikUnit, kunciEntitasBaris, kunciUnit,
+  barisSubMilikEntitas, idBarisMilikUnit, idSubPjTidakJelas, kunciEntitasBaris, kunciUnit,
   klasifikasiBarisRenaksi, LEVEL_RENAKSI, totalPaguSubKegiatan,
   type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
@@ -293,6 +293,7 @@ export async function muatPratinjauBuatOtomatis(
       penerimaBludBawaan,
       peringatan: [],
       barisMilikUnit: [...milikUnit],
+      subPjTidakJelas: idSubPjTidakJelas(rowsPj as Parameters<typeof idSubPjTidakJelas>[0]),
     },
   }
 }

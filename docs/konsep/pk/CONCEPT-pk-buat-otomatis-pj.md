@@ -36,11 +36,16 @@ Status: DISETUJUI 30 Des 2026 dengan dua perubahan pemilik: Master PJ global (bu
 
 1. Kolom baru `rencana_aksi.pj_id` (NULL boleh, rujukan lunak ke `renaksi_pj` global, index tahun + pj_id).
 2. Dropdown PJ di form Data Entry **semua level** (tujuan, sasaran, program, kegiatan,
-   sub-kegiatan), opsional. Pilihan bisa dikosongkan.
+   sub-kegiatan), opsional. Pilihan bisa dikosongkan. Label pilihan memakai nama — jabatan (unit
+   kerja), sehingga nama orang yang punya beberapa baris Master PJ (mis. Kabid Pelayanan Medis vs
+   Plt. Wadir Pelayanan) tetap bisa dibedakan.
 3. **Warisan PJ:** PJ efektif satu baris = tag sendiri; bila kosong, ambil leluhur terdekat yang
    ber-tag mengikuti hierarki Renaksi (`sasaran` → `tujuan`; `program` → `sasaran`; `kegiatan` →
    `program`; `sub-kegiatan` → `kegiatan`). Tampilan menyebut asalnya ("tag sendiri" / "warisan
-   dari Sasaran X").
+   dari Sasaran X"). Bila beberapa baris kegiatan bernama sama punya tag PJ berbeda, sub-kegiatan
+   tanpa tag mengikuti baris kegiatan terdekat sebelum barisnya (urutan id); tautan
+   `induk_indikator_id` selalu didahulukan. Bila tetap tidak ada acuan yang jelas, hasilnya konflik
+   dan tidak ditebak.
 4. Peringatan ringan saat memilih PJ: unit PJ lebih dalam daripada level baris (mis. unit
    sub-kegiatan di baris program) atau PJ nonaktif. Pemeriksaan tegas ada di Buat Otomatis (§5.3).
 5. Tag PJ dipakai cek IKI (§4) dan Buat Otomatis (§5). Unduhan dan cetak Renaksi menampilkan kolom
@@ -95,7 +100,8 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
      definitifnya (mis. `Plt. Wadir Pelayanan` = `Wadir Pelayanan`), termasuk rantai bawahannya;
      pejabat Pihak Pertama memakai pejabat unit Plt bila unit definitif belum punya pejabat tahun itu.
      Bila unit PJ tidak dikenal di Master Unit Kerja, NIP lalu nama PJ dicocokkan ke `pk_pejabat`
-     tahun itu sebagai fallback; pencocokan unit kerja tetap jalur utama.
+     tahun itu sebagai fallback — nama unit pejabat juga dinormalkan `Plt.`/`Plh.`/`Pjs.` ke unit
+     definitif di Master Unit Kerja; pencocokan unit kerja tetap jalur utama.
    - **Dilewati (tanpa PJ)** — tidak ada tag di baris maupun leluhurnya. Bisa ditambahkan manual
      lewat picker yang ada, atau dicentang di pratinjau.
    - **Dilewati (bukan wilayah)** — unit PJ adalah atasan unit terpilih atau unit cabang lain.
@@ -128,7 +134,8 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 ### 5.5 Anggaran (format Word sekarang tidak diubah)
 
 - Satu baris per entitas level unit, sama seperti tabel Anggaran PK sekarang: Uraian = nama
-  entitas, Keterangan Sumber = label sumber, Nominal = jumlah. Label gabungan memakai pola yang
+  entitas (tanda bintang penanda matriks Renaksi dibersihkan untuk tampilan; pencocokan entitas
+  tetap memakai nama mentah), Keterangan Sumber = label sumber, Nominal = jumlah. Label gabungan memakai pola yang
   sudah ada (`lib/pk/sumber-dana.ts`, `lib/pk/tabel-word.ts`), mis. "APBD & BLUD"; baris yang
   memuat BLUD ditandai `auto_filled_from_blud`.
 - **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan), dijumlah per sumber.
@@ -136,6 +143,9 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
   dihitung (tidak dobel antar-PK unit). Sumber `BLUD` di Renaksi diabaikan karena diganti angka
   Rekap PJ BLUD. Sumber non-BLUD hanya milik entitas itu sendiri; sumber yang kosong/`Tanpa sumber`
   tidak diberi label karangan.
+- **Peringatan pagu hilang:** bila ada sub-kegiatan ber-pagu non-BLUD di entitas yang dipakai,
+  tetapi PJ efektifnya bentrok atau tidak jelas sehingga tidak masuk `milik_unit`, pratinjau
+  memberi peringatan berisi nama sub-kegiatan dan nominal yang tidak dihitung.
 - **Sumber digabung hanya di dalam satu entitas yang memang punya lebih dari satu sumber.**
   Contoh: satu program punya APBD dan BLUD → satu baris "APBD & BLUD"; satu kegiatan punya dua
   sub-kegiatan dengan sumber APBD dan DBHCHT → satu baris kegiatan "APBD & DBHCHT". Sebaliknya,
