@@ -179,7 +179,7 @@ export default function Header({
                 color: 'var(--ra-menu-text, #374151)',
                 background: 'transparent',
               }}
-              data-tooltip="Salin struktur + target ke tahun kosong"
+              data-tooltip="Salin isian Renaksi (termasuk PJ, pagu, dan RAB) ke tahun kosong"
               data-tooltip-pos="below"
             >
               <Copy className="h-3.5 w-3.5" />
@@ -304,8 +304,10 @@ export default function Header({
               <div>
                 <h3 className="font-bold text-slate-800 text-base">Duplikasi ke Tahun Baru</h3>
                 <p className="text-xs text-slate-400 mt-1 leading-relaxed">
-                  Menyalin seluruh struktur (Tujuan s.d. Sub Kegiatan) beserta target dari tahun sumber
-                  ke tahun tujuan yang <strong>masih kosong</strong>. Realisasi mulai dari nol.
+                  Menyalin seluruh isian Data Entry dari tahun sumber ke tahun tujuan yang <strong>masih kosong</strong>:
+                  struktur Tujuan s.d. Sub Kegiatan, indikator, jenis &amp; satuan, target (tahunan, RPJMD, triwulan,
+                  target bulanan), kode nomenklatur, outcome, rincian pagu per sumber dana, tautan indikator, dan tag PJ.
+                  Realisasi mulai dari kosong.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
