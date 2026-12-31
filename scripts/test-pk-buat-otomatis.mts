@@ -340,6 +340,40 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   ok('A19 pagu tanpa sumber dana dilewati dengan peringatan, bukan baris berlabel kosong',
     drafTanpaSumber.anggaran.length === 0 && drafTanpaSumber.peringatan.some(p => /tanpa sumber dana/i.test(p)),
     JSON.stringify(drafTanpaSumber))
+  ok('A19a entitas berpagu tanpa sumber dana tetap masuk lampiran, tidak masuk anggaran',
+    drafTanpaSumber.lampiran.length === 1 && drafTanpaSumber.anggaran.length === 0
+    && drafTanpaSumber.dilewati.length === 0,
+    JSON.stringify(drafTanpaSumber))
+
+  // Entitas tanpa pagu tidak boleh ikut lampiran meski entitas lain punya pagu.
+  const pratinjauTanpaPagu = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 30, entitas_key: kB, level: 'program' as const, level_pk: 'program' as const, nama: 'Program B', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: [
+      ra(10, 'sub-kegiatan', {
+        kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+        pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }],
+      }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+      ra(30, 'program', { program: 'Program B', sasaran: 'Sasaran B', indikator: 'Indikator Program B' }),
+    ],
+    masterSasaran: [
+      { program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%', kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null },
+      { program: 'Program B', indikator_program: 'Indikator Program B', target_program: '100', satuan_program: '%', kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null },
+    ],
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null,
+  })
+  const drafTanpaPagu = susunDrafPk(pratinjauTanpaPagu, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A19b entitas tanpa pagu tidak masuk lampiran maupun anggaran, masuk Dilewati',
+    drafTanpaPagu.lampiran.length === 1 && drafTanpaPagu.lampiran[0]?.uraian === 'Program A'
+    && drafTanpaPagu.anggaran.length === 1 && drafTanpaPagu.anggaran[0]?.uraian === 'Program A'
+    && drafTanpaPagu.dilewati.some(d => d.renaksi_id === 30 && /tidak punya nominal pagu/.test(d.alasan))
+    && drafTanpaPagu.peringatan.some(p => /Program B/.test(p) && /tidak punya nominal pagu/.test(p)),
+    JSON.stringify(drafTanpaPagu))
 
   // Data nyata: Master Sasaran menyimpan outcome tiap level; baris anak hanya membawa outcome levelnya.
   const rowsAnak: BarisPjHierarki[] = [

@@ -92,7 +92,7 @@ export default function PilihLampiranBlud({ hasil, aksi, onLanjut, onBatal }: {
             const keterangan = [v.catatan, v.berlaku ? 'BERLAKU' : ''].filter(Boolean).join(' · ')
             return opsi(k, (
               <>
-                <div><b>{NAMA_SUMBER_BLUD[v.sumber]} {tgl(v.versi)}</b>
+                <div><b>{NAMA_SUMBER_BLUD[v.sumber]} {v.tahun} · {tgl(v.versi)}</b>
                   {keterangan && <span style={{ color: '#85B7EB' }}> · {keterangan}</span>}</div>
                 {v.total == null
                   ? <div style={{ color: '#85B7EB' }}>Versi ini kosong.</div>

@@ -183,7 +183,7 @@ export async function muatPratinjauBuatOtomatis(
       blud = {
         status: 'OK', total: hasil.total, sumber: sumberBlud, versi: versiBlud,
         perubahan_ke: hasil.perubahan_ke,
-        label: kalimatSumberBlud(sumberBlud, versiBlud, hasil.perubahan_ke),
+        label: kalimatSumberBlud(sumberBlud, versiBlud, hasil.perubahan_ke, tahun),
         tersedia,
       }
     } else if (hasil.status === 'BELUM_DIPETAKAN') {

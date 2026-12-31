@@ -73,7 +73,7 @@ export default function AmbilNominalBlud({ unit, tahun, tambahKe, onPakai, onTut
   function pakai() {
     if (!ok || !terpilih) return
     const nominal = (tambahKe?.nominal ?? 0) + ok.total
-    onPakai(nominal, kalimatSumberBlud(terpilih.sumber, terpilih.versi, ok.perubahan_ke))
+    onPakai(nominal, kalimatSumberBlud(terpilih.sumber, terpilih.versi, ok.perubahan_ke, terpilih.tahun))
   }
 
   const terang = temaTerang()
@@ -107,7 +107,7 @@ export default function AmbilNominalBlud({ unit, tahun, tambahKe, onPakai, onTut
                 const xs = (daftar ?? []).filter(v => v.sumber === s)
                 if (!xs.length) return null
                 return (
-                  <optgroup key={s} label={s === 'pergeseran' ? 'Pergeseran (pagu pasca-geser)' : 'DPA'}>
+                  <optgroup key={s} label={s === 'pergeseran' ? `Pergeseran ${tahun} (pagu pasca-geser)` : `DPA ${tahun}`}>
                     {xs.map(v => <option key={kunciVersi(v)} value={kunciVersi(v)}>{label(v)}</option>)}
                   </optgroup>
                 )

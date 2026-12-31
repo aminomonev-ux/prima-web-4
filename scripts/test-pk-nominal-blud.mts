@@ -77,17 +77,25 @@ ok('C1 sumber & versi WAJIB (server tidak menebak "terbaru")',
   && !BludNominalQuerySchema.safeParse({ ...dasar, versi: undefined }).success
   && !BludNominalQuerySchema.safeParse({ ...dasar, sumber: 'rekap' }).success)
 const daftar: VersiBlud[] = [
-  { sumber: 'pergeseran', versi: '2026-11-10', jumlah_baris: 584, catatan: 'PERUBAHAN KE-1', berlaku: false },
-  { sumber: 'pergeseran', versi: '2026-11-03', jumlah_baris: 584, catatan: '', berlaku: true },
-  { sumber: 'dpa', versi: '2026-10-13', jumlah_baris: 583, catatan: 'PERUBAHAN KE-1', berlaku: false },
+  { sumber: 'pergeseran', versi: '2026-11-10', tahun: 2026, jumlah_baris: 584, catatan: 'PERUBAHAN KE-1', berlaku: false },
+  { sumber: 'pergeseran', versi: '2026-11-03', tahun: 2026, jumlah_baris: 584, catatan: '', berlaku: true },
+  { sumber: 'dpa', versi: '2026-10-13', tahun: 2026, jumlah_baris: 583, catatan: 'PERUBAHAN KE-1', berlaku: false },
 ]
 ok('C2 pilihan awal = versi BERLAKU, bukan sekadar yang teratas', versiAwal(daftar)?.versi === '2026-11-03')
 ok('C3 tanpa BERLAKU → yang teratas', versiAwal(daftar.map(v => ({ ...v, berlaku: false })))?.versi === '2026-11-10')
-ok('C4 kalimat sumber menyebut jenis, tanggal, babak', kalimatSumberBlud('pergeseran', '2026-11-10', 1) === 'Pergeseran 10-11-2026 · Perubahan ke-1'
-  && kalimatSumberBlud('dpa', '2026-08-29', null) === 'DPA 29-08-2026')
-ok('C5 label versi seperti daftar Cetak + BERLAKU', labelVersiBlud(daftar[1]) === '03-11-2026 (584 baris) · BERLAKU'
-  && labelVersiBlud(daftar[0]) === '10-11-2026 (584 baris) · PERUBAHAN KE-1')
+ok('C4 kalimat sumber menyebut jenis, tahun, tanggal, babak', kalimatSumberBlud('pergeseran', '2026-11-10', 1, 2027) === 'Pergeseran 2027 · 10-11-2026 · Perubahan ke-1'
+  && kalimatSumberBlud('dpa', '2026-08-29', null, 2027) === 'DPA 2027 · 29-08-2026')
+ok('C5 label versi menyebut tahun anggaran, tanggal, jumlah baris, catatan, BERLAKU',
+  labelVersiBlud(daftar[1]) === 'Pergeseran 2026 · 03-11-2026 (584 baris) · BERLAKU'
+  && labelVersiBlud(daftar[0]) === 'Pergeseran 2026 · 10-11-2026 (584 baris) · PERUBAHAN KE-1'
+  && labelVersiBlud(daftar[2]) === 'DPA 2026 · 13-10-2026 (583 baris) · PERUBAHAN KE-1')
 const DLG = tanpaKomentar(sumber('app/(dashboard)/perjanjian-kinerja/form/_components/AmbilNominalBlud.tsx'))
+const MODAL_OTOMATIS = tanpaKomentar(sumber('app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx'))
+ok('C5b label versi DPA/Pergeseran di dropdown & dialog Riwayat menyebut tahun anggaran',
+  DLG.includes('DPA ${tahun}') && DLG.includes('Pergeseran ${tahun} (pagu pasca-geser)')
+  && MODAL_OTOMATIS.includes('${NAMA_SUMBER_BLUD[s]} ${tahun}')
+  && sumber('app/(dashboard)/perjanjian-kinerja/riwayat/PilihLampiranBlud.tsx').includes('{NAMA_SUMBER_BLUD[v.sumber]} {v.tahun}')
+  && sumber('app/(dashboard)/perjanjian-kinerja/riwayat/PilihLampiranMassal.tsx').includes('{NAMA_SUMBER_BLUD[v.sumber]} {v.tahun}'))
 ok('C6 dialog membuang jawaban milik pilihan lain', DLG.includes('const isi = hasil && hasil.kunci === pilih ? hasil.isi : null'))
 ok('C7 tombol Pakai hanya untuk hasil OK', DLG.includes("disabled={!ok}") && DLG.includes("if (!ok || !terpilih) return"))
 const LAMP = tanpaKomentar(sumber('app/(dashboard)/perjanjian-kinerja/form/_components/LampiranAnggaranSplit.tsx'))
@@ -129,7 +137,8 @@ try {
   await c.query(`INSERT INTO pk_unit_kerja_blud_pj (unit_pk, blud_pj_label) VALUES ('UJI NB Kabid', 'UJI NB KASI'), ('UJI NB Kabid', 'UJI NB PJ Lain'), ('UJI NB Kabid', 'UJI NB Salah Eja')`)
 
   const v = await pilihanVersiBlud(TAHUN)
-  ok('D1 daftar memuat Pergeseran dulu lalu DPA, terbaru dulu', v.map(x => `${x.sumber}:${x.versi}`).join() === 'pergeseran:2077-03-15,dpa:2077-03-15,dpa:2077-03-01,dpa:2077-01-31', JSON.stringify(v))
+  ok('D1 daftar memuat Pergeseran dulu lalu DPA, terbaru dulu, dengan tahun anggaran', v.map(x => `${x.sumber}:${x.versi}`).join() === 'pergeseran:2077-03-15,dpa:2077-03-15,dpa:2077-03-01,dpa:2077-01-31'
+    && v.every(x => x.tahun === TAHUN), JSON.stringify(v))
   ok('D2 BERLAKU = sumber pagu (pergeseran terbaru), DPA bertanggal sama TIDAK ikut', v.filter(x => x.berlaku).map(x => `${x.sumber}:${x.versi}`).join() === 'pergeseran:2077-03-15')
   const h1 = await nominalBludUnit('UJI NB Kabid', TAHUN, 'pergeseran', '2077-03-15')
   ok('D3 Kegiatan lewat peta, angka PASCA-geser', h1.status === 'OK' && h1.total === 400 && h1.per.find(p => p.label === 'UJI NB KASI')?.nominal === 120, JSON.stringify(h1))

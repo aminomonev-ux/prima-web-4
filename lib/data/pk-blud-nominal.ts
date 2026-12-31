@@ -26,13 +26,13 @@ export async function pilihanVersiBlud(tahun: number): Promise<VersiBlud[]> {
   const gabung = (...xs: Array<string | undefined>) => xs.filter(Boolean).join(' · ');
   return [
     ...geser.map(g => ({
-      sumber: 'pergeseran' as const, versi: g.versi_tanggal, jumlah_baris: g.jumlah_baris,
+      sumber: 'pergeseran' as const, versi: g.versi_tanggal, tahun, jumlah_baris: g.jumlah_baris,
       // Babak pergeseran diturunkan dari ACUAN-nya, bukan tanggal simpannya (konsep Perubahan §9).
       catatan: gabung(catatanVersi(tutup, g.versi_tanggal), catatanBabak(penanda, g.dpa_versi_tanggal)),
       berlaku: berlaku('pergeseran', g.versi_tanggal),
     })),
     ...dpa.map(d => ({
-      sumber: 'dpa' as const, versi: d.versi_tanggal, jumlah_baris: d.jumlah_baris,
+      sumber: 'dpa' as const, versi: d.versi_tanggal, tahun, jumlah_baris: d.jumlah_baris,
       catatan: gabung(catatanBabak(penanda, d.versi_tanggal)),
       berlaku: berlaku('dpa', d.versi_tanggal),
     })),

@@ -44,12 +44,12 @@ uraian baris yang dobel — bukan baris anggaran.
 
 ## 4. Uji
 
-`npx tsx --env-file=.env.local scripts/test-pk-nominal-blud.mts` (36; bagian D MySQL kotak pasir
+`npx tsx --env-file=.env.local scripts/test-pk-nominal-blud.mts` (38; bagian D MySQL kotak pasir
 2077), 10 uji mutasi tertangkap — satu sempat LOLOS (BERLAKU dicocokkan tanggal saja): data uji
 tidak punya DPA & Pergeseran bertanggal sama, kini ada. `scripts/test-pagu-per-tahun.mts` bagian G
 disesuaikan (tahun tetap wajib).
 
 Dicoba di peramban (kotak pasir 2045): pilihan awal Pergeseran BERLAKU, ganti ke DPA 31-01 →
-angka berubah, Pakai → nominal + "BLUD: Rp … (DPA 31-01-2045)"; keterangan APBD → "Tambahkan";
+angka berubah, Pakai → nominal + "BLUD: Rp … (DPA 2045 · 31-01-2045)"; keterangan APBD → "Tambahkan";
 label peta salah eja tampil "tidak ada di versi ini"; tema terang; Esc. Cetak Pergeseran ·
 Penanggung Jawab tahun yang sama memberi subtotal identik, tanpa tombol Simpan Rekap PK.

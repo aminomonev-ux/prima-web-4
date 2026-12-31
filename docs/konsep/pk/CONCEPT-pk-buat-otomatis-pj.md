@@ -115,6 +115,9 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
   memakai aturan picker yang ada (`pilihanSasaran`, `sidikLampiran`, `sisipLampiran`): satu sasaran
   satu nomor. Tautan `renaksi_id` diisi bila cocok tunggal.
 - Baris yang tidak ada di Master Sasaran tidak dibuat; masuk daftar "Dilewati".
+- Entitas tanpa pagu non-BLUD dan bukan penerima BLUD tidak masuk lampiran maupun anggaran;
+  entitas itu masuk daftar "Dilewati". Entitas yang punya pagu tetapi sumber dananya kosong tetap
+  masuk lampiran; hanya baris anggarannya yang dilewati.
 
 ### 5.5 Anggaran (format Word sekarang tidak diubah)
 
@@ -150,7 +153,9 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 
 - Modal pratinjau memuat: unit dan level, Pihak Pertama/Kedua dari pejabat, daftar Lampiran, daftar
   Anggaran (uraian, sumber, nominal, asal angka), daftar Dilewati, daftar Perlu dicek dengan
-  centang, versi BLUD, dan peringatan.
+  centang, versi BLUD, dan peringatan. Daftar versi BLUD mengikuti tahun anggaran PK dan labelnya
+  menyebut tahun anggaran (mis. "DPA 2027 · 31-12-2026"), karena tanggal versi DPA 2027 bisa jatuh
+  di tahun sebelumnya.
 - **Terapkan ke form** hanya mengisi state form (`setForm`), belum menyimpan. Semua baris masih bisa
   diedit atau dihapus dengan picker dan aksi yang ada. Baris tanpa PJ bisa ditambahkan manual.
 - Simpan dan Finalisasi tetap lewat jalur lama (validasi, CAS versi, `saveDokumen`).

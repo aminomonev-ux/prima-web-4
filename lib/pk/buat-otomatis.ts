@@ -511,32 +511,7 @@ export function susunDrafPk(
       continue
     }
 
-    // ── Lampiran: sasaran dari Master Sasaran, satu nomor per sasaran ──
-    for (const o of opsi) {
-      const indikator = o.indikator.length > 0
-        ? o.indikator
-        : [{ indikator: null, target: null, satuan: null }]
-      const baru: LampiranDraf[] = []
-      for (const ind of indikator) {
-        if (sudahLampiran.has(sidikLampiran(o.label, ind.indikator))) continue
-        sudahLampiran.add(sidikLampiran(o.label, ind.indikator))
-        const konten = {
-          level: levelPk,
-          program: o.program,
-          kegiatan: o.kegiatan,
-          subkegiatan: o.subkegiatan,
-          uraian: o.label,
-          indikator: ind.indikator,
-          target: ind.target,
-          satuan: ind.satuan,
-        } satisfies BarisLampiranSumber
-        const rid = cariRenaksiIdTunggal(sumberRenaksi, konten)
-        baru.push({ ...konten, renaksi_id: rid })
-      }
-      if (baru.length) lampiran = sisipLampiran(lampiran, baru)
-    }
-
-    // ── Anggaran: satu baris per entitas level unit ──
+    // ── Pagu dihitung dulu supaya entitas tanpa pagu tidak ikut lampiran ──
     const repPagu = keBarisPagu(rep)
     const totalEntitas = paguEntitas(repPagu, barisPagu)?.total ?? kosongPagu()
     const nonBlud = totalEntitas.perSumber.filter(s => kunciSumber(s.sumber) !== 'blud')
@@ -565,6 +540,32 @@ export function susunDrafPk(
       for (const k of rowsKlas) dilewati.push({ renaksi_id: Number(k.renaksi_id), alasan: pesan })
       continue
     }
+
+    // ── Lampiran: sasaran dari Master Sasaran, satu nomor per sasaran ──
+    for (const o of opsi) {
+      const indikator = o.indikator.length > 0
+        ? o.indikator
+        : [{ indikator: null, target: null, satuan: null }]
+      const baru: LampiranDraf[] = []
+      for (const ind of indikator) {
+        if (sudahLampiran.has(sidikLampiran(o.label, ind.indikator))) continue
+        sudahLampiran.add(sidikLampiran(o.label, ind.indikator))
+        const konten = {
+          level: levelPk,
+          program: o.program,
+          kegiatan: o.kegiatan,
+          subkegiatan: o.subkegiatan,
+          uraian: o.label,
+          indikator: ind.indikator,
+          target: ind.target,
+          satuan: ind.satuan,
+        } satisfies BarisLampiranSumber
+        const rid = cariRenaksiIdTunggal(sumberRenaksi, konten)
+        baru.push({ ...konten, renaksi_id: rid })
+      }
+      if (baru.length) lampiran = sisipLampiran(lampiran, baru)
+    }
+
     if (!label) {
       peringatan.push(
         `Entitas "${namaEntitas}" hanya punya pagu tanpa sumber dana — baris anggaran dilewati, isi sumber dana manual.`,

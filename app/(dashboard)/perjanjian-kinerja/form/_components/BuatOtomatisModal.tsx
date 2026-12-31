@@ -281,7 +281,7 @@ export default function BuatOtomatisModal({
                       const xs = daftarVersi.filter(v => v.sumber === s)
                       if (!xs.length) return null
                       return (
-                        <optgroup key={s} label={NAMA_SUMBER_BLUD[s]}>
+                        <optgroup key={s} label={`${NAMA_SUMBER_BLUD[s]} ${tahun}`}>
                           {xs.map(v => <option key={kunciVersi(v)} value={kunciVersi(v)}>{labelVersiBlud(v)}</option>)}
                         </optgroup>
                       )

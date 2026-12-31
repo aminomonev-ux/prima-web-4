@@ -87,7 +87,7 @@ export default function PilihLampiranMassal({ tahun, jumlah, format, onLanjut, o
             const ket = [v.catatan, v.berlaku ? 'BERLAKU' : ''].filter(Boolean).join(' · ')
             return opsi(k, (
               <>
-                <div><b>{NAMA_SUMBER_BLUD[v.sumber]} {tgl(v.versi)}</b>
+                <div><b>{NAMA_SUMBER_BLUD[v.sumber]} {v.tahun} · {tgl(v.versi)}</b>
                   {ket && <span style={{ color: '#85B7EB' }}> · {ket}</span>}</div>
                 <div style={{ color: '#85B7EB' }}>
                   <span style={mono}>{v.jumlah_baris}</span> baris
