@@ -500,6 +500,7 @@ export interface EntitasSumberBlud {
   kegiatan: string | null
   subkegiatan: string | null
   nama: string
+  /** Pagu BLUD Renaksi entitas ini (dasar pembagian porsi DPA, bukan angka akhir PK). */
   nominal_blud: number
 }
 
@@ -534,6 +535,46 @@ export function entitasSumberBlud(
     })
   }
   return out
+}
+
+/**
+ * Entitas level unit bersumber BLUD yang bisa masuk draf (tidak `entitas_hilang` dan punya
+ * sasaran di Master Sasaran), dengan porsi BLUD menurut versi DPA/Pergeseran terpilih — angka
+ * yang sama dengan "Total BLUD versi ini", BUKAN pagu BLUD Renaksi. Total porsi = `blud.total`;
+ * bila beberapa entitas, dibagi sebanding pagu BLUD Renaksi masing-masing. Entitas yang akan
+ * dilewati tidak ikut pembagian supaya porsi unit tidak hilang. Bila versi belum ada atau unit
+ * belum dipetakan, semua porsi 0 supaya pagu Renaksi tidak lolos diam-diam.
+ */
+export function porsiBludEntitas(pratinjau: PratinjauBuatOtomatis): EntitasSumberBlud[] {
+  const { level: levelPk, renaksi, blud } = pratinjau
+  const semua = entitasSumberBlud(renaksi, levelPk)
+  if (semua.length === 0) return []
+  const hilang = new Set(pratinjau.klasifikasi
+    .filter(k => k.alasan.some(a => a.kode === 'entitas_hilang'))
+    .map(k => k.entitas_key))
+  const opsi = pilihanSasaran(pratinjau.masterSasaran as readonly BarisMasterSasaran[], levelPk)
+  const peta = petaOutcome(renaksi)
+  const renaksiById = new Map(renaksi.map(r => [Number(r.id), r]))
+  const terpakai = semua.filter(e => {
+    if (hilang.has(e.key)) return false
+    const rows = pratinjau.klasifikasi
+      .filter(k => k.entitas_key === e.key)
+      .map(k => renaksiById.get(Number(k.renaksi_id)))
+      .filter((r): r is BarisPkSumber => !!r)
+    return opsi.some(o => rows.some(r => cocokOpsiEntitas(o, levelPk, r, peta)))
+  })
+  const totalRenaksi = terpakai.reduce((s, e) => s + e.nominal_blud, 0)
+  if (blud.status !== 'OK' || blud.total <= 0 || totalRenaksi <= 0) {
+    return terpakai.map(e => ({ ...e, nominal_blud: 0 }))
+  }
+  if (terpakai.length === 1) return terpakai.map(e => ({ ...e, nominal_blud: blud.total }))
+  let sisa = blud.total
+  return terpakai.map((e, i) => {
+    if (i === terpakai.length - 1) { const p = sisa; sisa = 0; return { ...e, nominal_blud: p } }
+    const p = Math.floor((blud.total * e.nominal_blud) / totalRenaksi)
+    sisa -= p
+    return { ...e, nominal_blud: p }
+  })
 }
 
 function cocokOpsiEntitas(
@@ -605,13 +646,16 @@ export function susunDrafPk(
   let lampiran: LampiranDraf[] = []
   const anggaran: AnggaranDraf[] = []
   const denganBlud = pilihan.penerima_blud === PENERIMA_BLUD_DENGAN
-  const entitasBlud = denganBlud ? entitasSumberBlud(pratinjau.renaksi, levelPk) : []
-  const bludByKey = new Map(entitasBlud.map(e => [e.key, e]))
+  const daftarBlud = denganBlud ? entitasSumberBlud(pratinjau.renaksi, levelPk) : []
+  const entitasBlud = denganBlud ? porsiBludEntitas(pratinjau) : []
+  const lewatBludByKey = new Set(daftarBlud.map(e => e.key))
+  const porsiByKey = new Map(entitasBlud.map(e => [e.key, e.nominal_blud]))
+  const bludSiap = pratinjau.blud.status === 'OK' && pratinjau.blud.total > 0
 
-  if (!denganBlud && pratinjau.blud.status !== 'OK') {
+  if ((!denganBlud || daftarBlud.length > 0) && !bludSiap) {
     peringatan.push(`Porsi BLUD tidak diisi: ${pratinjau.blud.label || pratinjau.blud.status}. Hanya angka non-BLUD yang dipakai.`)
   }
-  if (denganBlud && entitasBlud.length === 0) {
+  if (denganBlud && daftarBlud.length === 0) {
     peringatan.push('Tidak ada entitas Renaksi bersumber dana BLUD pada level unit ini — pilihan "Dengan BLUD" belum menambah lampiran atau anggaran.')
   }
 
@@ -622,7 +666,7 @@ export function susunDrafPk(
   for (const k of pratinjau.klasifikasi) {
     if (k.level_pk != null && k.level_pk !== levelPk) continue
     const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
-    const lewatBlud = denganBlud && bludByKey.has(k.entitas_key)
+    const lewatBlud = lewatBludByKey.has(k.entitas_key)
     const boleh = !hilang && (
       k.status === 'cocok' || lewatBlud
       || (k.status === 'perlu_dicek' && pilihan.ikut_perlu_dicek.has(Number(k.renaksi_id)))
@@ -756,12 +800,12 @@ export function susunDrafPk(
       namaSumberNonBlud.push(nama)
     }
 
-    const entitasBludIni = denganBlud ? bludByKey.get(key) : null
+    const porsiDpa = denganBlud ? (porsiByKey.get(key) ?? 0) : 0
     const penerima = !denganBlud && cocokPenerima(namaEntitas, key)
-    const bludDipakai = entitasBludIni
-      ? entitasBludIni.nominal_blud > 0
+    const bludDipakai = denganBlud
+      ? porsiDpa > 0
       : pratinjau.blud.status === 'OK' && penerima && pratinjau.blud.total > 0
-    const nominalBlud = entitasBludIni ? entitasBludIni.nominal_blud : pratinjau.blud.total
+    const nominalBlud = denganBlud ? porsiDpa : pratinjau.blud.total
     const bagianLabel = [...namaSumberNonBlud]
     if (bludDipakai) bagianLabel.push('BLUD')
     const label = bagianLabel.join(' & ')
@@ -786,11 +830,10 @@ export function susunDrafPk(
       )
       continue
     }
-    const asal = entitasBludIni
-      ? 'Renaksi (sumber dana BLUD)'
-      : bludDipakai
-        ? `Renaksi${namaSumberNonBlud.length ? ' + ' : ''}Rekap PJ BLUD${pratinjau.blud.label ? ` (${pratinjau.blud.label})` : ''}`
-        : 'Renaksi'
+    const asal = [
+      namaSumberNonBlud.length > 0 || !bludDipakai ? 'Renaksi' : '',
+      bludDipakai ? `Rekap PJ BLUD${pratinjau.blud.label ? ` (${pratinjau.blud.label})` : ''}` : '',
+    ].filter(Boolean).join(' + ')
     anggaran.push({
       level: levelPk,
       program: jalur.program,

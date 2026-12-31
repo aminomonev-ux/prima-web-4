@@ -14,7 +14,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
 {
   const {
     kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
-    entitasSumberBlud, PENERIMA_BLUD_DENGAN,
+    entitasSumberBlud, PENERIMA_BLUD_DENGAN, porsiBludEntitas,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -911,7 +911,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
         subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
       },
     ],
-    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    blud: { ...bludOk, status: 'OK' as const, total: 800, label: 'DPA 2027 · 31-12-2026' },
     penerimaBludBawaan: null,
   })
   const daftarBlud = entitasSumberBlud(pratinjauBlud.renaksi, 'program')
@@ -925,10 +925,11 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   const drafBlud = susunDrafPk(pratinjauBlud, {
     ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
   })
-  ok('A35 pilihan Dengan BLUD menambah lampiran & anggaran BLUD otomatis dari sumber dana Renaksi',
+  ok('A35 pilihan Dengan BLUD menambah lampiran & anggaran BLUD dengan nominal Rekap PJ BLUD versi terpilih (bukan pagu BLUD Renaksi)',
     drafBlud.lampiran.some(l => l.uraian === 'Outcome Program BLUD' && l.indikator === 'Indikator BLUD' && l.renaksi_id === 30)
     && drafBlud.lampiran.some(l => l.uraian === 'Program A' && l.indikator === 'Indikator Program A')
-    && drafBlud.anggaran.some(a => a.uraian === 'Program BLUD' && a.keterangan_sumber === 'BLUD' && a.nominal === 500 && a.auto_filled_from_blud === true)
+    && drafBlud.anggaran.some(a => a.uraian === 'Program BLUD' && a.keterangan_sumber === 'BLUD' && a.nominal === 800 && a.auto_filled_from_blud === true)
+    && !drafBlud.anggaran.some(a => a.uraian === 'Program BLUD' && a.nominal === 500)
     && drafBlud.anggaran.some(a => a.uraian === 'Program A' && a.keterangan_sumber === 'APBD' && a.nominal === 1000)
     && !drafBlud.dilewati.some(d => d.renaksi_id === 30)
     && !drafBlud.peringatan.some(p => /Porsi BLUD tidak diisi/i.test(p)),
@@ -952,6 +953,108 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   ok('A37 Dengan BLUD tanpa entitas BLUD di Renaksi memberi peringatan',
     drafTanpaEntitasBlud.peringatan.some(p => /tidak ada entitas Renaksi bersumber dana BLUD/i.test(p)),
     JSON.stringify(drafTanpaEntitasBlud.peringatan))
+
+  const pratinjauBludBelum = {
+    ...pratinjauBlud,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+  }
+  const drafBludBelum = susunDrafPk(pratinjauBludBelum, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A38 Dengan BLUD tanpa angka DPA (unit belum dipetakan) tidak memakai pagu BLUD Renaksi: lampiran tetap ada, anggaran BLUD dilewati + peringatan',
+    drafBludBelum.lampiran.some(l => l.uraian === 'Outcome Program BLUD')
+    && !drafBludBelum.anggaran.some(a => a.uraian === 'Program BLUD')
+    && !drafBludBelum.anggaran.some(a => a.nominal === 500)
+    && drafBludBelum.anggaran.some(a => a.uraian === 'Program A' && a.nominal === 1000)
+    && drafBludBelum.peringatan.some(p => /Porsi BLUD tidak diisi/i.test(p)),
+    JSON.stringify(drafBludBelum))
+
+  const kbl1 = kunciEntitasBaris('program', { program: 'Program BLUD' })
+  const kbl2 = kunciEntitasBaris('program', { program: 'Program BLUD 2' })
+  const pratinjauBludDua = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 30, entitas_key: kbl1, level: 'program' as const, level_pk: 'program' as const, nama: 'Program BLUD', pj_id: 1, unit_pj: 'Wadir', status: 'bukan_wilayah' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 40, entitas_key: kbl2, level: 'program' as const, level_pk: 'program' as const, nama: 'Program BLUD 2', pj_id: 1, unit_pj: 'Wadir', status: 'bukan_wilayah' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: [
+      ra(30, 'program', { program: 'Program BLUD', sasaran: 'Sasaran B1', outcome_program: 'Outcome Program BLUD', indikator: 'Indikator BLUD' }),
+      ra(32, 'kegiatan', { program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', sasaran: 'Sasaran B1', outcome_kegiatan: 'Outcome Kegiatan BLUD' }),
+      ra(31, 'sub-kegiatan', {
+        program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', sub_kegiatan: 'Sub BLUD', sasaran: 'Sasaran B1',
+        pagu_rincian: [{ sumber: 'BLUD', pagu: 500, pagu_perubahan: null }],
+      }),
+      ra(40, 'program', { program: 'Program BLUD 2', sasaran: 'Sasaran B2', outcome_program: 'Outcome Program BLUD 2', indikator: 'Indikator BLUD 2' }),
+      ra(42, 'kegiatan', { program: 'Program BLUD 2', kegiatan: 'Kegiatan BLUD 2', sasaran: 'Sasaran B2', outcome_kegiatan: 'Outcome Kegiatan BLUD 2' }),
+      ra(41, 'sub-kegiatan', {
+        program: 'Program BLUD 2', kegiatan: 'Kegiatan BLUD 2', sub_kegiatan: 'Sub BLUD 2', sasaran: 'Sasaran B2',
+        pagu_rincian: [{ sumber: 'BLUD', pagu: 1500, pagu_perubahan: null }],
+      }),
+    ],
+    masterProgram: [
+      { program: 'Program BLUD', kegiatan: null, subkegiatan: null, level: 'program' as const },
+      { program: 'Program BLUD 2', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    ],
+    masterSasaran: [
+      {
+        program: 'Outcome Program BLUD', indikator_program: 'Indikator BLUD', target_program: '50', satuan_program: '%',
+        kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+        subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+      },
+      {
+        program: 'Outcome Program BLUD 2', indikator_program: 'Indikator BLUD 2', target_program: '50', satuan_program: '%',
+        kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+        subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+      },
+    ],
+    blud: { ...bludOk, status: 'OK' as const, total: 800, label: 'DPA 2027 · 31-12-2026' },
+    penerimaBludBawaan: null,
+  })
+  const porsiBludDua = porsiBludEntitas(pratinjauBludDua)
+  const drafBludDua = susunDrafPk(pratinjauBludDua, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A39 dua entitas BLUD membagi total DPA sebanding pagu Renaksi — jumlah baris anggaran tetap sama dengan total DPA (tanpa dobel)',
+    porsiBludDua.length === 2
+    && porsiBludDua[0]?.nominal_blud === 200 && porsiBludDua[1]?.nominal_blud === 600
+    && drafBludDua.anggaran.find(a => a.uraian === 'Program BLUD')?.nominal === 200
+    && drafBludDua.anggaran.find(a => a.uraian === 'Program BLUD 2')?.nominal === 600
+    && drafBludDua.anggaran.reduce((s, a) => s + a.nominal, 0) === 800,
+    JSON.stringify({ porsi: porsiBludDua, anggaran: drafBludDua.anggaran }))
+
+  const pratinjauBludHilang = {
+    ...pratinjauBludDua,
+    klasifikasi: pratinjauBludDua.klasifikasi.map(k => k.entitas_key === kbl2
+      ? {
+          ...k, status: 'perlu_dicek' as const,
+          alasan: [{ kode: 'entitas_hilang' as const, pesan: 'Entitas "Program BLUD 2" tidak ada di Master Program & Master Sasaran.' }],
+        }
+      : k),
+  }
+  const porsiBludHilang = porsiBludEntitas(pratinjauBludHilang)
+  const drafBludHilang = susunDrafPk(pratinjauBludHilang, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A40 entitas BLUD yang dilewati (entitas_hilang) tidak ikut pembagian porsi — total DPA tetap masuk ke entitas yang dipakai',
+    porsiBludHilang.length === 1 && porsiBludHilang[0]?.key === kbl1 && porsiBludHilang[0]?.nominal_blud === 800
+    && drafBludHilang.anggaran.find(a => a.uraian === 'Program BLUD')?.nominal === 800
+    && !drafBludHilang.anggaran.some(a => a.uraian === 'Program BLUD 2'),
+    JSON.stringify({ porsi: porsiBludHilang, anggaran: drafBludHilang.anggaran }))
+
+  const pratinjauBludTanpaSasaran = {
+    ...pratinjauBludDua,
+    masterSasaran: pratinjauBludDua.masterSasaran.filter(s => s.program !== 'Outcome Program BLUD 2'),
+  }
+  const porsiBludTanpaSasaran = porsiBludEntitas(pratinjauBludTanpaSasaran)
+  const drafBludTanpaSasaran = susunDrafPk(pratinjauBludTanpaSasaran, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A41 entitas BLUD tanpa sasaran di Master Sasaran tidak ikut pembagian porsi dan dilaporkan dilewati',
+    porsiBludTanpaSasaran.length === 1 && porsiBludTanpaSasaran[0]?.key === kbl1
+    && porsiBludTanpaSasaran[0]?.nominal_blud === 800
+    && drafBludTanpaSasaran.anggaran.find(a => a.uraian === 'Program BLUD')?.nominal === 800
+    && !drafBludTanpaSasaran.anggaran.some(a => a.uraian === 'Program BLUD 2')
+    && drafBludTanpaSasaran.dilewati.some(d => d.renaksi_id === 40 && /tidak punya sasaran/i.test(d.alasan)),
+    JSON.stringify({ porsi: porsiBludTanpaSasaran, draf: drafBludTanpaSasaran }))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -1021,9 +1124,9 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     && /Form terisi — periksa lalu klik Simpan/.test(formSrc))
   ok('C7 form-client tidak memakai window.alert/confirm baru',
     !/window\.(alert|confirm)\s*\(/.test(formSrc))
-  ok('C8 modal punya pilihan Dengan BLUD dan menampilkan entitas sumber dana BLUD',
+  ok('C8 modal punya pilihan Dengan BLUD dan menampilkan porsi BLUD entitas dari versi DPA/Pergeseran terpilih',
     /Dengan BLUD/.test(modalSrc) && /PENERIMA_BLUD_DENGAN/.test(modalSrc)
-    && /entitasSumberBlud\(/.test(modalSrc) && /entitasBlud/.test(modalSrc)
+    && /porsiBludEntitas\(pratinjau\)/.test(modalSrc) && /entitasBlud/.test(modalSrc)
     && /entitasLevel\.length > 0 \|\| entitasBlud\.length > 0/.test(modalSrc)
     && /fmtRp\(e\.nominal_blud\)/.test(modalSrc))
 }

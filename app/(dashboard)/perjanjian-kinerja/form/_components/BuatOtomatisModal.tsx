@@ -11,7 +11,7 @@ import { fetchJson } from '@/lib/shared/api'
 import { fmtRp } from '../../_utils/pk-format'
 import type { PkJenis, PkUnitKerja } from '../../_utils/pk-types'
 import {
-  entitasSumberBlud, PENERIMA_BLUD_DENGAN, susunDrafPk,
+  PENERIMA_BLUD_DENGAN, porsiBludEntitas, susunDrafPk,
   type DrafBuatOtomatis, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
 import {
@@ -160,7 +160,7 @@ export default function BuatOtomatisModal({
   }, [pratinjau, ikut])
 
   const entitasBlud = useMemo(
-    () => (pratinjau ? entitasSumberBlud(pratinjau.renaksi, pratinjau.level) : []),
+    () => (pratinjau ? porsiBludEntitas(pratinjau) : []),
     [pratinjau],
   )
 
@@ -319,13 +319,14 @@ export default function BuatOtomatisModal({
                     {penerimaEfektif === PENERIMA_BLUD_DENGAN && (
                       <div style={{ marginLeft: 20, fontSize: 12, color: c.sub, lineHeight: 1.55 }}>
                         {entitasBlud.length === 0 ? (
-                          <span>Tidak ada program/kegiatan/sub kegiatan di Renaksi yang bersumber dana BLUD.</span>
+                          <span>Tidak ada entitas Renaksi bersumber dana BLUD yang bisa masuk di level unit ini.</span>
                         ) : entitasBlud.map(e => (
                           <div key={e.key}>
                             <span style={{ color: c.head }}>
                               {e.level === 'program' ? 'Program' : e.level === 'kegiatan' ? 'Kegiatan' : 'Sub Kegiatan'}:
                             </span>{' '}
-                            <b style={{ color: c.text }}>{e.nama}</b>{' · '}{fmtRp(e.nominal_blud)}
+                            <b style={{ color: c.text }}>{e.nama}</b>{' · '}
+                            {e.nominal_blud > 0 ? fmtRp(e.nominal_blud) : 'porsi BLUD belum tersedia'}
                           </div>
                         ))}
                       </div>

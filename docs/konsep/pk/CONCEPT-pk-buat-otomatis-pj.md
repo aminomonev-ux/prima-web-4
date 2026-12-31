@@ -153,9 +153,13 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 - **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan), dijumlah per sumber.
   Bila entitas dipakai beberapa unit, hanya sub-kegiatan yang PJ-nya di wilayah unit terpilih yang
   dihitung (tidak dobel antar-PK unit). Sumber `BLUD` di Renaksi diabaikan karena diganti angka
-  Rekap PJ BLUD pada mode penerima biasa; pada pilihan **Dengan BLUD**, nominal BLUD tiap entitas
-  diambil dari pagu BLUD Renaksi entitas itu. Sumber non-BLUD hanya milik entitas itu sendiri;
-  sumber yang kosong/`Tanpa sumber` tidak diberi label karangan.
+  Rekap PJ BLUD unit pada versi DPA/Pergeseran terpilih (angka "Total BLUD versi ini"). Pada
+  pilihan **Dengan BLUD**, entitas level unit yang punya sub-kegiatan bersumber BLUD di Renaksi
+  yang menentukan entitas mana yang diberi baris BLUD, tetapi nominalnya tetap dari Rekap PJ BLUD
+  versi terpilih, bukan pagu BLUD Renaksi. Bila ada beberapa entitas BLUD di level unit itu,
+  total DPA dibagi sebanding pagu BLUD Renaksi masing-masing di antara entitas yang ikut dipakai
+  (tidak `entitas_hilang` dan punya sasaran di Master Sasaran) supaya jumlahnya tetap sama dengan
+  total DPA (tidak dobel dan tidak hilang). Sumber non-BLUD hanya milik entitas itu sendiri; sumber yang kosong/`Tanpa sumber` tidak diberi label karangan.
 - **Peringatan pagu hilang:** bila ada sub-kegiatan ber-pagu non-BLUD di entitas yang dipakai,
   tetapi PJ efektifnya bentrok atau tidak jelas sehingga tidak masuk `milik_unit`, pratinjau
   memberi peringatan berisi nama sub-kegiatan dan nominal yang tidak dihitung.
@@ -168,9 +172,9 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 - **Nominal BLUD** = fungsi yang sudah ada `nominalBludUnit` (aturan sama dengan Cetak Rekap PJ),
   memakai versi yang sedang berlaku (`sumberPaguTahun`, mis. Pergeseran/DPA terbaru). Sumber dan
   versinya disebut di pratinjau. Bila `BELUM_DIPETAKAN` atau `VERSI_TIDAK_ADA`, jangan mengisi nol
-  diam-diam: tampilkan peringatan dan isi bagian non-BLUD saja. Pilihan **Dengan BLUD** memakai
-  pagu BLUD Renaksi per entitas, jadi tetap menambah lampiran/anggaran BLUD walau Rekap PJ unit
-  belum dipetakan.
+  diam-diam: tampilkan peringatan dan isi bagian non-BLUD saja. Pilihan **Dengan BLUD** tetap
+  menambah lampiran entitas BLUD-nya, tetapi tanpa angka DPA yang tersedia baris anggaran BLUD
+  dilewati dengan peringatan — pagu BLUD Renaksi tidak dipakai pengganti.
 - **Satu program dengan dua sumber** (kasus Wadir Umum dan Keuangan): program Penunjang punya APBD
   dari pagu Renaksi dan BLUD dari Rekap PJ, sehingga satu baris berlabel "APBD & BLUD". Angka
   mengikuti Renaksi + Rekap PJ terbaru; angka contoh di dokumen Word lama bisa berbeda karena
@@ -179,7 +183,8 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
   BLUD. Bila lebih dari satu atau tidak jelas, pengguna memilih barisnya. Penerima BLUD hanya
   menambahkan porsi BLUD ke barisnya sendiri; baris lain tidak ikut berlabel BLUD. Pilihan
   **Dengan BLUD** tidak memilih satu entitas: semua entitas level unit bersumber BLUD di Renaksi
-  mendapat baris anggaran BLUD sendiri (nominal dari pagu BLUD Renaksi entitas itu).
+  mendapat baris anggaran BLUD sendiri (nominal dari Rekap PJ BLUD versi terpilih, dibagi
+  sebanding pagu BLUD Renaksi bila entitasnya lebih dari satu).
 - Panjang keterangan sumber dibatasi kolom yang ada (50 huruf); bila gabungan sumber melebihi itu,
   pratinjau memberi tahu supaya pengguna merapikan labelnya.
 
@@ -213,5 +218,6 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
    beda) memakai satu label "X & Y" seperti format PK sekarang; entitas lain tetap baris sendiri.
 4. Baris penerima BLUD dipilih di pratinjau (bawaan: entitas yang punya pagu BLUD di Renaksi).
    Pilihan **Dengan BLUD** menambahkan semua entitas level unit bersumber dana BLUD di Renaksi ke
-   lampiran dan anggaran (kekhususan RS; satu sub-kegiatan BLUD tidak dibagi rata ke semua sub bidang).
+   lampiran dan anggaran (kekhususan RS; satu sub-kegiatan BLUD tidak dibagi rata ke semua sub bidang),
+   dengan nominal BLUD dari Rekap PJ BLUD versi terpilih (31 Des 2026: bukan pagu BLUD Renaksi).
 5. Baris "Perlu dicek" bawaan tidak ikut; pengguna yang mencentang.
