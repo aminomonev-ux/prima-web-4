@@ -6,7 +6,8 @@
 import { readFileSync } from 'node:fs'
 import {
   bandingLampiran, terapkanBandingLampiran, kunciPilihLampiran, kalimatSpandukLampiran, jumlahBedaLampiran,
-  sumberDariRenaksi, sumberDariMaster, cariRenaksiIdTunggal, type BarisLampiranKonten, type BarisMasterLampiran,
+  sumberDariRenaksi, sumberDariMaster, sumberDariMasterMilikUnit, cariRenaksiIdTunggal,
+  type BarisLampiranKonten, type BarisMasterLampiran,
 } from '../lib/pk/banding-lampiran'
 import type { RaSasaranSrc } from '../lib/pk/selaras-renaksi'
 import { DokumenCreateBodySchema } from '../lib/data/pk-schemas'
@@ -162,21 +163,103 @@ const FORM19 = sumber('app/(dashboard)/perjanjian-kinerja/form/form-client.tsx')
 ok('D9 form memuat & mengirim renaksi_id', FORM19.includes('renaksi_id: typeof l.renaksi_id') && FORM19.includes('renaksi_id: l.renaksi_id ?? null'))
 ok('D10 dokumen konsep butir 19 diberi status pelaksanaan', sumber('docs/konsep/pk/CONCEPT-pk-tautan-indikator-renaksi.md').includes('Status pelaksanaan'))
 
+console.log('E. Konteks unit: Wadir Umum & Wadir Pelayanan')
+{
+  const rowsUnit: RaSasaranSrc[] = [
+    raRow(101, 'program', { program: 'PROGRAM PEMBERDAYAAN', outcome_program: 'Meningkatnya Promosi dan Advokasi masyarakat', indikator: 'Persentase peningkatan masyarakat penerima promosi', target_tahunan: '100' }),
+    raRow(102, 'program', { program: 'PROGRAM PEMENUHAN', outcome_program: 'Meningkatnya Standarisasi pelayanan', indikator: 'Persentase penyediaan fasilitas sarana prasarana', target_tahunan: '50' }),
+    raRow(201, 'program', { program: 'PROGRAM PEMBERDAYAAN', outcome_program: 'Meningkatnya Promosi dan Advokasi masyarakat', indikator: 'Persentase peningkatan masyarakat penerima pemberdayaan', target_tahunan: '80' }),
+    raRow(202, 'program', { program: 'PROGRAM PEMENUHAN', outcome_program: 'Meningkatnya Standarisasi pelayanan', indikator: 'Persentase Penyediaan Fasilitas Alat Kesehatan', target_tahunan: '30' }),
+    raRow(203, 'program', { program: 'PROGRAM PEMENUHAN', outcome_program: 'Meningkatnya Standarisasi pelayanan', indikator: 'Persentase penyediaan layanan dan penunjang layanan RS', target_tahunan: '40' }),
+    raRow(204, 'program', { program: 'PROGRAM PEMENUHAN', outcome_program: 'Meningkatnya Standarisasi pelayanan', indikator: 'Persentase pasien jiwa bunuh diri', target_tahunan: '10' }),
+  ]
+  const semuaUnit = sumberDariRenaksi(rowsUnit)
+  const milikUmum = new Set([101, 102])
+  const milikPelayanan = new Set([201, 202, 203, 204])
+  const sumberUmum = sumberDariRenaksi(rowsUnit, { milikUnit: milikUmum })
+  const sumberPelayanan = sumberDariRenaksi(rowsUnit, { milikUnit: milikPelayanan })
+  const masterUnit: BarisMasterLampiran[] = rowsUnit.map(r => ({
+    program: r.outcome_program ?? r.program,
+    indikator_program: r.indikator, target_program: String(r.target_tahunan), satuan_program: r.satuan,
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+  }))
+  const masterUmum = sumberDariMasterMilikUnit(masterUnit, sumberUmum, semuaUnit, 'program') ?? []
+  const masterPelayanan = sumberDariMasterMilikUnit(masterUnit, sumberPelayanan, semuaUnit, 'program') ?? []
+  const dokUmum = sumberUmum.filter(r => r.level === 'program').map(r => ({ ...r }))
+  const dokPelayanan = sumberPelayanan.filter(r => r.level === 'program').map(r => ({ ...r }))
+
+  ok('E1 sumber Renaksi per unit memisahkan 4 baris Wadir Pelayanan dari 2 baris Wadir Umum',
+    semuaUnit.length === 6 && sumberUmum.length === 2 && sumberPelayanan.length === 4
+    && sumberUmum.every(r => [101, 102].includes(r.renaksi_id ?? -1))
+    && sumberPelayanan.every(r => [201, 202, 203, 204].includes(r.renaksi_id ?? -1)),
+    JSON.stringify({ semua: semuaUnit.length, umum: sumberUmum.length, pelayanan: sumberPelayanan.length }))
+  ok('E2 Wadir Umum tidak lagi melihat 4 baris Renaksi Wadir Pelayanan sebagai baru',
+    bandingLampiran(dokUmum, sumberUmum).baru.length === 0
+    && bandingLampiran(dokUmum, sumberUmum).berubah.length === 0
+    && bandingLampiran(dokUmum, sumberUmum).hilang.length === 0,
+    JSON.stringify(bandingLampiran(dokUmum, sumberUmum)))
+  ok('E3 Wadir Pelayanan tidak melihat 2 baris Renaksi Wadir Umum sebagai baru',
+    bandingLampiran(dokPelayanan, sumberPelayanan).baru.length === 0
+    && bandingLampiran(dokPelayanan, sumberPelayanan).berubah.length === 0
+    && bandingLampiran(dokPelayanan, sumberPelayanan).hilang.length === 0,
+    JSON.stringify(bandingLampiran(dokPelayanan, sumberPelayanan)))
+  ok('E4 sumber Master per unit ikut disaring ke indikator milik unitnya',
+    masterUmum.length === 2 && masterPelayanan.length === 4
+    && masterUmum.every(r => !/pemberdayaan|Alat Kesehatan|layanan dan penunjang|pasien jiwa/i.test(r.indikator ?? ''))
+    && masterPelayanan.every(r => !/penerima promosi|sarana prasarana/i.test(r.indikator ?? '')),
+    JSON.stringify({ umum: masterUmum.map(r => r.indikator), pelayanan: masterPelayanan.map(r => r.indikator) }))
+  ok('E5 Wadir Umum cocok dengan Master unitnya → tidak ada "tidak ada lagi" dari baris unit lain',
+    bandingLampiran(dokUmum, masterUmum).berubah.length === 0
+    && bandingLampiran(dokUmum, masterUmum).hilang.length === 0,
+    JSON.stringify(bandingLampiran(dokUmum, masterUmum)))
+  ok('E6 Wadir Pelayanan cocok dengan Master unitnya → tidak ada warning dari baris unit lain',
+    bandingLampiran(dokPelayanan, masterPelayanan).berubah.length === 0
+    && bandingLampiran(dokPelayanan, masterPelayanan).hilang.length === 0,
+    JSON.stringify(bandingLampiran(dokPelayanan, masterPelayanan)))
+  const dokUmumBeda = dokUmum.map((r, i) => i === 0 ? { ...r, target: '999' } : r)
+  ok('E7 perubahan nyata pada baris milik unit tetap terdeteksi',
+    bandingLampiran(dokUmumBeda, sumberUmum).berubah.length === 1
+    && bandingLampiran(dokUmumBeda, sumberUmum).berubah[0]?.targetBeda === true
+    && bandingLampiran(dokUmumBeda, masterUmum).berubah.length === 1,
+    JSON.stringify(bandingLampiran(dokUmumBeda, sumberUmum)))
+
+  const anakUnit: RaSasaranSrc[] = [
+    raRow(301, 'program', { program: 'PROG INDUK', outcome_program: 'Prog Induk', indikator: 'Ind Prog' }),
+    raRow(302, 'kegiatan', { program: 'PROG INDUK', outcome_program: 'Prog Induk', kegiatan: 'KEG ANAK', outcome_kegiatan: 'Keg Anak', indikator: 'Ind Keg' }),
+  ]
+  const sumberAnakUnit = sumberDariRenaksi(anakUnit, { milikUnit: new Set([302]) })
+  ok('E8 sumber Renaksi unit level kegiatan tetap membawa jalur induk dari baris yang bukan milik unit',
+    sumberAnakUnit.length === 1 && sumberAnakUnit[0]?.level === 'kegiatan'
+    && sumberAnakUnit[0]?.program === 'Prog Induk' && sumberAnakUnit[0]?.kegiatan === 'Keg Anak'
+    && sumberAnakUnit[0]?.renaksi_id === 302,
+    JSON.stringify(sumberAnakUnit))
+  ok('E9 unit tanpa baris Renaksi di level itu → pembanding Master tidak dipakai (null)',
+    sumberDariMasterMilikUnit(masterUnit, [], semuaUnit, 'program') === null,
+    JSON.stringify(sumberDariMasterMilikUnit(masterUnit, [], semuaUnit, 'program')))
+}
+
 console.log('C. Sambungan kode')
 const LIB = sumber('lib/pk/banding-lampiran.ts')
 ok('C1 modul murni: tanpa fetch/sql/hex warna', !/fetch\(|from ['"]@\/lib\/data\/db|#[0-9A-Fa-f]{6}|use client/.test(LIB))
 const ROUTE = sumber('app/api/perjanjian-kinerja/banding-lampiran/route.ts')
-ok('C2 route baca baru: pagar menu form + sakelar modul + rate limit + tanpa tulis',
+ok('C2 route baca baru: pagar menu form + sakelar modul + rate limit + tanpa tulis + konteks unit',
   ROUTE.includes("bolehBukaMenu(session.userId, session.role, 'form')") && ROUTE.includes('await pkMati(session.role)')
   && ROUTE.includes("pkRateLimit(session.userId, 'banding-lampiran', 60)")
-  && !/INSERT|UPDATE|DELETE|writeAuditLog/.test(ROUTE))
+  && !/INSERT|UPDATE|DELETE|writeAuditLog/.test(ROUTE)
+  && ROUTE.includes('muatKonteksUnitBanding') && ROUTE.includes('renaksiSemua')
+  && ROUTE.includes('Unit Pihak Pertama tidak dikenal'))
 const FORM = sumber('app/(dashboard)/perjanjian-kinerja/form/form-client.tsx')
-ok('C3 form DRAFT memuat pembanding; FINAL diam',
-  FORM.includes('/api/perjanjian-kinerja/banding-lampiran?tahun=') && FORM.includes("form.status === 'FINAL' || !form.tahun"))
-ok('C4 penjaga Finalisasi menyebut beda Renaksi/Master & target tanpa memblokir, disaring tingkat unit',
+ok('C3 form DRAFT memuat pembanding unit + sumber semua untuk Master; FINAL diam',
+  FORM.includes('/api/perjanjian-kinerja/banding-lampiran?') && FORM.includes('renaksiSemua')
+  && FORM.includes('renaksiLampiranSemua') && FORM.includes("qs.set('unit', form.unit_pertama)")
+  && FORM.includes("form.status === 'FINAL' || !form.tahun"))
+ok('C4 penjaga Finalisasi menyebut beda Renaksi/Master & target tanpa memblokir, memakai konteks unit',
   FORM.includes('Catatan: lampiran dokumen masih') && FORM.includes('baris berbeda dari Rencana Aksi')
   && FORM.includes('target berbeda dari Rencana Aksi') && FORM.includes('Lanjutkan?')
-  && FORM.includes("bandingLampiran(form.lampiran, renaksiLampiran.filter(r => r.level === unitLevel))") && FORM.includes('const tahunSasaran = form.id ? form.tahun : tahun'))
+  && FORM.includes("bandingLampiran(form.lampiran, renaksiLampiran.filter(r => r.level === unitLevel))")
+  && FORM.includes('sumberDariMasterMilikUnit(sasaranRows, renaksiLampiran, renaksiLampiranSemua, unitLevel)')
+  && FORM.includes('const tahunSasaran = form.id ? form.tahun : tahun'))
 const LAMP = sumber('app/(dashboard)/perjanjian-kinerja/form/_components/LampiranAnggaranSplit.tsx')
 const terap = LAMP.slice(LAMP.indexOf('function terapkanPerbarui'), LAMP.indexOf('return (\n    <div style={panelStyle}>'))
 ok('C5 spanduk + dialog SelarasRenaksi; terapkan berhenti di form (tanpa fetch, lewat setForm)',
@@ -184,12 +267,18 @@ ok('C5 spanduk + dialog SelarasRenaksi; terapkan berhenti di form (tanpa fetch, 
   && terap.includes('setForm(') && terap.includes("terapkanBandingLampiran(lampiran, hasilRa, pilihRa, buat, 'r')")
   && terap.includes('Periksa, lalu klik Simpan')
   && LAMP.includes('r.level === unitLevel') && LAMP.includes('kunciRa.hilang(idx)') && LAMP.includes('kunciMaster.hilang(idx)')
+  && LAMP.includes('sumberDariMasterMilikUnit(sasaranRows, renaksiLampiran, renaksiSemua, unitLevel)')
+  && !LAMP.includes('sumberDariMaster(sasaranRows)')
   && !LAMP.includes('kunciRa.berubah(idx), bawaan: false')
   && LAMP.indexOf('terapkanBandingLampiran(lampiran, hasilMaster') < LAMP.indexOf('terapkanBandingLampiran(lampiran, hasilRa'))
 const FIN = sumber('app/api/perjanjian-kinerja/dokumen/[id]/finalize/route.ts')
-ok('C6 finalize mencatat bedaRenaksi & bedaMaster di audit, tetap tidak menolak',
+ok('C6 finalize mencatat bedaRenaksi & bedaMaster di audit, tetap tidak menolak, memakai konteks unit',
   FIN.includes('let bedaRenaksi = 0') && FIN.includes('bedaRenaksi = jumlahBedaLampiran') && FIN.includes('baris berbeda dari Renaksi')
-  && FIN.includes('FROM pk_sasaran WHERE tahun') && FIN.includes('r.level === unitLevel') && !FIN.includes("Lampiran masih berbeda"))
+  && FIN.includes('FROM pk_sasaran WHERE tahun') && FIN.includes('muatKonteksUnitBanding')
+  && FIN.includes('sumberDariRenaksi(konteks.raRows, { milikUnit: konteks.milikUnit })')
+  && FIN.includes('sumberDariMasterMilikUnit(master, renaksiUnit, renaksiSemua, unitLevel)')
+  && FIN.includes('if (master.length && masterSumber)')
+  && !FIN.includes("Lampiran masih berbeda"))
 const DOC = sumber('docs/konsep/pk/CONCEPT-pk-draft-selaras.md')
 ok('C7 dokumen konsep diberi status pelaksanaan', DOC.includes('Status pelaksanaan'))
 

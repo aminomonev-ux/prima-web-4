@@ -14,6 +14,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
 {
   const {
     kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
+    entitasSumberBlud, PENERIMA_BLUD_DENGAN,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -160,6 +161,58 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   ok('A13a fallback pejabat menormalkan Plt. ke unit definitif, bukan jatuh ke Perlu dicek',
     klFallbackPlt[0]?.status === 'cocok' && klFallbackPlt[0]?.unit_pj === 'Program A',
     JSON.stringify(klFallbackPlt[0]))
+
+  const rawProgramPeta = 'PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH PROVINSI ***'
+  const rawKegiatanPeta = 'Administrasi Keuangan Perangkat Daerah ****'
+  const rawSubPeta = 'Koordinasi dan Penyusunan Laporan Keuangan Akhir Tahun SKPD *****'
+  const rowsPeta: BarisPjHierarki[] = [
+    b(502, 'program', { program: rawProgramPeta, outcome_program: 'Meningkatnya kualitas pelayanan umum, kepegawaian, dan keuangan', pj_id: null }),
+    b(501, 'program', { program: rawProgramPeta, outcome_program: 'Meningkatnya kualitas kinerja pelayanan rumah sakit', pj_id: null }),
+    b(504, 'kegiatan', { program: rawProgramPeta, kegiatan: rawKegiatanPeta, outcome_kegiatan: 'Meningkatnya layanan administrasi keuangan B', pj_id: null }),
+    b(503, 'kegiatan', { program: rawProgramPeta, kegiatan: rawKegiatanPeta, outcome_kegiatan: 'Meningkatnya layanan administrasi keuangan A', pj_id: null }),
+    b(505, 'sub-kegiatan', {
+      program: rawProgramPeta, kegiatan: rawKegiatanPeta, sub_kegiatan: rawSubPeta,
+      outcome_sub_kegiatan: 'Tersedianya Laporan Keuangan Akhir Tahun SKPD',
+      induk_indikator_id: 503, pj_id: 6,
+    }),
+  ]
+  const masterProgramPeta = [
+    { program: 'PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH PROVINSI', kegiatan: 'Administrasi Keuangan Perangkat Daerah', subkegiatan: 'Koordinasi dan Penyusunan Laporan Keuangan Akhir Tahun SKPD', level: 'subkegiatan' as const },
+    { program: 'PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH PROVINSI', kegiatan: 'Administrasi Keuangan Perangkat Daerah', subkegiatan: null, level: 'kegiatan' as const },
+    { program: 'PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH PROVINSI', kegiatan: null, subkegiatan: null, level: 'program' as const },
+  ]
+  const sasaranPeta = (
+    program: string, kegiatan: string | null, indikatorKegiatan: string | null,
+    subkegiatan: string | null, indikatorSub: string | null,
+  ) => ({
+    program, indikator_program: 'Indikator Program', target_program: '100', satuan_program: '%',
+    kegiatan, indikator_kegiatan: indikatorKegiatan, target_kegiatan: kegiatan ? '50' : null, satuan_kegiatan: kegiatan ? '%' : null,
+    subkegiatan, indikator_subkegiatan: indikatorSub, target_subkegiatan: subkegiatan ? '1' : null, satuan_subkegiatan: subkegiatan ? 'Laporan' : null,
+  })
+  const masterSasaranPeta = [
+    sasaranPeta('Meningkatnya kualitas pelayanan umum, kepegawaian, dan keuangan', null, null, null, null),
+    sasaranPeta('Meningkatnya kualitas kinerja pelayanan rumah sakit', null, null, null, null),
+    sasaranPeta('Meningkatnya kualitas pelayanan umum, kepegawaian, dan keuangan', 'Meningkatnya layanan administrasi keuangan B', 'Indikator Kegiatan B', null, null),
+    sasaranPeta('Meningkatnya kualitas kinerja pelayanan rumah sakit', 'Meningkatnya layanan administrasi keuangan A', 'Indikator Kegiatan A', null, null),
+    sasaranPeta('Meningkatnya kualitas kinerja pelayanan rumah sakit', 'Meningkatnya layanan administrasi keuangan A', 'Indikator Kegiatan A', 'Tersedianya Laporan Keuangan Akhir Tahun SKPD', 'Indikator Sub'),
+  ]
+  const klPetaProgram = klasifikasiBarisRenaksi({
+    rows: rowsPeta, pj, units, unit_terpilih: 'Program A', level_unit: 'program',
+    masterProgram: masterProgramPeta, masterSasaran: masterSasaranPeta,
+  })
+  const klPetaKegiatan = klasifikasiBarisRenaksi({
+    rows: rowsPeta, pj, units, unit_terpilih: 'Kegiatan A', level_unit: 'kegiatan',
+    masterProgram: masterProgramPeta, masterSasaran: masterSasaranPeta,
+  })
+  const klPetaSub = klasifikasiBarisRenaksi({
+    rows: rowsPeta, pj, units, unit_terpilih: 'Sub A', level_unit: 'subkegiatan',
+    masterProgram: masterProgramPeta, masterSasaran: masterSasaranPeta,
+  })
+  ok('A13b beberapa outcome program dengan nama program sama tetap dikenali di level program/kegiatan/sub-kegiatan',
+    klPetaProgram.length === 2 && klPetaProgram.every(k => !k.alasan.some(a => a.kode === 'entitas_hilang'))
+    && klPetaKegiatan.length === 2 && klPetaKegiatan.every(k => !k.alasan.some(a => a.kode === 'entitas_hilang'))
+    && klPetaSub.length === 1 && klPetaSub.every(k => !k.alasan.some(a => a.kode === 'entitas_hilang')),
+    JSON.stringify({ program: klPetaProgram, kegiatan: klPetaKegiatan, sub: klPetaSub }))
 
   // milik_subunit: unit bawahan sederajat (level sama) pada unit terpilih atasan.
   const klBawahan = klasifikasiBarisRenaksi({
@@ -443,6 +496,33 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && drafAnak.anggaran.length === 1 && drafAnak.anggaran[0]?.uraian === 'Sub Anak'
     && drafAnak.anggaran[0]?.nominal === 1000 && drafAnak.anggaran[0]?.keterangan_sumber === 'APBD',
     JSON.stringify({ lampiran: drafAnak.lampiran, anggaran: drafAnak.anggaran }))
+
+  const renaksiPeta = [
+    ra(502, 'program', { program: rawProgramPeta, outcome_program: 'Meningkatnya kualitas pelayanan umum, kepegawaian, dan keuangan', indikator: 'Indikator Program' }),
+    ra(501, 'program', { program: rawProgramPeta, outcome_program: 'Meningkatnya kualitas kinerja pelayanan rumah sakit', indikator: 'Indikator Program' }),
+    ra(504, 'kegiatan', { program: rawProgramPeta, kegiatan: rawKegiatanPeta, outcome_kegiatan: 'Meningkatnya layanan administrasi keuangan B', indikator: 'Indikator Kegiatan B' }),
+    ra(503, 'kegiatan', { program: rawProgramPeta, kegiatan: rawKegiatanPeta, outcome_kegiatan: 'Meningkatnya layanan administrasi keuangan A', indikator: 'Indikator Kegiatan A' }),
+    ra(505, 'sub-kegiatan', {
+      program: rawProgramPeta, kegiatan: rawKegiatanPeta, sub_kegiatan: rawSubPeta,
+      outcome_sub_kegiatan: 'Tersedianya Laporan Keuangan Akhir Tahun SKPD', indikator: 'Indikator Sub',
+      pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }],
+    }),
+  ]
+  const pratinjauPeta = pratinjauDasar({
+    level: 'subkegiatan' as const, unit: 'Sub A', klasifikasi: klPetaSub,
+    renaksi: renaksiPeta, masterProgram: masterProgramPeta, masterSasaran: masterSasaranPeta,
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null,
+  })
+  const drafPeta = susunDrafPk(pratinjauPeta, { ikut_perlu_dicek: new Set<number>(), penerima_blud: null })
+  ok('A13c outcome ganda: lampiran sub-kegiatan tertaut ke baris Renaksi yang cocok walau outcome pertama berbeda',
+    drafPeta.lampiran.length === 1
+    && drafPeta.lampiran[0]?.uraian === 'Tersedianya Laporan Keuangan Akhir Tahun SKPD'
+    && drafPeta.lampiran[0]?.indikator === 'Indikator Sub'
+    && drafPeta.lampiran[0]?.renaksi_id === 505
+    && drafPeta.lampiran[0]?.program === 'Meningkatnya kualitas kinerja pelayanan rumah sakit'
+    && drafPeta.lampiran[0]?.kegiatan === 'Meningkatnya layanan administrasi keuangan A',
+    JSON.stringify(drafPeta.lampiran))
 
   // Plt. Wadir Pelayanan = Wadir Pelayanan; entitas bersama dua unit dipisah per indikator & pagu.
   const unitsPlt: UnitUji[] = [
@@ -795,6 +875,83 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   ok('A33 sub-kegiatan yang pagunya sudah terhitung tidak memicu peringatan pagu hilang',
     !drafPlt.peringatan.some(p => /tidak dihitung/i.test(p)),
     JSON.stringify(drafPlt.peringatan))
+
+  const kBlud = kunciEntitasBaris('program', { program: 'Program BLUD' })
+  const pratinjauBlud = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 30, entitas_key: kBlud, level: 'program' as const, level_pk: 'program' as const, nama: 'Program BLUD', pj_id: 1, unit_pj: 'Wadir', status: 'bukan_wilayah' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: [
+      ra(10, 'sub-kegiatan', { kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A', pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }] }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+      ra(30, 'program', { program: 'Program BLUD', sasaran: 'Sasaran B', outcome_program: 'Outcome Program BLUD', indikator: 'Indikator BLUD' }),
+      ra(32, 'kegiatan', { program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', sasaran: 'Sasaran B', outcome_kegiatan: 'Outcome Kegiatan BLUD' }),
+      ra(31, 'sub-kegiatan', {
+        program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', sub_kegiatan: 'Sub BLUD', sasaran: 'Sasaran B',
+        pagu_rincian: [{ sumber: 'BLUD', pagu: 500, pagu_perubahan: null }],
+      }),
+    ],
+    masterProgram: [
+      { program: 'Program A', kegiatan: null, subkegiatan: null, level: 'program' as const },
+      { program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', subkegiatan: 'Sub BLUD', level: 'subkegiatan' as const },
+      { program: 'Program BLUD', kegiatan: 'Kegiatan BLUD', subkegiatan: null, level: 'kegiatan' as const },
+      { program: 'Program BLUD', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    ],
+    masterSasaran: [
+      {
+        program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%',
+        kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+        subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+      },
+      {
+        program: 'Outcome Program BLUD', indikator_program: 'Indikator BLUD', target_program: '50', satuan_program: '%',
+        kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+        subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+      },
+    ],
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+    penerimaBludBawaan: null,
+  })
+  const daftarBlud = entitasSumberBlud(pratinjauBlud.renaksi, 'program')
+  ok('A34 entitasSumberBlud menemukan program yang punya sub-kegiatan bersumber BLUD beserta nominalnya',
+    daftarBlud.length === 1 && daftarBlud[0]?.nama === 'Program BLUD' && daftarBlud[0]?.nominal_blud === 500,
+    JSON.stringify(daftarBlud))
+  const daftarBludKeg = entitasSumberBlud(pratinjauBlud.renaksi, 'kegiatan')
+  ok('A34a entitasSumberBlud level kegiatan menemukan kegiatan BLUD',
+    daftarBludKeg.length === 1 && daftarBludKeg[0]?.nama === 'Kegiatan BLUD' && daftarBludKeg[0]?.nominal_blud === 500,
+    JSON.stringify(daftarBludKeg))
+  const drafBlud = susunDrafPk(pratinjauBlud, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A35 pilihan Dengan BLUD menambah lampiran & anggaran BLUD otomatis dari sumber dana Renaksi',
+    drafBlud.lampiran.some(l => l.uraian === 'Outcome Program BLUD' && l.indikator === 'Indikator BLUD' && l.renaksi_id === 30)
+    && drafBlud.lampiran.some(l => l.uraian === 'Program A' && l.indikator === 'Indikator Program A')
+    && drafBlud.anggaran.some(a => a.uraian === 'Program BLUD' && a.keterangan_sumber === 'BLUD' && a.nominal === 500 && a.auto_filled_from_blud === true)
+    && drafBlud.anggaran.some(a => a.uraian === 'Program A' && a.keterangan_sumber === 'APBD' && a.nominal === 1000)
+    && !drafBlud.dilewati.some(d => d.renaksi_id === 30)
+    && !drafBlud.peringatan.some(p => /Porsi BLUD tidak diisi/i.test(p)),
+    JSON.stringify(drafBlud))
+  const drafTanpaBlud = susunDrafPk(pratinjauBlud, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A36 tanpa pilihan Dengan BLUD entitas BLUD di luar wilayah tetap dilewati',
+    !drafTanpaBlud.lampiran.some(l => l.indikator === 'Indikator BLUD')
+    && drafTanpaBlud.dilewati.some(d => d.renaksi_id === 30),
+    JSON.stringify(drafTanpaBlud))
+  const drafTanpaEntitasBlud = susunDrafPk(pratinjauDasar({
+    renaksi: [
+      ra(10, 'sub-kegiatan', { kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A', pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }] }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+  }), {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A37 Dengan BLUD tanpa entitas BLUD di Renaksi memberi peringatan',
+    drafTanpaEntitasBlud.peringatan.some(p => /tidak ada entitas Renaksi bersumber dana BLUD/i.test(p)),
+    JSON.stringify(drafTanpaEntitasBlud.peringatan))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -864,6 +1021,11 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     && /Form terisi — periksa lalu klik Simpan/.test(formSrc))
   ok('C7 form-client tidak memakai window.alert/confirm baru',
     !/window\.(alert|confirm)\s*\(/.test(formSrc))
+  ok('C8 modal punya pilihan Dengan BLUD dan menampilkan entitas sumber dana BLUD',
+    /Dengan BLUD/.test(modalSrc) && /PENERIMA_BLUD_DENGAN/.test(modalSrc)
+    && /entitasSumberBlud\(/.test(modalSrc) && /entitasBlud/.test(modalSrc)
+    && /entitasLevel\.length > 0 \|\| entitasBlud\.length > 0/.test(modalSrc)
+    && /fmtRp\(e\.nominal_blud\)/.test(modalSrc))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

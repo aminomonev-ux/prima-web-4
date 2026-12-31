@@ -14,7 +14,7 @@ import {
   pilihanSasaran, sidikLampiran, sisipLampiran,
   type BarisMasterSasaran, type PilihanSasaran,
 } from './pilihan-sasaran'
-import { cariRenaksiIdTunggal, type BarisLampiranSumber } from './banding-lampiran'
+import type { BarisLampiranSumber } from './banding-lampiran'
 import type { BarisProgramPk, BarisSasaranPk } from './selaras-renaksi'
 import type { LevelPk } from './tabel-word'
 import type { SumberBlud, VersiBlud } from './nominal-blud'
@@ -132,6 +132,8 @@ const TINGKAT_UNIT: Record<LevelPk, number> = { program: 2, kegiatan: 3, subkegi
 export const LEVEL_RENAKSI: Record<LevelPk, BarisPjHierarki['level']> = {
   program: 'program', kegiatan: 'kegiatan', subkegiatan: 'sub-kegiatan',
 }
+/** Penanda pilihan "Dengan BLUD": ambil entitas level unit yang punya sumber dana BLUD di Renaksi. */
+export const PENERIMA_BLUD_DENGAN = '__dengan_blud__'
 const LABEL_PK: Record<LevelPk, string> = {
   program: 'Program', kegiatan: 'Kegiatan', subkegiatan: 'Sub Kegiatan',
 }
@@ -198,20 +200,29 @@ type BarisOutcome = {
   outcome_sub_kegiatan?: string | null
 }
 
-type PetaOutcome = { program: Map<string, string>; kegiatan: Map<string, string> }
+type PetaOutcome = { program: Map<string, string[]>; kegiatan: Map<string, string[]> }
 
 const kunciKegiatan = (program: string, kegiatan: string): string =>
-  `${kunciTeks(program)}|${kunciTeks(kegiatan)}`
+  `${kunciNama(program)}|${kunciNama(kegiatan)}`
+
+/** Satu nama program/kegiatan bisa punya beberapa baris outcome berbeda; jangan saling menimpa. */
+function tambahOutcome(peta: Map<string, string[]>, kunci: string, nilai: string | null | undefined): void {
+  const outcome = rapikan(nilai)
+  if (!outcome) return
+  const isi = peta.get(kunci) ?? []
+  if (!isi.some(x => kunciNama(x) === kunciNama(outcome))) isi.push(outcome)
+  peta.set(kunci, isi)
+}
 
 /** Outcome leluhur program/kegiatan — Master Sasaran PK menyimpan teks outcome tiap level. */
 function petaOutcome(rows: readonly BarisOutcome[]): PetaOutcome {
-  const program = new Map<string, string>()
-  const kegiatan = new Map<string, string>()
+  const program = new Map<string, string[]>()
+  const kegiatan = new Map<string, string[]>()
   for (const r of rows) {
     if (r.level === 'program') {
-      program.set(kunciTeks(r.program), rapikan(r.outcome_program ?? r.program))
+      tambahOutcome(program, kunciNama(r.program), r.outcome_program ?? r.program)
     } else if (r.level === 'kegiatan' && r.kegiatan) {
-      kegiatan.set(kunciKegiatan(r.program, r.kegiatan), rapikan(r.outcome_kegiatan ?? r.kegiatan))
+      tambahOutcome(kegiatan, kunciKegiatan(r.program, r.kegiatan), r.outcome_kegiatan ?? r.kegiatan)
     }
   }
   return { program, kegiatan }
@@ -228,9 +239,9 @@ const namaDariBaris = (
   const p = [row.program, row.outcome_program]
   const k = [row.kegiatan, row.outcome_kegiatan]
   const s = [row.sub_kegiatan, row.outcome_sub_kegiatan]
-  if (peta && levelPk !== 'program') p.push(peta.program.get(kunciTeks(row.program)))
+  if (peta && levelPk !== 'program') p.push(...(peta.program.get(kunciNama(row.program)) ?? []))
   if (peta && levelPk === 'subkegiatan' && row.kegiatan) {
-    k.push(peta.kegiatan.get(kunciKegiatan(row.program, row.kegiatan)))
+    k.push(...(peta.kegiatan.get(kunciKegiatan(row.program, row.kegiatan)) ?? []))
   }
   return {
     p: [...new Set(p.map(kunciNama).filter(Boolean))],
@@ -482,6 +493,49 @@ export function totalPaguSubKegiatan(rows: readonly BarisPkSumber[]): Pagu {
   return jumlahPerSumber(isi)
 }
 
+export interface EntitasSumberBlud {
+  key: string
+  level: LevelPk
+  program: string
+  kegiatan: string | null
+  subkegiatan: string | null
+  nama: string
+  nominal_blud: number
+}
+
+/** Entitas level unit yang punya sub-kegiatan bersumber dana BLUD di Renaksi. */
+export function entitasSumberBlud(
+  renaksi: readonly BarisPkSumber[], levelPk: LevelPk,
+): EntitasSumberBlud[] {
+  const levelRenaksi = LEVEL_RENAKSI[levelPk]
+  const kelompok = new Map<string, BarisPkSumber[]>()
+  for (const r of renaksi) {
+    if (r.level !== levelRenaksi) continue
+    const key = kunciEntitasBaris(levelPk, r)
+    kelompok.set(key, [...(kelompok.get(key) ?? []), r])
+  }
+  const out: EntitasSumberBlud[] = []
+  for (const [key, rows] of kelompok) {
+    const rep = rows[0]
+    if (!rep) continue
+    const total = totalPaguSubKegiatan(barisSubMilikEntitas(renaksi, levelPk, rep, {}))
+    const nominalBlud = total.perSumber
+      .filter(s => kunciSumber(s.sumber) === 'blud')
+      .reduce((jumlah, s) => jumlah + s.nilai, 0)
+    if (nominalBlud <= 0) continue
+    const jalur = pathEntitas(levelPk, rep)
+    const nama = levelPk === 'program' ? jalur.program
+      : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan
+    out.push({
+      key, level: levelPk, program: jalur.program,
+      kegiatan: levelPk === 'program' ? null : jalur.kegiatan,
+      subkegiatan: levelPk === 'subkegiatan' ? jalur.subkegiatan : null,
+      nama: nama ?? '', nominal_blud: nominalBlud,
+    })
+  }
+  return out
+}
+
 function cocokOpsiEntitas(
   opsi: PilihanSasaran, levelPk: LevelPk, row: BarisPkSumber, peta: PetaOutcome,
 ): boolean {
@@ -496,35 +550,35 @@ function cocokOpsiEntitas(
   return n.s.includes(os)
 }
 
-function sumberLampiranRenaksi(
-  rows: readonly BarisPkSumber[], levelPk: LevelPk, peta: PetaOutcome,
-): BarisLampiranSumber[] {
+function outcomeTarget(levelPk: LevelPk, r: BarisPkSumber): string {
+  if (levelPk === 'program') return rapikan(r.outcome_program ?? r.program)
+  if (levelPk === 'kegiatan') return rapikan(r.outcome_kegiatan ?? r.kegiatan)
+  return rapikan(r.outcome_sub_kegiatan ?? r.sub_kegiatan)
+}
+
+function sidikRenaksi(rows: readonly BarisPkSumber[], levelPk: LevelPk): Set<string> {
   const levelRenaksi = LEVEL_RENAKSI[levelPk]
-  const out: BarisLampiranSumber[] = []
+  const out = new Set<string>()
   for (const r of rows) {
     if (r.level !== levelRenaksi) continue
     const jalur = pathEntitas(levelPk, r)
-    const oP = rapikan(levelPk === 'program'
-      ? (r.outcome_program ?? r.program)
-      : (peta.program.get(kunciTeks(r.program)) ?? r.outcome_program ?? r.program))
-    const oK = levelPk === 'program' ? '' : rapikan(levelPk === 'kegiatan'
-      ? (r.outcome_kegiatan ?? r.kegiatan)
-      : (peta.kegiatan.get(kunciKegiatan(r.program, r.kegiatan ?? '')) ?? r.outcome_kegiatan ?? r.kegiatan))
-    const oS = levelPk === 'subkegiatan' ? rapikan(r.outcome_sub_kegiatan ?? r.sub_kegiatan) : ''
-    const label = levelPk === 'program' ? oP : levelPk === 'kegiatan' ? oK : oS
-    out.push({
-      level: levelPk,
-      program: oP,
-      kegiatan: levelPk === 'program' ? null : oK,
-      subkegiatan: levelPk === 'subkegiatan' ? oS : null,
-      uraian: label || jalur.subkegiatan || jalur.kegiatan || jalur.program,
-      indikator: r.indikator ?? null,
-      target: r.target_tahunan != null ? String(r.target_tahunan) : null,
-      satuan: r.satuan ?? null,
-      renaksi_id: Number(r.id),
-    })
+    const uraian = outcomeTarget(levelPk, r) || jalur.subkegiatan || jalur.kegiatan || jalur.program
+    out.add(sidikLampiran(uraian, r.indikator))
   }
   return out
+}
+
+function cariRenaksiIdKonten(
+  rows: readonly BarisPkSumber[], levelPk: LevelPk, peta: PetaOutcome,
+  opsi: PilihanSasaran, konten: { uraian: string; indikator: string | null },
+): number | null {
+  const sidik = sidikLampiran(konten.uraian, konten.indikator)
+  const kandidat = rows.filter(r =>
+    cocokOpsiEntitas(opsi, levelPk, r, peta)
+    && sidikLampiran(outcomeTarget(levelPk, r), r.indikator) === sidik)
+  if (kandidat.length !== 1) return null
+  const id = Number(kandidat[0].id)
+  return Number.isFinite(id) && id > 0 ? id : null
 }
 
 const alasanDilewati = (k: BarisKlasifikasi): string => {
@@ -550,9 +604,15 @@ export function susunDrafPk(
   const dilewati: { renaksi_id: number; alasan: string }[] = []
   let lampiran: LampiranDraf[] = []
   const anggaran: AnggaranDraf[] = []
+  const denganBlud = pilihan.penerima_blud === PENERIMA_BLUD_DENGAN
+  const entitasBlud = denganBlud ? entitasSumberBlud(pratinjau.renaksi, levelPk) : []
+  const bludByKey = new Map(entitasBlud.map(e => [e.key, e]))
 
-  if (pratinjau.blud.status !== 'OK') {
+  if (!denganBlud && pratinjau.blud.status !== 'OK') {
     peringatan.push(`Porsi BLUD tidak diisi: ${pratinjau.blud.label || pratinjau.blud.status}. Hanya angka non-BLUD yang dipakai.`)
+  }
+  if (denganBlud && entitasBlud.length === 0) {
+    peringatan.push('Tidak ada entitas Renaksi bersumber dana BLUD pada level unit ini — pilihan "Dengan BLUD" belum menambah lampiran atau anggaran.')
   }
 
   const peta = petaOutcome(pratinjau.renaksi)
@@ -562,8 +622,9 @@ export function susunDrafPk(
   for (const k of pratinjau.klasifikasi) {
     if (k.level_pk != null && k.level_pk !== levelPk) continue
     const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
+    const lewatBlud = denganBlud && bludByKey.has(k.entitas_key)
     const boleh = !hilang && (
-      k.status === 'cocok'
+      k.status === 'cocok' || lewatBlud
       || (k.status === 'perlu_dicek' && pilihan.ikut_perlu_dicek.has(Number(k.renaksi_id)))
     )
     if (boleh) {
@@ -574,8 +635,7 @@ export function susunDrafPk(
   }
 
   const opsiSemua = pilihanSasaran(pratinjau.masterSasaran as readonly BarisMasterSasaran[], levelPk)
-  const sumberRenaksi = sumberLampiranRenaksi(pratinjau.renaksi, levelPk, peta)
-  const sidikSemua = new Set(sumberRenaksi.map(x => sidikLampiran(x.uraian, x.indikator)))
+  const sidikSemua = sidikRenaksi(pratinjau.renaksi, levelPk)
   const milikUnit = pratinjau.barisMilikUnit ? new Set(pratinjau.barisMilikUnit.map(Number)) : null
   const idPjTidakJelas = new Set((pratinjau.subPjTidakJelas ?? []).map(Number))
   const sudahLampiran = new Set<string>()
@@ -608,8 +668,7 @@ export function susunDrafPk(
 
     // Indikator Master Sasaran yang juga milik baris Renaksi unit lain tidak ikut;
     // indikator manual (tidak ada di Renaksi sama sekali) tetap ikut.
-    const sumberAcuan = sumberLampiranRenaksi(rowsAcuan, levelPk, peta)
-    const sidikAcuan = new Set(sumberAcuan.map(x => sidikLampiran(x.uraian, x.indikator)))
+    const sidikAcuan = sidikRenaksi(rowsAcuan, levelPk)
     const opsiMilik = opsi
       .map(o => o.indikator.length === 0
         ? o
@@ -650,7 +709,7 @@ export function susunDrafPk(
           target: ind.target,
           satuan: ind.satuan,
         } satisfies BarisLampiranSumber
-        const rid = cariRenaksiIdTunggal(sumberAcuan, konten)
+        const rid = cariRenaksiIdKonten(rowsAcuan, levelPk, peta, o, konten)
         baru.push({ ...konten, renaksi_id: rid })
       }
       if (baru.length) lampiran = sisipLampiran(lampiran, baru)
@@ -697,12 +756,16 @@ export function susunDrafPk(
       namaSumberNonBlud.push(nama)
     }
 
-    const penerima = cocokPenerima(namaEntitas, key)
-    const bludDipakai = pratinjau.blud.status === 'OK' && penerima && pratinjau.blud.total > 0
+    const entitasBludIni = denganBlud ? bludByKey.get(key) : null
+    const penerima = !denganBlud && cocokPenerima(namaEntitas, key)
+    const bludDipakai = entitasBludIni
+      ? entitasBludIni.nominal_blud > 0
+      : pratinjau.blud.status === 'OK' && penerima && pratinjau.blud.total > 0
+    const nominalBlud = entitasBludIni ? entitasBludIni.nominal_blud : pratinjau.blud.total
     const bagianLabel = [...namaSumberNonBlud]
     if (bludDipakai) bagianLabel.push('BLUD')
     const label = bagianLabel.join(' & ')
-    const nominal = nominalNonBlud + (bludDipakai ? pratinjau.blud.total : 0)
+    const nominal = nominalNonBlud + (bludDipakai ? nominalBlud : 0)
 
     if (nominal <= 0 && !bludDipakai) {
       peringatan.push(
@@ -723,9 +786,11 @@ export function susunDrafPk(
       )
       continue
     }
-    const asal = bludDipakai
-      ? `Renaksi${namaSumberNonBlud.length ? ' + ' : ''}Rekap PJ BLUD${pratinjau.blud.label ? ` (${pratinjau.blud.label})` : ''}`
-      : 'Renaksi'
+    const asal = entitasBludIni
+      ? 'Renaksi (sumber dana BLUD)'
+      : bludDipakai
+        ? `Renaksi${namaSumberNonBlud.length ? ' + ' : ''}Rekap PJ BLUD${pratinjau.blud.label ? ` (${pratinjau.blud.label})` : ''}`
+        : 'Renaksi'
     anggaran.push({
       level: levelPk,
       program: jalur.program,

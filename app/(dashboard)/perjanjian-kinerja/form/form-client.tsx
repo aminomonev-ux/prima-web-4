@@ -29,7 +29,7 @@ import { confirmDialog, pilihDialog } from '@/components/ui/ConfirmDialog'
 import { keteranganTercetak } from '@/lib/pk/sumber-dana'
 import { JUDUL_SALIN_DRAFT, pesanSalinDraft, salinDraftBaru } from '../_utils/salin-draft'
 import {
-  bandingLampiran, jumlahBedaLampiran, sumberDariMaster, type BarisLampiranSumber,
+  bandingLampiran, jumlahBedaLampiran, sumberDariMasterMilikUnit, type BarisLampiranSumber,
 } from '@/lib/pk/banding-lampiran'
 import type { BarisBandingTampil } from '@/lib/pk/banding-murni-perubahan'
 
@@ -45,6 +45,7 @@ export default function FormClient({ editId, bolehUbah }: Props) {
   const [hierarchy, setHierarchy] = useState<PkProgramHierarchy | null>(null)
   const [sasaranRows, setSasaranRows] = useState<PkSasaranRow[]>([])
   const [renaksiLampiran, setRenaksiLampiran] = useState<BarisLampiranSumber[] | null>(null)
+  const [renaksiLampiranSemua, setRenaksiLampiranSemua] = useState<BarisLampiranSumber[] | null>(null)
   const [loadingInit, setLoadingInit] = useState(true)
   const [loadingEdit, setLoadingEdit] = useState(!!editId)
   const [buatOtomatisBuka, setBuatOtomatisBuka] = useState(false)
@@ -111,13 +112,20 @@ export default function FormClient({ editId, bolehUbah }: Props) {
   }, [tahunSasaran])
 
   // Bahan pembanding lampiran (butir 12 & 14) — hanya untuk DRAFT; FINAL diam.
+  // `renaksi` sudah dikunci ke unit Pihak Pertama; `renaksiSemua` untuk menyaring Master per unit.
   useAbortableEffect(async (signal) => {
-    if (form.status === 'FINAL' || !form.tahun) { setRenaksiLampiran(null); return }
-    const d = await fetchJson<unknown>(`/api/perjanjian-kinerja/banding-lampiran?tahun=${encodeURIComponent(form.tahun)}`, { signal })
+    if (form.status === 'FINAL' || !form.tahun) {
+      setRenaksiLampiran(null); setRenaksiLampiranSemua(null); return
+    }
+    const qs = new URLSearchParams({ tahun: form.tahun })
+    if (form.unit_pertama) qs.set('unit', form.unit_pertama)
+    const d = await fetchJson<unknown>(`/api/perjanjian-kinerja/banding-lampiran?${qs.toString()}`, { signal })
     if (signal.aborted) return
-    const r = d as unknown as { renaksi?: BarisLampiranSumber[] }
+    const r = d as unknown as { renaksi?: BarisLampiranSumber[]; renaksiSemua?: BarisLampiranSumber[] }
+    const semua = d.ok && Array.isArray(r.renaksiSemua) ? r.renaksiSemua : null
     setRenaksiLampiran(d.ok && Array.isArray(r.renaksi) ? r.renaksi : null)
-  }, [form.tahun, form.status])
+    setRenaksiLampiranSemua(semua ?? (d.ok && Array.isArray(r.renaksi) ? r.renaksi : null))
+  }, [form.tahun, form.status, form.unit_pertama])
 
   // Async-post pattern: cegah cascading render warning saat sync tahun → form.
   useEffect(() => {
@@ -381,7 +389,10 @@ export default function FormClient({ editId, bolehUbah }: Props) {
     const unitLevel = units.find(u => u.nama_unit === form.unit_pertama)?.level
     if (form.lampiran.some(l => !l._deleted) && unitLevel) {
       const ra = renaksiLampiran ? bandingLampiran(form.lampiran, renaksiLampiran.filter(r => r.level === unitLevel)) : null
-      const master = sasaranRows.length ? bandingLampiran(form.lampiran, sumberDariMaster(sasaranRows).filter(r => r.level === unitLevel)) : null
+      const masterSumber = renaksiLampiran && renaksiLampiranSemua
+        ? sumberDariMasterMilikUnit(sasaranRows, renaksiLampiran, renaksiLampiranSemua, unitLevel)
+        : null
+      const master = masterSumber ? bandingLampiran(form.lampiran, masterSumber) : null
       const bedaRa = ra ? jumlahBedaLampiran(ra) : 0
       const bedaMaster = master ? jumlahBedaLampiran(master, false) : 0
       const target = ra?.targetBeda ?? 0
@@ -664,6 +675,7 @@ export default function FormClient({ editId, bolehUbah }: Props) {
                 hierarchy={hierarchy}
                 sasaranRows={sasaranRows}
                 renaksiLampiran={renaksiLampiran}
+                renaksiSemua={renaksiLampiranSemua}
                 bolehUbah={bolehUbah}
                 disabled={isFinal}
               />

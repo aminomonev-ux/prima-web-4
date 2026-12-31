@@ -6,6 +6,14 @@
 > spanduk + dialog di panel Lampiran (`form-client.tsx` + `LampiranAnggaranSplit.tsx`), uji
 > `scripts/test-pk-banding-lampiran.mts`. Perbandingan anggaran (nominal) belum ikut — Renaksi & Master
 > Sasaran tidak punya sumber nominal pembanding.
+>
+> **Pembaruan 2026-12-31:** pembanding Renaksi dan Master Sasaran memakai konteks **unit Pihak Pertama**
+> (`unit=` pada route; `muatKonteksUnitBanding` di `lib/data/pk-buat-otomatis.ts`). Baris Renaksi milik
+> unit lain tidak lagi muncul sebagai "baru"; Master disaring ke indikator unit itu (indikator manual yang
+> tidak ada di Renaksi tetap ikut). Konteks yang sama dipakai panel lampiran dan penjaga Finalisasi.
+> Perbandingan dengan Master tidak menilai baris ber-`renaksi_id` sebagai yatim karena Master tidak
+> menyimpan id Renaksi. Unit yang tidak dikenal ditolak 400; bila unit tidak punya baris Renaksi di
+> level itu, pembanding Master tidak dipakai (`null`) agar tidak membandingkan dengan milik unit lain.
 Lanjutan `CONCEPT-renaksi-terhubung.md` Tahap D (Master PK vs Renaksi) dan
 `CONCEPT-pk-lampiran-asal-sasaran.md` (kotak "Asal di Rencana Aksi" — tampilan saja).
 Butir 3 bagian PK DRAFT memakai rancangan yang sama dengan berkas ini.

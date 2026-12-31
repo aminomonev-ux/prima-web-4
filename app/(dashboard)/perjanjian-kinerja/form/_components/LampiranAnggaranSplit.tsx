@@ -29,7 +29,7 @@ import { fetchJson } from '@/lib/shared/api'
 import { useAbortableEffect } from '@/lib/shared/hooks'
 import { SpandukSelaras, DialogSelaras, type BagianSelaras } from '@/components/renaksi/SelarasRenaksi'
 import {
-  bandingLampiran, kalimatSpandukLampiran, sumberDariMaster, terapkanBandingLampiran, kunciPilihLampiran,
+  bandingLampiran, kalimatSpandukLampiran, sumberDariMasterMilikUnit, terapkanBandingLampiran, kunciPilihLampiran,
   cariRenaksiIdTunggal, type BarisLampiranSumber, type ItemLampiranBerubah,
 } from '@/lib/pk/banding-lampiran'
 
@@ -40,6 +40,7 @@ interface Props {
   hierarchy: PkProgramHierarchy | null
   sasaranRows: PkSasaranRow[]
   renaksiLampiran: BarisLampiranSumber[] | null
+  renaksiSemua: BarisLampiranSumber[] | null
   bolehUbah: boolean
   disabled: boolean
 }
@@ -63,7 +64,7 @@ const SASARAN_LABEL: Record<PkLevel, string> = {
 }
 
 export default function LampiranAnggaranSplit({
-  form, setForm, units, hierarchy, sasaranRows, renaksiLampiran, bolehUbah, disabled,
+  form, setForm, units, hierarchy, sasaranRows, renaksiLampiran, renaksiSemua, bolehUbah, disabled,
 }: Props) {
   // Level dikunci dari Pihak Pertama — auto-detect via units lookup
   const unitLevel: PkLevel | null = useMemo(() => {
@@ -109,6 +110,7 @@ export default function LampiranAnggaranSplit({
         unitLevel={unitLevel}
         sasaranRows={sasaranRows}
         renaksiLampiran={renaksiLampiran}
+        renaksiSemua={renaksiSemua}
         bolehUbah={bolehUbah}
         disabled={disabled}
       />
@@ -131,12 +133,13 @@ interface LampiranPanelProps {
   unitLevel: PkLevel
   sasaranRows: PkSasaranRow[]
   renaksiLampiran: BarisLampiranSumber[] | null
+  renaksiSemua: BarisLampiranSumber[] | null
   bolehUbah: boolean
   disabled: boolean
 }
 
 function LampiranPanel({
-  form, setForm, unitLevel, sasaranRows, renaksiLampiran, bolehUbah, disabled,
+  form, setForm, unitLevel, sasaranRows, renaksiLampiran, renaksiSemua, bolehUbah, disabled,
 }: LampiranPanelProps) {
   const [pickKey, setPickKey] = useState('')
   const [perbaruiBuka, setPerbaruiBuka] = useState(false)
@@ -221,9 +224,15 @@ function LampiranPanel({
     () => (renaksiLampiran && adaIsi ? bandingLampiran(form.lampiran, renaksiLampiran.filter(r => r.level === unitLevel)) : null),
     [form.lampiran, renaksiLampiran, adaIsi, unitLevel],
   )
+  const sumberMaster = useMemo(
+    () => (sasaranRows.length > 0 && adaIsi && renaksiLampiran && renaksiSemua
+      ? sumberDariMasterMilikUnit(sasaranRows, renaksiLampiran, renaksiSemua, unitLevel)
+      : null),
+    [sasaranRows, renaksiLampiran, renaksiSemua, adaIsi, unitLevel],
+  )
   const hasilMaster = useMemo(
-    () => (sasaranRows.length > 0 && adaIsi ? bandingLampiran(form.lampiran, sumberDariMaster(sasaranRows).filter(r => r.level === unitLevel)) : null),
-    [form.lampiran, sasaranRows, adaIsi, unitLevel],
+    () => (sumberMaster && adaIsi ? bandingLampiran(form.lampiran, sumberMaster) : null),
+    [form.lampiran, sumberMaster, adaIsi],
   )
   const kalimatRa = hasilRa ? kalimatSpandukLampiran(hasilRa, 'Rencana Aksi', form.tahun) : null
   const kalimatMaster = hasilMaster ? kalimatSpandukLampiran(hasilMaster, 'Master Sasaran', form.tahun, false) : null

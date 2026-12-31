@@ -12,10 +12,10 @@ import { bolehEditMenu, tolakEdit, pkMati } from '../../../_guard';
 import { ADMIN_ROLES } from '@/lib/constants';
 import { generatePkDocument } from '@/lib/pk/docgen';
 import {
-  bandingLampiran, jumlahBedaLampiran, sumberDariMaster, sumberDariRenaksi,
+  bandingLampiran, jumlahBedaLampiran, sumberDariMasterMilikUnit, sumberDariRenaksi,
   type BarisLampiranKonten, type BarisMasterLampiran,
 } from '@/lib/pk/banding-lampiran';
-import type { RaSasaranSrc } from '@/lib/pk/selaras-renaksi';
+import { muatKonteksUnitBanding } from '@/lib/data/pk-buat-otomatis';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs'; // perlu fs untuk template file
@@ -59,25 +59,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       SELECT level, program, kegiatan, subkegiatan, uraian, indikator, target, satuan
       FROM pk_dokumen_lampiran WHERE dokumen_id = ${id}
     ` as BarisLampiranKonten[];
-    const unit = await sql`SELECT level FROM pk_unit_kerja WHERE nama_unit = ${rows[0].unit_pertama} LIMIT 1` as { level: string }[];
-    const unitLevel = unit[0]?.level;
+    const konteks = await muatKonteksUnitBanding(Number(rows[0].tahun), rows[0].unit_pertama);
+    const unitLevel = konteks.unitLevel;
     if (lampiran.length && unitLevel) {
       const tahun = rows[0].tahun;
-      const raRows = await sql`
-        SELECT id, level, outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
-               program, kegiatan, sub_kegiatan, indikator, satuan, target_tahunan, induk_indikator_id
-        FROM rencana_aksi
-        WHERE tahun = ${Number(tahun)} AND level IN ('program','kegiatan','sub-kegiatan')
-      ` as RaSasaranSrc[];
-      bedaRenaksi = jumlahBedaLampiran(bandingLampiran(lampiran, sumberDariRenaksi(raRows).filter(r => r.level === unitLevel)));
+      const renaksiSemua = sumberDariRenaksi(konteks.raRows);
+      const renaksiUnit = sumberDariRenaksi(konteks.raRows, { milikUnit: konteks.milikUnit });
+      bedaRenaksi = jumlahBedaLampiran(bandingLampiran(lampiran, renaksiUnit.filter(r => r.level === unitLevel)));
       const master = await sql`
         SELECT program, indikator_program, target_program, satuan_program,
                kegiatan, indikator_kegiatan, target_kegiatan, satuan_kegiatan,
                subkegiatan, indikator_subkegiatan, target_subkegiatan, satuan_subkegiatan
         FROM pk_sasaran WHERE tahun = ${tahun}
       ` as BarisMasterLampiran[];
-      if (master.length) {
-        bedaMaster = jumlahBedaLampiran(bandingLampiran(lampiran, sumberDariMaster(master).filter(r => r.level === unitLevel)), false);
+      const masterSumber = sumberDariMasterMilikUnit(master, renaksiUnit, renaksiSemua, unitLevel);
+      if (master.length && masterSumber) {
+        bedaMaster = jumlahBedaLampiran(bandingLampiran(lampiran, masterSumber), false);
       }
     }
   } catch {

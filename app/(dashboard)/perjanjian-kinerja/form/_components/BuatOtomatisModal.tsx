@@ -11,7 +11,8 @@ import { fetchJson } from '@/lib/shared/api'
 import { fmtRp } from '../../_utils/pk-format'
 import type { PkJenis, PkUnitKerja } from '../../_utils/pk-types'
 import {
-  susunDrafPk, type DrafBuatOtomatis, type PratinjauBuatOtomatis,
+  entitasSumberBlud, PENERIMA_BLUD_DENGAN, susunDrafPk,
+  type DrafBuatOtomatis, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
 import {
   NAMA_SUMBER_BLUD, labelVersiBlud, type SumberBlud, type VersiBlud,
@@ -158,7 +159,13 @@ export default function BuatOtomatisModal({
     return [...peta.values()]
   }, [pratinjau, ikut])
 
+  const entitasBlud = useMemo(
+    () => (pratinjau ? entitasSumberBlud(pratinjau.renaksi, pratinjau.level) : []),
+    [pratinjau],
+  )
+
   const penerimaEfektif = useMemo(() => {
+    if (penerima === PENERIMA_BLUD_DENGAN) return PENERIMA_BLUD_DENGAN
     const cocok = entitasLevel.find(e => e.key === penerima || e.nama === penerima)
     return cocok?.key ?? ''
   }, [entitasLevel, penerima])
@@ -294,7 +301,7 @@ export default function BuatOtomatisModal({
                 </div>
               </div>
 
-              {entitasLevel.length > 0 && (
+              {(entitasLevel.length > 0 || entitasBlud.length > 0) && (
                 <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head, marginBottom: 6 }}>
                     PENERIMA PORSI BLUD (satu entitas level unit)
@@ -304,6 +311,25 @@ export default function BuatOtomatisModal({
                       <input type="radio" name="penerima-blud" checked={penerimaEfektif === ''} onChange={() => setPenerima('')} />
                       Tanpa BLUD
                     </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <input type="radio" name="penerima-blud" checked={penerimaEfektif === PENERIMA_BLUD_DENGAN}
+                        onChange={() => setPenerima(PENERIMA_BLUD_DENGAN)} />
+                      Dengan BLUD
+                    </label>
+                    {penerimaEfektif === PENERIMA_BLUD_DENGAN && (
+                      <div style={{ marginLeft: 20, fontSize: 12, color: c.sub, lineHeight: 1.55 }}>
+                        {entitasBlud.length === 0 ? (
+                          <span>Tidak ada program/kegiatan/sub kegiatan di Renaksi yang bersumber dana BLUD.</span>
+                        ) : entitasBlud.map(e => (
+                          <div key={e.key}>
+                            <span style={{ color: c.head }}>
+                              {e.level === 'program' ? 'Program' : e.level === 'kegiatan' ? 'Kegiatan' : 'Sub Kegiatan'}:
+                            </span>{' '}
+                            <b style={{ color: c.text }}>{e.nama}</b>{' · '}{fmtRp(e.nominal_blud)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {entitasLevel.map(e => (
                       <label key={e.key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <input type="radio" name="penerima-blud" checked={penerimaEfektif === e.key}

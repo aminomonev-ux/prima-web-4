@@ -160,16 +160,23 @@ function kumpulkanSumber(daftar: readonly BarisLampiranSumber[]): BarisLampiranS
  * Baris lampiran yang diharapkan dari Rencana Aksi — memakai penyusun yang sama dengan Import Renaksi
  * Master Sasaran (`susunSasaranRenaksi`), satu baris per sasaran + indikator pada tiap tingkat.
  */
-export function sumberDariRenaksi(raRows: readonly RaSasaranSrc[]): BarisLampiranSumber[] {
+export function sumberDariRenaksi(
+  raRows: readonly RaSasaranSrc[],
+  opsi: { milikUnit?: ReadonlySet<number> | null } = {},
+): BarisLampiranSumber[] {
   const daftar: BarisLampiranSumber[] = []
+  const milik = opsi.milikUnit ?? null
+  const boleh = (id: number | null | undefined): boolean => milik == null || (typeof id === 'number' && milik.has(id))
   for (const s of susunSasaranRenaksi(raRows)) {
-    daftar.push({
-      level: 'program', program: s.program, kegiatan: null, subkegiatan: null,
-      uraian: s.program, indikator: s.indikator_program ?? null,
-      target: teks(s.target_program) || null, satuan: teks(s.satuan_program) || null,
-      renaksi_id: s.renaksi_id_program ?? null,
-    })
-    if (teks(s.kegiatan)) {
+    if (boleh(s.renaksi_id_program)) {
+      daftar.push({
+        level: 'program', program: s.program, kegiatan: null, subkegiatan: null,
+        uraian: s.program, indikator: s.indikator_program ?? null,
+        target: teks(s.target_program) || null, satuan: teks(s.satuan_program) || null,
+        renaksi_id: s.renaksi_id_program ?? null,
+      })
+    }
+    if (teks(s.kegiatan) && boleh(s.renaksi_id_kegiatan)) {
       daftar.push({
         level: 'kegiatan', program: s.program, kegiatan: s.kegiatan, subkegiatan: null,
         uraian: teks(s.kegiatan), indikator: s.indikator_kegiatan ?? null,
@@ -177,7 +184,7 @@ export function sumberDariRenaksi(raRows: readonly RaSasaranSrc[]): BarisLampira
         renaksi_id: s.renaksi_id_kegiatan ?? null,
       })
     }
-    if (teks(s.subkegiatan)) {
+    if (teks(s.subkegiatan) && boleh(s.renaksi_id_subkegiatan)) {
       daftar.push({
         level: 'subkegiatan', program: s.program, kegiatan: s.kegiatan, subkegiatan: s.subkegiatan,
         uraian: teks(s.subkegiatan), indikator: s.indikator_subkegiatan ?? null,
@@ -225,6 +232,30 @@ export function sumberDariMaster(rows: readonly BarisMasterLampiran[]): BarisLam
 }
 
 /**
+ * Sumber Master untuk satu unit: hanya indikator milik unit itu (atau indikator manual yang
+ * tidak ada di Renaksi mana pun) pada jalur entitas yang dimiliki unit.
+ */
+export function sumberDariMasterMilikUnit(
+  rows: readonly BarisMasterLampiran[],
+  renaksiUnit: readonly BarisLampiranSumber[],
+  renaksiSemua: readonly BarisLampiranSumber[],
+  level: LevelPk,
+): BarisLampiranSumber[] | null {
+  const normalUnit = renaksiUnit.filter(r => r.level === level).map(normalBaris)
+  if (normalUnit.length === 0) return null
+  const masterLevel = sumberDariMaster(rows).filter(r => r.level === level)
+  const sigUnit = new Set(normalUnit.map(sidikBaris))
+  const pathUnit = new Set(normalUnit.map(n => `${n.level}|${n.jalur}`))
+  const sigSemua = new Set(renaksiSemua.filter(r => r.level === level).map(r => sidikBaris(normalBaris(r))))
+  return masterLevel.filter(r => {
+    const n = normalBaris(r)
+    if (!pathUnit.has(`${n.level}|${n.jalur}`)) return false
+    const sig = sidikBaris(n)
+    return sigUnit.has(sig) || !sigSemua.has(sig)
+  })
+}
+
+/**
  * Bandingkan lampiran layar dengan sumber (Renaksi atau Master). `aktif(i)` = baris tidak dihapus;
  * `idx` hasil selalu indeks asli `rows` supaya penerap bisa menulis langsung ke state form.
  */
@@ -252,10 +283,12 @@ export function bandingLampiran(
     if (id === null) return
     idSumber.set(id, idSumber.has(id) ? -1 : i)
   })
+  // Sumber Master tidak membawa renaksi_id: jangan nilai baris ber-id sebagai yatim; cocokkan isinya.
+  const sumberPunyaId = idSumber.size > 0
   const docIdHilang: number[] = []
   for (const i of aktifIdx) {
     const id = rows[i].renaksi_id
-    if (typeof id === 'number' && Number.isInteger(id) && id > 0) {
+    if (sumberPunyaId && typeof id === 'number' && Number.isInteger(id) && id > 0) {
       const si = idSumber.get(id)
       const pos = si != null && si >= 0 ? sisa.findIndex(x => x.i === si) : -1
       if (si != null && si >= 0 && pos >= 0) {

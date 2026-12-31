@@ -95,6 +95,13 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 2. Ambil baris Renaksi tahun itu pada level unit. Hitung PJ efektif tiap baris (tag sendiri atau
    warisan, §3.3).
 3. Golongkan tiap baris:
+   - Pencocokan entitas ke Master Program memakai nama struktural; ke Master Sasaran memakai
+     seluruh outcome program/kegiatan untuk nama struktural yang sama (satu nama program/kegiatan
+     bisa punya beberapa baris outcome, mis. beberapa program di bawah nama program yang sama).
+     Entitas dianggap ada bila salah satu kombinasi outcome-nya ada di Master Sasaran.
+     Tautan `renaksi_id` lampiran memilih baris Renaksi yang cocok **tunggal** di entitas itu
+     berdasarkan sasaran/indikatornya, bukan outcome leluhur pertama; bila ada lebih dari satu
+     kandidat, tautan dibiarkan kosong (tidak ditebak).
    - **Cocok** — unit PJ = unit terpilih, atau unit PJ adalah bawahan unit terpilih (dicatat
      "milik <sub-unit>"). Unit berawalan `Plt.`/`Plh.`/`Pjs.` dianggap unit yang sama dengan jabatan
      definitifnya (mis. `Plt. Wadir Pelayanan` = `Wadir Pelayanan`), termasuk rantai bawahannya;
@@ -130,6 +137,11 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 - Entitas tanpa pagu non-BLUD dan bukan penerima BLUD tetap masuk lampiran; hanya baris anggarannya
   yang dilewati dengan peringatan. Entitas yang punya pagu tetapi sumber dananya kosong juga tetap
   masuk lampiran; hanya baris anggarannya yang dilewati.
+- **Pilihan "Dengan BLUD"** (kekhususan RS): entitas level unit yang di Renaksi memiliki sub-kegiatan
+  bersumber dana `BLUD` ditampilkan di modal (program/kegiatan/sub kegiatan sesuai level unit) dan
+  otomatis dimasukkan ke lampiran bersama entitas wilayah yang sudah cocok, walau PJ-nya di luar
+  wilayah unit. Sebabnya kegiatan inti RS ada di BLUD dan satu sub-kegiatan tidak bisa dibagi rata
+  ke semua sub bidang/bagian. Entitas yang tidak ada di Master Sasaran tetap dilewati dengan pesan.
 
 ### 5.5 Anggaran (format Word sekarang tidak diubah)
 
@@ -141,8 +153,9 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 - **Nominal non-BLUD** = pagu Renaksi entitas itu (naik dari sub-kegiatan), dijumlah per sumber.
   Bila entitas dipakai beberapa unit, hanya sub-kegiatan yang PJ-nya di wilayah unit terpilih yang
   dihitung (tidak dobel antar-PK unit). Sumber `BLUD` di Renaksi diabaikan karena diganti angka
-  Rekap PJ BLUD. Sumber non-BLUD hanya milik entitas itu sendiri; sumber yang kosong/`Tanpa sumber`
-  tidak diberi label karangan.
+  Rekap PJ BLUD pada mode penerima biasa; pada pilihan **Dengan BLUD**, nominal BLUD tiap entitas
+  diambil dari pagu BLUD Renaksi entitas itu. Sumber non-BLUD hanya milik entitas itu sendiri;
+  sumber yang kosong/`Tanpa sumber` tidak diberi label karangan.
 - **Peringatan pagu hilang:** bila ada sub-kegiatan ber-pagu non-BLUD di entitas yang dipakai,
   tetapi PJ efektifnya bentrok atau tidak jelas sehingga tidak masuk `milik_unit`, pratinjau
   memberi peringatan berisi nama sub-kegiatan dan nominal yang tidak dihitung.
@@ -155,14 +168,18 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 - **Nominal BLUD** = fungsi yang sudah ada `nominalBludUnit` (aturan sama dengan Cetak Rekap PJ),
   memakai versi yang sedang berlaku (`sumberPaguTahun`, mis. Pergeseran/DPA terbaru). Sumber dan
   versinya disebut di pratinjau. Bila `BELUM_DIPETAKAN` atau `VERSI_TIDAK_ADA`, jangan mengisi nol
-  diam-diam: tampilkan peringatan dan isi bagian non-BLUD saja.
+  diam-diam: tampilkan peringatan dan isi bagian non-BLUD saja. Pilihan **Dengan BLUD** memakai
+  pagu BLUD Renaksi per entitas, jadi tetap menambah lampiran/anggaran BLUD walau Rekap PJ unit
+  belum dipetakan.
 - **Satu program dengan dua sumber** (kasus Wadir Umum dan Keuangan): program Penunjang punya APBD
   dari pagu Renaksi dan BLUD dari Rekap PJ, sehingga satu baris berlabel "APBD & BLUD". Angka
   mengikuti Renaksi + Rekap PJ terbaru; angka contoh di dokumen Word lama bisa berbeda karena
   diketik manual.
 - Baris anggaran penerima BLUD dipilih di pratinjau; bawaannya entitas yang di Renaksi punya pagu
   BLUD. Bila lebih dari satu atau tidak jelas, pengguna memilih barisnya. Penerima BLUD hanya
-  menambahkan porsi BLUD ke barisnya sendiri; baris lain tidak ikut berlabel BLUD.
+  menambahkan porsi BLUD ke barisnya sendiri; baris lain tidak ikut berlabel BLUD. Pilihan
+  **Dengan BLUD** tidak memilih satu entitas: semua entitas level unit bersumber BLUD di Renaksi
+  mendapat baris anggaran BLUD sendiri (nominal dari pagu BLUD Renaksi entitas itu).
 - Panjang keterangan sumber dibatasi kolom yang ada (50 huruf); bila gabungan sumber melebihi itu,
   pratinjau memberi tahu supaya pengguna merapikan labelnya.
 
@@ -170,7 +187,7 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 
 - Modal pratinjau memuat: unit dan level, Pihak Pertama/Kedua dari pejabat, daftar Lampiran, daftar
   Anggaran (uraian, sumber, nominal, asal angka), daftar Dilewati, daftar Perlu dicek dengan
-  centang, versi BLUD, dan peringatan. Daftar versi BLUD mengikuti tahun anggaran PK dan labelnya
+  centang, pilihan Tanpa BLUD / Dengan BLUD / entitas penerima, versi BLUD, dan peringatan. Daftar versi BLUD mengikuti tahun anggaran PK dan labelnya
   menyebut tahun anggaran (mis. "DPA 2027 · 31-12-2026"), karena tanggal versi DPA 2027 bisa jatuh
   di tahun sebelumnya.
 - **Terapkan ke form** hanya mengisi state form (`setForm`), belum menyimpan. Semua baris masih bisa
@@ -195,4 +212,6 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
    wilayahnya sendiri (1 program dengan 2 sumber, atau 1 kegiatan dengan 2 sub-kegiatan bersumber
    beda) memakai satu label "X & Y" seperti format PK sekarang; entitas lain tetap baris sendiri.
 4. Baris penerima BLUD dipilih di pratinjau (bawaan: entitas yang punya pagu BLUD di Renaksi).
+   Pilihan **Dengan BLUD** menambahkan semua entitas level unit bersumber dana BLUD di Renaksi ke
+   lampiran dan anggaran (kekhususan RS; satu sub-kegiatan BLUD tidak dibagi rata ke semua sub bidang).
 5. Baris "Perlu dicek" bawaan tidak ikut; pengguna yang mencentang.

@@ -17,7 +17,8 @@ import {
   klasifikasiBarisRenaksi, LEVEL_RENAKSI, totalPaguSubKegiatan,
   type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
-import type { BarisProgramPk, BarisSasaranPk } from '@/lib/pk/selaras-renaksi'
+import type { BarisProgramPk, BarisSasaranPk, RaSasaranSrc } from '@/lib/pk/selaras-renaksi'
+import type { BarisPjHierarki } from '@/lib/renaksi/pj'
 import { kunciSumber, type RincianPagu } from '@/lib/renaksi/pagu'
 
 export interface InputPratinjauBuatOtomatis {
@@ -82,6 +83,78 @@ async function pejabatUnitAtauPlt(
     if (pejabat) return pejabat
   }
   return null
+}
+
+interface BarisRenaksiKonteksUnit {
+  id: number | string
+  level: string
+  program: string
+  kegiatan: string | null
+  sub_kegiatan: string | null
+  tujuan: string | null
+  sasaran: string | null
+  induk_indikator_id: number | string | null
+  pj_id: number | string | null
+  outcome_program: string | null
+  outcome_kegiatan: string | null
+  outcome_sub_kegiatan: string | null
+  indikator: string
+  satuan: string | null
+  target_tahunan: string | number | null
+}
+
+export interface KonteksUnitBanding {
+  unitLevel: PkLevel | null
+  milikUnit: Set<number>
+  raRows: RaSasaranSrc[]
+}
+
+/** Konteks unit untuk pembanding lampiran: baris Renaksi yang PJ efektifnya di wilayah unit. */
+export async function muatKonteksUnitBanding(tahun: number, namaUnit: string): Promise<KonteksUnitBanding> {
+  const [units, pjMaster, pejabat, rows] = await Promise.all([
+    queryMany<UnitRingkas>(sql`
+      SELECT nama_unit, level, atasan_default, active, selectable_as_pertama
+      FROM pk_unit_kerja
+      ORDER BY urutan, nama_unit
+    `),
+    listRenaksiPj(true),
+    listPejabatRingkas(String(tahun)),
+    queryMany<BarisRenaksiKonteksUnit>(sql`
+      SELECT id, level, program, kegiatan, sub_kegiatan, tujuan, sasaran,
+             induk_indikator_id, pj_id,
+             outcome_program, outcome_kegiatan, outcome_sub_kegiatan,
+             indikator, satuan, target_tahunan
+      FROM rencana_aksi
+      WHERE tahun = ${Number(tahun)}
+    `),
+  ])
+  const raRows: RaSasaranSrc[] = rows.map(r => ({
+    id: Number(r.id),
+    level: r.level,
+    program: r.program ?? '',
+    kegiatan: r.kegiatan ?? null,
+    sub_kegiatan: r.sub_kegiatan ?? null,
+    induk_indikator_id: r.induk_indikator_id == null ? null : Number(r.induk_indikator_id),
+    outcome_program: r.outcome_program ?? null,
+    outcome_kegiatan: r.outcome_kegiatan ?? null,
+    outcome_sub_kegiatan: r.outcome_sub_kegiatan ?? null,
+    indikator: r.indikator ?? '',
+    satuan: r.satuan ?? '',
+    target_tahunan: r.target_tahunan ?? '0',
+  }))
+  const unit = units.find(u => u.nama_unit === namaUnit)
+  if (!unit) return { unitLevel: null, milikUnit: new Set(), raRows }
+  const rowsPj: BarisPjHierarki[] = rows.map(r => ({
+    id: Number(r.id), level: r.level as BarisPjHierarki['level'],
+    program: r.program ?? '', kegiatan: r.kegiatan ?? null, sub_kegiatan: r.sub_kegiatan ?? null,
+    tujuan: r.tujuan ?? null, sasaran: r.sasaran ?? null,
+    induk_indikator_id: r.induk_indikator_id == null ? null : Number(r.induk_indikator_id),
+    pj_id: r.pj_id == null ? null : Number(r.pj_id),
+  }))
+  const milikUnit = new Set(idBarisMilikUnit({
+    rows: rowsPj, pj: pjMaster, units, unit_terpilih: unit.nama_unit, pejabat,
+  }))
+  return { unitLevel: unit.level, milikUnit, raRows }
 }
 
 function headerDariPejabat(p1: PkPejabat | null, p2: PkPejabat | null, unitKedua: string | null) {
