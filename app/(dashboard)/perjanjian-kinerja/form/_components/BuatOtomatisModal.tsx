@@ -11,7 +11,7 @@ import { fetchJson } from '@/lib/shared/api'
 import { fmtRp } from '../../_utils/pk-format'
 import type { PkJenis, PkUnitKerja } from '../../_utils/pk-types'
 import {
-  PENERIMA_BLUD_DENGAN, porsiBludEntitas, susunDrafPk,
+  PENERIMA_BLUD_DENGAN, deteksiBludOtomatis, porsiBludEntitas, susunDrafPk,
   type DrafBuatOtomatis, type PratinjauBuatOtomatis,
 } from '@/lib/pk/buat-otomatis'
 import {
@@ -39,6 +39,9 @@ export default function BuatOtomatisModal({
   const [memuat, setMemuat] = useState(false)
   const [ikut, setIkut] = useState<Set<number>>(() => new Set())
   const [penerima, setPenerima] = useState('')
+  const [caraBlud, setCaraBlud] = useState<'otomatis' | 'manual'>('otomatis')
+  /** null = semua entitas dicentang; Set = pilihan sebagian (checklist). */
+  const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(null)
   const [versiKey, setVersiKey] = useState('')
   const seqRef = useRef(0)
 
@@ -112,10 +115,12 @@ export default function BuatOtomatisModal({
     if (mode === 'baru') {
       setIkut(new Set())
       setPenerima(baru.penerimaBludBawaan ?? '')
+      setCaraBlud('otomatis')
     } else {
       setIkut(prev => new Set([...prev].filter(id =>
         baru.klasifikasi.some(k => k.renaksi_id === id && k.status === 'perlu_dicek'))))
     }
+    setPilihSebagian(null)
   }
 
   function handleUnitChange(v: string) {
@@ -124,6 +129,8 @@ export default function BuatOtomatisModal({
     setGalat(null)
     setIkut(new Set())
     setPenerima('')
+    setCaraBlud('otomatis')
+    setPilihSebagian(null)
     setVersiKey('')
   }
 
@@ -135,12 +142,18 @@ export default function BuatOtomatisModal({
   }
 
   function toggleIkut(renaksiId: number) {
+    const k = pratinjau?.klasifikasi.find(x => x.renaksi_id === renaksiId)
+    const akanDicentang = !ikut.has(renaksiId)
     setIkut(prev => {
       const next = new Set(prev)
       if (next.has(renaksiId)) next.delete(renaksiId)
       else next.add(renaksiId)
       return next
     })
+    // Entitas yang baru dicentang lewat "Perlu dicek" ikut terpilih di checklist.
+    if (akanDicentang && k && pilihSebagian) {
+      setPilihSebagian(baru => baru ? new Set([...baru, k.entitas_key]) : baru)
+    }
   }
 
   const entitasLevel = useMemo(() => {
@@ -164,6 +177,41 @@ export default function BuatOtomatisModal({
     [pratinjau],
   )
 
+  const entitasKandidat = useMemo(() => {
+    if (!pratinjau) return []
+    const peta = new Map<string, { key: string; nama: string; sumberBlud: boolean }>()
+    for (const e of entitasLevel) peta.set(e.key, { key: e.key, nama: e.nama, sumberBlud: false })
+    for (const e of entitasBlud) {
+      const ada = peta.get(e.key)
+      if (ada) ada.sumberBlud = true
+      else peta.set(e.key, { key: e.key, nama: e.nama, sumberBlud: true })
+    }
+    return [...peta.values()]
+  }, [pratinjau, entitasLevel, entitasBlud])
+
+  const kunciTerpilih = useMemo(() => {
+    if (pilihSebagian == null) return new Set(entitasKandidat.map(e => e.key))
+    return new Set(entitasKandidat.filter(e => pilihSebagian.has(e.key)).map(e => e.key))
+  }, [entitasKandidat, pilihSebagian])
+
+  const semuaTerpilih = entitasKandidat.length > 0 && kunciTerpilih.size === entitasKandidat.length
+
+  function toggleEntitas(key: string) {
+    const dasar = new Set(kunciTerpilih)
+    if (dasar.has(key)) dasar.delete(key)
+    else dasar.add(key)
+    setPilihSebagian(entitasKandidat.every(e => dasar.has(e.key)) ? null : dasar)
+  }
+
+  function pilihSemuaEntitas(centang: boolean) {
+    setPilihSebagian(centang ? null : new Set())
+  }
+
+  const deteksiBludAuto = useMemo(() => {
+    if (!pratinjau || caraBlud !== 'otomatis') return null
+    return deteksiBludOtomatis(pratinjau, kunciTerpilih)
+  }, [pratinjau, caraBlud, kunciTerpilih])
+
   const penerimaEfektif = useMemo(() => {
     if (penerima === PENERIMA_BLUD_DENGAN) return PENERIMA_BLUD_DENGAN
     const cocok = entitasLevel.find(e => e.key === penerima || e.nama === penerima)
@@ -174,9 +222,11 @@ export default function BuatOtomatisModal({
     if (!pratinjau) return null
     return susunDrafPk(pratinjau, {
       ikut_perlu_dicek: ikut,
-      penerima_blud: penerimaEfektif || null,
+      penerima_blud: caraBlud === 'manual' ? (penerimaEfektif || null) : null,
+      entitas_dipilih: caraBlud === 'otomatis' ? kunciTerpilih : null,
+      blud_otomatis: caraBlud === 'otomatis',
     })
-  }, [pratinjau, ikut, penerimaEfektif])
+  }, [pratinjau, ikut, penerimaEfektif, caraBlud, kunciTerpilih])
 
   const perluDicek = useMemo(
     () => (pratinjau ? pratinjau.klasifikasi.filter(k => k.status === 'perlu_dicek') : []),
@@ -301,7 +351,93 @@ export default function BuatOtomatisModal({
                 </div>
               </div>
 
-              {(entitasLevel.length > 0 || entitasBlud.length > 0) && (
+              <div style={{
+                display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap',
+                padding: '7px 9px', borderRadius: 8, border: `1px solid ${c.border}`,
+              }}>
+                <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head }}>CARA ISI BLUD</span>
+                <button type="button" onClick={() => setCaraBlud('otomatis')}
+                  aria-pressed={caraBlud === 'otomatis'}
+                  style={{
+                    padding: '5px 9px', borderRadius: 6, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12,
+                    fontWeight: 700, border: `1px solid ${c.border}`,
+                    background: caraBlud === 'otomatis' ? 'rgba(139,92,246,.18)' : 'transparent',
+                    color: c.text,
+                  }}>
+                  Otomatis (checklist)
+                </button>
+                <button type="button" onClick={() => setCaraBlud('manual')}
+                  aria-pressed={caraBlud === 'manual'}
+                  style={{
+                    padding: '5px 9px', borderRadius: 6, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12,
+                    fontWeight: 700, border: `1px solid ${c.border}`,
+                    background: caraBlud === 'manual' ? 'rgba(139,92,246,.18)' : 'transparent',
+                    color: c.text,
+                  }}>
+                  Manual (pilih penerima)
+                </button>
+                <span style={{ fontSize: 11.5, color: c.sub }}>
+                  {caraBlud === 'otomatis'
+                    ? 'BLUD dideteksi dari unit/atasan di Master Unit dan entitas Renaksi bersumber BLUD.'
+                    : 'Versi manual: pilih Tanpa BLUD, Dengan BLUD, atau satu entitas penerima.'}
+                </span>
+              </div>
+
+              {caraBlud === 'otomatis' && (
+                <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head, marginBottom: 6 }}>
+                    PILIH ENTITAS — centang semua atau sebagian
+                  </div>
+                  {entitasKandidat.length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: c.sub }}>
+                      Belum ada entitas yang bisa dibuat dari Renaksi + Master Sasaran untuk unit ini.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: c.text }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                        <input type="checkbox" checked={semuaTerpilih}
+                          onChange={e => pilihSemuaEntitas(e.target.checked)} />
+                        Pilih semua ({entitasKandidat.length} entitas) · {kunciTerpilih.size} dipilih
+                      </label>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginLeft: 20 }}>
+                        {entitasKandidat.map(e => (
+                          <label key={e.key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input type="checkbox" checked={kunciTerpilih.has(e.key)}
+                              onChange={() => toggleEntitas(e.key)} />
+                            {e.nama}
+                            {e.sumberBlud && <span style={{ color: c.sub, fontSize: 11.5 }}>sumber BLUD</span>}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {deteksiBludAuto && (
+                    <div style={{ marginTop: 7, paddingTop: 7, borderTop: `1px solid ${c.border}`, fontSize: 12.5, color: c.text, lineHeight: 1.55 }}>
+                      <b style={{ color: c.head }}>BLUD otomatis:</b>{' '}
+                      {deteksiBludAuto.mode === 'penerima' ? (
+                        <span>menempel ke entitas bersumber BLUD yang dicentang.</span>
+                      ) : deteksiBludAuto.mode === 'dengan_blud' ? (
+                        <span>
+                          Dengan BLUD — porsi {fmtRp(pratinjau.blud.total)} masuk otomatis bila tepat satu entitas dicentang.
+                          {kunciTerpilih.size > 1 ? ' Bila lebih dari satu, centang satu entitas atau pakai cara Manual.' : ''}
+                        </span>
+                      ) : deteksiBludAuto.sumber_blud_tidak_terpakai ? (
+                        <span>entitas bersumber BLUD tidak dicentang atau tidak bisa dibuat — porsi BLUD tidak dipindahkan ke entitas lain.</span>
+                      ) : (
+                        <span>tidak ada BLUD — {pratinjau.blud.label}.</span>
+                      )}
+                      {deteksiBludAuto.mode === 'penerima' && deteksiBludAuto.porsi.map(e => (
+                        <div key={e.key} style={{ marginLeft: 12, color: c.sub }}>
+                          <b style={{ color: c.text }}>{e.nama}</b>{' · '}
+                          {e.nominal_blud > 0 ? fmtRp(e.nominal_blud) : 'porsi BLUD belum tersedia'}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {caraBlud === 'manual' && (entitasLevel.length > 0 || entitasBlud.length > 0) && (
                 <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
                   <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head, marginBottom: 6 }}>
                     PENERIMA PORSI BLUD (satu entitas level unit)
@@ -440,7 +576,8 @@ export default function BuatOtomatisModal({
         }}>
           <PrimaButton variant="ghost" onClick={onClose}>Batal</PrimaButton>
           <PrimaButton variant="purple" iconLeft={<Sparkles size={14} />}
-            onClick={terapkan} disabled={!draf || !pratinjau || memuat}>
+            onClick={terapkan}
+            disabled={!draf || !pratinjau || memuat || (caraBlud === 'otomatis' && kunciTerpilih.size === 0)}>
             Terapkan ke form
           </PrimaButton>
         </div>

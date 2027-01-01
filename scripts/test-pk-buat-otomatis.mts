@@ -14,7 +14,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
 {
   const {
     kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
-    entitasSumberBlud, PENERIMA_BLUD_DENGAN, porsiBludEntitas,
+    entitasSumberBlud, PENERIMA_BLUD_DENGAN, porsiBludEntitas, deteksiBludOtomatis,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -1055,6 +1055,137 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && !drafBludTanpaSasaran.anggaran.some(a => a.uraian === 'Program BLUD 2')
     && drafBludTanpaSasaran.dilewati.some(d => d.renaksi_id === 40 && /tidak punya sasaran/i.test(d.alasan)),
     JSON.stringify({ porsi: porsiBludTanpaSasaran, draf: drafBludTanpaSasaran }))
+
+  // ── §8: checklist semua/sebagian + BLUD otomatis ──
+  const drafSebagian = susunDrafPk(pratinjauDua, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kA]), blud_otomatis: false,
+  })
+  ok('A42 checklist sebagian: entitas yang tidak dicentang tidak masuk lampiran/anggaran dan dilaporkan dilewati',
+    drafSebagian.lampiran.length === 1 && drafSebagian.lampiran[0]?.uraian === 'Program A'
+    && drafSebagian.anggaran.length === 1 && drafSebagian.anggaran[0]?.uraian === 'Program A'
+    && drafSebagian.dilewati.some(d => d.renaksi_id === 30 && /dicentang/i.test(d.alasan)),
+    JSON.stringify(drafSebagian))
+
+  const deteksiTanpaBludTerpilih = deteksiBludOtomatis(pratinjauBlud, new Set([kA]))
+  ok('A43 unit punya entitas bersumber BLUD tetapi tidak dicentang → tidak fallback ke entitas lain',
+    deteksiTanpaBludTerpilih.mode === 'tanpa' && deteksiTanpaBludTerpilih.sumber_blud_tidak_terpakai === true,
+    JSON.stringify(deteksiTanpaBludTerpilih))
+  const drafAutoTanpaBludTerpilih = susunDrafPk(pratinjauBlud, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kA]), blud_otomatis: true,
+  })
+  ok('A43a BLUD tidak dipindahkan ke entitas non-BLUD yang dicentang saat entitas bersumber BLUD tidak dicentang',
+    drafAutoTanpaBludTerpilih.lampiran.length === 1 && drafAutoTanpaBludTerpilih.lampiran[0]?.uraian === 'Program A'
+    && drafAutoTanpaBludTerpilih.anggaran.length === 1
+    && drafAutoTanpaBludTerpilih.anggaran[0]?.uraian === 'Program A'
+    && drafAutoTanpaBludTerpilih.anggaran[0]?.keterangan_sumber === 'APBD'
+    && drafAutoTanpaBludTerpilih.anggaran[0]?.nominal === 1000
+    && drafAutoTanpaBludTerpilih.anggaran[0]?.auto_filled_from_blud === false
+    && drafAutoTanpaBludTerpilih.peringatan.some(p => /bersumber dana BLUD/i.test(p) && /tidak dicentang/i.test(p)),
+    JSON.stringify(drafAutoTanpaBludTerpilih))
+
+  const deteksiPenerima = deteksiBludOtomatis(pratinjauBlud, new Set([kBlud]))
+  ok('A44 deteksi otomatis entitas bersumber BLUD terpilih → menempel ke entitas itu (penerima entitas)',
+    deteksiPenerima.mode === 'penerima' && deteksiPenerima.kunci_penerima.includes(kBlud)
+    && !deteksiPenerima.kunci_penerima.includes(kA), JSON.stringify(deteksiPenerima))
+  const drafAutoPenerima = susunDrafPk(pratinjauBlud, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kBlud]), blud_otomatis: true,
+  })
+  ok('A44a BLUD otomatis pada entitas bersumber BLUD memakai total DPA unit utuh ke entitas terpilih',
+    drafAutoPenerima.lampiran.some(l => l.uraian === 'Outcome Program BLUD')
+    && !drafAutoPenerima.lampiran.some(l => l.uraian === 'Program A')
+    && drafAutoPenerima.anggaran.length === 1
+    && drafAutoPenerima.anggaran[0]?.uraian === 'Program BLUD'
+    && drafAutoPenerima.anggaran[0]?.keterangan_sumber === 'BLUD'
+    && drafAutoPenerima.anggaran[0]?.nominal === 800
+    && drafAutoPenerima.dilewati.some(d => d.renaksi_id === 12 && /dicentang/i.test(d.alasan)),
+    JSON.stringify(drafAutoPenerima))
+
+  // Fallback tanpa sumber BLUD Renaksi dengan dua entitas terpilih: porsi dibagi sebanding pagu Renaksi.
+  const kC = kunciEntitasBaris('program', { program: 'Program C' })
+  const sasaranC = {
+    program: 'Program C', indikator_program: 'Indikator Program C', target_program: '100', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+  }
+  const pratinjauFallbackDua = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 60, entitas_key: kC, level: 'program' as const, level_pk: 'program' as const, nama: 'Program C', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: [
+      ra(10, 'sub-kegiatan', { kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A', pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }] }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+      ra(60, 'program', { program: 'Program C', sasaran: 'Sasaran C', indikator: 'Indikator Program C' }),
+      ra(62, 'kegiatan', { program: 'Program C', kegiatan: 'Kegiatan C', sasaran: 'Sasaran C' }),
+      ra(61, 'sub-kegiatan', { program: 'Program C', kegiatan: 'Kegiatan C', sub_kegiatan: 'Sub C', pagu_rincian: [{ sumber: 'APBD', pagu: 3000, pagu_perubahan: null }] }),
+    ],
+    masterProgram: [
+      { program: 'Program A', kegiatan: null, subkegiatan: null, level: 'program' as const },
+      { program: 'Program C', kegiatan: 'Kegiatan C', subkegiatan: 'Sub C', level: 'subkegiatan' as const },
+      { program: 'Program C', kegiatan: 'Kegiatan C', subkegiatan: null, level: 'kegiatan' as const },
+      { program: 'Program C', kegiatan: null, subkegiatan: null, level: 'program' as const },
+    ],
+    masterSasaran: [
+      { program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%', kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null, subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null },
+      sasaranC,
+    ],
+    blud: { ...bludOk, status: 'OK' as const, total: 800 },
+    penerimaBludBawaan: null,
+  })
+  const deteksiFallbackDua = deteksiBludOtomatis(pratinjauFallbackDua, new Set([kA, kC]))
+  const drafFallbackDua = susunDrafPk(pratinjauFallbackDua, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kA, kC]), blud_otomatis: true,
+  })
+  ok('A45 fallback Dengan BLUD otomatis beberapa entitas tidak membagi nominal secara kira-kira: BLUD tidak masuk, muncul peringatan pilih satu entitas/Manual',
+    deteksiFallbackDua.mode === 'dengan_blud'
+    && drafFallbackDua.anggaran.find(a => a.uraian === 'Program A')?.nominal === 1000
+    && drafFallbackDua.anggaran.find(a => a.uraian === 'Program A')?.keterangan_sumber === 'APBD'
+    && drafFallbackDua.anggaran.find(a => a.uraian === 'Program C')?.nominal === 3000
+    && drafFallbackDua.anggaran.find(a => a.uraian === 'Program C')?.keterangan_sumber === 'APBD'
+    && drafFallbackDua.anggaran.every(a => !a.auto_filled_from_blud)
+    && drafFallbackDua.peringatan.some(p => /tidak ada entitas Renaksi bersumber dana BLUD/i.test(p)
+      && /satu entitas|Manual/i.test(p)),
+    JSON.stringify({ deteksi: deteksiFallbackDua, draf: drafFallbackDua }))
+  const drafFallbackSatuDariDua = susunDrafPk(pratinjauFallbackDua, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kA]), blud_otomatis: true,
+  })
+  ok('A45a fallback Dengan BLUD otomatis dengan tepat satu entitas dicentang: seluruh porsi DPA unit masuk ke entitas itu',
+    drafFallbackSatuDariDua.anggaran.length === 1
+    && drafFallbackSatuDariDua.anggaran[0]?.uraian === 'Program A'
+    && drafFallbackSatuDariDua.anggaran[0]?.keterangan_sumber === 'APBD & BLUD'
+    && drafFallbackSatuDariDua.anggaran[0]?.nominal === 1800
+    && drafFallbackSatuDariDua.anggaran[0]?.auto_filled_from_blud === true
+    && !drafFallbackSatuDariDua.peringatan.some(p => /tidak ada entitas Renaksi bersumber dana BLUD/i.test(p)),
+    JSON.stringify(drafFallbackSatuDariDua))
+
+  const pratinjauTanpaBludAuto = pratinjauDasar({
+    renaksi: [
+      ra(10, 'sub-kegiatan', { kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A', pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }] }),
+      ra(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      ra(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+    blud: { ...bludOk, status: 'BELUM_DIPETAKAN' as const, total: 0, label: 'Belum dipetakan' },
+  })
+  const deteksiTanpa = deteksiBludOtomatis(pratinjauTanpaBludAuto, new Set([kA]))
+  const drafTanpaBludAuto = susunDrafPk(pratinjauTanpaBludAuto, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kA]), blud_otomatis: true,
+  })
+  ok('A46 otomatis tanpa porsi DPA BLUD → tanpa BLUD, angka non-BLUD tetap dipakai',
+    deteksiTanpa.mode === 'tanpa'
+    && drafTanpaBludAuto.anggaran.length === 1
+    && drafTanpaBludAuto.anggaran[0]?.keterangan_sumber === 'APBD'
+    && drafTanpaBludAuto.anggaran[0]?.nominal === 1000
+    && drafTanpaBludAuto.anggaran[0]?.auto_filled_from_blud === false,
+    JSON.stringify({ deteksi: deteksiTanpa, anggaran: drafTanpaBludAuto.anggaran }))
+  ok('A47 checklist kosong → mode BLUD otomatis tanpa',
+    deteksiBludOtomatis(pratinjauBlud, new Set<string>()).mode === 'tanpa')
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -1129,6 +1260,17 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     && /porsiBludEntitas\(pratinjau\)/.test(modalSrc) && /entitasBlud/.test(modalSrc)
     && /entitasLevel\.length > 0 \|\| entitasBlud\.length > 0/.test(modalSrc)
     && /fmtRp\(e\.nominal_blud\)/.test(modalSrc))
+
+  ok('C9 modal menyediakan checklist semua/sebagian entitas sebelum generate',
+    /Pilih semua|Semua entitas|centang semua/i.test(modalSrc)
+    && /type="checkbox"/.test(modalSrc) && /entitas_dipilih/.test(modalSrc)
+    && /pilihSebagian|entitasDipilih/.test(modalSrc))
+  ok('C10 modal memakai deteksi BLUD otomatis + fallback Dengan BLUD, mode manual tetap ada',
+    /deteksiBludOtomatis/.test(modalSrc) && /blud_otomatis/.test(modalSrc)
+    && /mode.*otomatis|otomatis.*manual/i.test(modalSrc)
+    && /PENERIMA_BLUD_DENGAN/.test(modalSrc) && /Tanpa BLUD/.test(modalSrc))
+  ok('C11 modal menjelaskan BLUD yang tidak dicentang tidak dipindahkan ke entitas lain',
+    /sumber_blud_tidak_terpakai/.test(modalSrc))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

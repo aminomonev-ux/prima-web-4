@@ -116,7 +116,7 @@ const c = await mysql.createConnection({ allowPublicKeyRetrieval: true,
 const bersih = async () => {
   await c.query('DELETE FROM dpa_blud WHERE tahun_anggaran = ?', [TAHUN])
   await c.query('DELETE FROM pergeseran_dpa WHERE tahun_anggaran = ?', [TAHUN])
-  await c.query("DELETE FROM pk_unit_kerja WHERE nama_unit LIKE 'UJI NB %'")
+  await c.query("DELETE FROM pk_unit_kerja WHERE nama_unit LIKE 'UJI NB %' OR nama_unit LIKE 'Plt. UJI NB %'")
 }
 await bersih()
 try {
@@ -133,7 +133,7 @@ try {
      (?, '2077-03-15', '2077-03-01', 'Belanja', 400, 400, NULL, 'GRANDMASTER', 'R', NULL, 1),
      (?, '2077-03-15', '2077-03-01', 'Obat', 150, 120, 'UJI NB Kasi', 'CHILD', 'A', 'R', 2),
      (?, '2077-03-15', '2077-03-01', 'ATK', 250, 280, 'UJI NB PJ Lain', 'CHILD', 'B', 'R', 3)`, [TAHUN, TAHUN, TAHUN])
-  await c.query(`INSERT INTO pk_unit_kerja (nama_unit, level) VALUES ('UJI NB Kabid', 'kegiatan'), ('UJI NB Kasi', 'subkegiatan'), ('UJI NB Kosong', 'kegiatan')`)
+  await c.query(`INSERT INTO pk_unit_kerja (nama_unit, level, atasan_default) VALUES ('UJI NB Kabid', 'kegiatan', NULL), ('UJI NB Induk', 'kegiatan', NULL), ('UJI NB Kasi', 'subkegiatan', 'UJI NB Induk'), ('UJI NB Kosong', 'kegiatan', NULL), ('UJI NB Anak', 'kegiatan', 'UJI NB Kabid'), ('Plt. UJI NB Kabid', 'kegiatan', NULL)`)
   await c.query(`INSERT INTO pk_unit_kerja_blud_pj (unit_pk, blud_pj_label) VALUES ('UJI NB Kabid', 'UJI NB KASI'), ('UJI NB Kabid', 'UJI NB PJ Lain'), ('UJI NB Kabid', 'UJI NB Salah Eja')`)
 
   const v = await pilihanVersiBlud(TAHUN)
@@ -151,10 +151,19 @@ try {
   ok('D8 versi yang tidak ada', (await nominalBludUnit('UJI NB Kabid', TAHUN, 'dpa', '2077-02-02')).status === 'VERSI_TIDAK_ADA')
   ok('D9 unit tak dikenal', (await nominalBludUnit('UJI NB Hantu', TAHUN, 'dpa', '2077-03-01')).status === 'UNIT_TIDAK_DIKENAL')
   ok('D10 tahun lain tidak ikut terbaca', (await nominalBludUnit('UJI NB Kabid', TAHUN - 1, 'dpa', '2077-03-01')).status === 'VERSI_TIDAK_ADA')
+  const hAnak = await nominalBludUnit('UJI NB Anak', TAHUN, 'dpa', '2077-03-01')
+  ok('D12 unit tanpa peta BLUD sendiri TIDAK mengambil total peta atasan',
+    hAnak.status === 'BELUM_DIPETAKAN', JSON.stringify(hAnak))
+  const hInduk = await nominalBludUnit('UJI NB Induk', TAHUN, 'dpa', '2077-03-01')
+  ok('D12a unit tanpa peta sendiri memakai peta unit bawahannya, bukan peta atasan',
+    hInduk.status === 'OK' && hInduk.total === 150, JSON.stringify(hInduk))
+  const hAlias = await nominalBludUnit('Plt. UJI NB Kabid', TAHUN, 'dpa', '2077-03-01')
+  ok('D12b unit Plt. memakai peta unit definitif yang sama (kunciUnit), tetap porsi unit itu',
+    hAlias.status === 'OK' && hAlias.total === 400, JSON.stringify(hAlias))
 } finally {
   await bersih()
   const [s] = await c.query(`SELECT (SELECT COUNT(*) FROM dpa_blud WHERE tahun_anggaran = ?) + (SELECT COUNT(*) FROM pergeseran_dpa WHERE tahun_anggaran = ?)
-    + (SELECT COUNT(*) FROM pk_unit_kerja WHERE nama_unit LIKE 'UJI NB %') + (SELECT COUNT(*) FROM pk_unit_kerja_blud_pj WHERE unit_pk LIKE 'UJI NB %') AS n`, [TAHUN, TAHUN]) as unknown as [Array<{ n: number }>]
+    + (SELECT COUNT(*) FROM pk_unit_kerja WHERE nama_unit LIKE 'UJI NB %' OR nama_unit LIKE 'Plt. UJI NB %') + (SELECT COUNT(*) FROM pk_unit_kerja_blud_pj WHERE unit_pk LIKE 'UJI NB %' OR unit_pk LIKE 'Plt. UJI NB %') AS n`, [TAHUN, TAHUN]) as unknown as [Array<{ n: number }>]
   ok('D11 kotak pasir bersih kembali', Number(s[0].n) === 0)
   await c.end()
 }

@@ -221,3 +221,49 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
    lampiran dan anggaran (kekhususan RS; satu sub-kegiatan BLUD tidak dibagi rata ke semua sub bidang),
    dengan nominal BLUD dari Rekap PJ BLUD versi terpilih (31 Des 2026: bukan pagu BLUD Renaksi).
 5. Baris "Perlu dicek" bawaan tidak ikut; pengguna yang mencentang.
+
+## 8. Pilih semua/sebagian (checklist) dan BLUD otomatis
+
+Status: **DIKERJAKAN 1 Jan 2027** — modul murni `lib/pk/buat-otomatis.ts` (`deteksiBludOtomatis`,
+`porsiBludEntitas` dengan filter `kunci_terpilih`, `susunDrafPk` dengan `entitas_dipilih` dan
+`blud_otomatis`), `lib/data/pk-blud-nominal.ts` (fallback peta BLUD atasan), dan modal
+`BuatOtomatisModal.tsx` (sakelar **Otomatis (checklist)** / **Manual (pilih penerima)**). Versi
+manual "Buat otomatis" yang sekarang (radio Tanpa BLUD / Dengan BLUD / penerima entitas)
+**tetap ada**; ini tambahan alur baru, bukan pengganti.
+
+Catatan implementasi: fallback "Dengan BLUD" hanya dipakai bila unit **tidak punya entitas Renaksi
+bersumber BLUD** di level unit tersebut dan porsinya tidak dibagi secara kira-kira. Porsi DPA unit
+masuk otomatis hanya bila tepat satu entitas yang bisa dibuat; bila lebih dari satu, BLUD tidak
+masuk dan pengguna diminta mencentang satu entitas atau memakai cara Manual. Bila unit punya
+entitas bersumber BLUD tetapi entitas itu tidak dicentang, porsinya tidak dipindahkan ke entitas
+non-BLUD; pratinjau memberi peringatan. Lookup peta BLUD juga dibatasi: unit memakai mapping
+sendiri, alias `kunciUnit` yang sama (mis. Plt.), label di peta atasan yang cocok dengan nama unit,
+atau peta unit bawahannya — tidak pernah mengambil seluruh total peta atasan.
+
+### 8.1 Pilihan sebelum generate: semua atau sebagian
+
+1. Pratinjau menampilkan daftar entitas yang bisa dibuat (program/kegiatan/sub kegiatan sesuai level
+   unit) dalam bentuk **checklist**. Pengguna memilih **Semua** atau **Beberapa** — hanya entitas
+   yang dicentang yang masuk ke lampiran, anggaran, dan diterapkan ke form.
+2. Pilihan ini dipakai bersama lampiran/anggaran yang sudah ada; "Perlu dicek" tetap centang
+   terpisah seperti §5.3. Entitas yang tidak dicentang tidak dihapus dari pratinjau, hanya tidak
+   ikut diterapkan.
+
+### 8.2 Deteksi BLUD otomatis (tanpa radio manual)
+
+1. **Cocokkan unit ke Rekap PJ BLUD versi terpilih.** Nama unit PK (atau unit atasan yang sudah
+   dipetakan di Master Unit — `pk_unit_kerja_blud_pj`, kolom "BLUD PJ" di Master Unit) dicocokkan ke
+   peta unit → label PJ BLUD. Untuk level sub kegiatan, label = nama unit itu sendiri. Bila unit
+   tidak ada di peta/rekap atau porsi unit Rp 0 → unit tidak dapat BLUD.
+2. **Unit punya sumber BLUD di Renaksi.** Bila entitas yang dicentang punya baris Renaksi bersumber
+   dana `BLUD` (program/kegiatan/sub kegiatan, termasuk lewat induk seperti kasubbag atasannya yang
+   PJ-nya sudah dipetakan di Master Unit dan cocok dengan sasaran), BLUD otomatis menempel ke
+   entitas itu sebagai **penerima entitas** (sama dengan memilih entitas penerima BLUD manual).
+3. **Unit ada di Rekap PJ BLUD tetapi Renaksi tidak punya sumber BLUD.** Bila tidak ada entitas
+   bersumber BLUD di Renaksi tetapi unit ada di Rekap PJ BLUD dengan porsi > 0, otomatis memakai
+   mode **"Dengan BLUD"**: porsi DPA unit dipakai untuk entitas yang dipilih, tanpa perlu klik radio.
+4. **Nominal tetap dari DPA BLUD**, yaitu porsi unit pada Rekap PJ BLUD versi DPA/Pergeseran
+   terpilih ("Total BLUD versi ini") — bukan pagu BLUD Renaksi. Bila ada beberapa entitas
+   bersumber BLUD, porsi dibagi sebanding pagu BLUD Renaksi masing-masing seperti aturan sekarang
+   (`porsiBludEntitas`), jumlah selalu sama dengan porsi unit. Bila versi belum ada/unit belum
+   dipetakan, muncul peringatan dan angka Renaksi BLUD tidak dipakai pengganti.

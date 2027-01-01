@@ -545,7 +545,10 @@ export function entitasSumberBlud(
  * dilewati tidak ikut pembagian supaya porsi unit tidak hilang. Bila versi belum ada atau unit
  * belum dipetakan, semua porsi 0 supaya pagu Renaksi tidak lolos diam-diam.
  */
-export function porsiBludEntitas(pratinjau: PratinjauBuatOtomatis): EntitasSumberBlud[] {
+export function porsiBludEntitas(
+  pratinjau: PratinjauBuatOtomatis,
+  opsiPilih: { kunci_terpilih?: ReadonlySet<string> | null } = {},
+): EntitasSumberBlud[] {
   const { level: levelPk, renaksi, blud } = pratinjau
   const semua = entitasSumberBlud(renaksi, levelPk)
   if (semua.length === 0) return []
@@ -555,8 +558,10 @@ export function porsiBludEntitas(pratinjau: PratinjauBuatOtomatis): EntitasSumbe
   const opsi = pilihanSasaran(pratinjau.masterSasaran as readonly BarisMasterSasaran[], levelPk)
   const peta = petaOutcome(renaksi)
   const renaksiById = new Map(renaksi.map(r => [Number(r.id), r]))
+  const kunciTerpilih = opsiPilih.kunci_terpilih
   const terpakai = semua.filter(e => {
     if (hilang.has(e.key)) return false
+    if (kunciTerpilih && !kunciTerpilih.has(e.key)) return false
     const rows = pratinjau.klasifikasi
       .filter(k => k.entitas_key === e.key)
       .map(k => renaksiById.get(Number(k.renaksi_id)))
@@ -575,6 +580,44 @@ export function porsiBludEntitas(pratinjau: PratinjauBuatOtomatis): EntitasSumbe
     sisa -= p
     return { ...e, nominal_blud: p }
   })
+}
+
+export type ModeBludOtomatis = 'tanpa' | 'penerima' | 'dengan_blud'
+
+export interface DeteksiBludOtomatis {
+  /** penerima = menempel ke entitas Renaksi bersumber BLUD; dengan_blud = fallback ke entitas dicentang. */
+  mode: ModeBludOtomatis
+  kunci_penerima: string[]
+  porsi: EntitasSumberBlud[]
+  /** true bila unit punya entitas Renaksi bersumber BLUD, tetapi tidak ada yang masuk pilihan. */
+  sumber_blud_tidak_terpakai?: boolean
+}
+
+/**
+ * Deteksi BLUD otomatis dari unit (porsi DPA/Pergeseran di `pratinjau.blud`) dan entitas Renaksi
+ * bersumber BLUD yang dicentang. Bila tidak ada sumber BLUD di Renaksi tetapi unit punya porsi
+ * Rekap PJ BLUD, fallback "Dengan BLUD" hanya diberikan bila tepat satu entitas bisa dibuat.
+ */
+export function deteksiBludOtomatis(
+  pratinjau: PratinjauBuatOtomatis,
+  kunciTerpilih?: ReadonlySet<string> | null,
+): DeteksiBludOtomatis {
+  const adaSumberBlud = entitasSumberBlud(pratinjau.renaksi, pratinjau.level).length > 0
+  const tanpa = (tidakTerpakai: boolean): DeteksiBludOtomatis => ({
+    mode: 'tanpa', kunci_penerima: [], porsi: [],
+    ...(tidakTerpakai ? { sumber_blud_tidak_terpakai: true } : {}),
+  })
+  if (kunciTerpilih && kunciTerpilih.size === 0) return tanpa(adaSumberBlud)
+  const porsi = porsiBludEntitas(pratinjau, { kunci_terpilih: kunciTerpilih ?? null })
+  if (porsi.length > 0) {
+    return { mode: 'penerima', kunci_penerima: porsi.map(e => e.key), porsi }
+  }
+  // Unit sudah punya sumber BLUD di Renaksi: jangan pindahkan porsinya ke entitas non-BLUD.
+  if (adaSumberBlud) return tanpa(true)
+  if (pratinjau.blud.status === 'OK' && pratinjau.blud.total > 0) {
+    return { mode: 'dengan_blud', kunci_penerima: [], porsi: [] }
+  }
+  return tanpa(false)
 }
 
 function cocokOpsiEntitas(
@@ -638,24 +681,39 @@ const alasanDilewati = (k: BarisKlasifikasi): string => {
 
 export function susunDrafPk(
   pratinjau: PratinjauBuatOtomatis,
-  pilihan: { ikut_perlu_dicek: ReadonlySet<number>; penerima_blud: string | null },
+  pilihan: {
+    ikut_perlu_dicek: ReadonlySet<number>
+    penerima_blud: string | null
+    /** Checklist semua/sebagian; null/undefined = semua entitas. */
+    entitas_dipilih?: ReadonlySet<string> | null
+    /** true = deteksi BLUD otomatis, abaikan pilihan.penerima_blud. */
+    blud_otomatis?: boolean
+  },
 ): DrafBuatOtomatis {
   const levelPk = pratinjau.level
   const peringatan = [...pratinjau.peringatan]
   const dilewati: { renaksi_id: number; alasan: string }[] = []
   let lampiran: LampiranDraf[] = []
   const anggaran: AnggaranDraf[] = []
-  const denganBlud = pilihan.penerima_blud === PENERIMA_BLUD_DENGAN
+  const otomatis = !!pilihan.blud_otomatis
+  const kunciDipilih = pilihan.entitas_dipilih ?? null
+  const deteksi = otomatis ? deteksiBludOtomatis(pratinjau, kunciDipilih) : null
+  const denganBlud = otomatis ? deteksi?.mode === 'penerima' : pilihan.penerima_blud === PENERIMA_BLUD_DENGAN
+  const fallbackBlud = otomatis && deteksi?.mode === 'dengan_blud'
+  const pilihPenerimaManual = !otomatis && !!pilihan.penerima_blud
   const daftarBlud = denganBlud ? entitasSumberBlud(pratinjau.renaksi, levelPk) : []
-  const entitasBlud = denganBlud ? porsiBludEntitas(pratinjau) : []
-  const lewatBludByKey = new Set(daftarBlud.map(e => e.key))
+  const entitasBlud = denganBlud
+    ? porsiBludEntitas(pratinjau, { kunci_terpilih: otomatis ? kunciDipilih : null })
+    : []
+  const lewatBludByKey = new Set((otomatis ? entitasBlud : daftarBlud).map(e => e.key))
   const porsiByKey = new Map(entitasBlud.map(e => [e.key, e.nominal_blud]))
   const bludSiap = pratinjau.blud.status === 'OK' && pratinjau.blud.total > 0
 
-  if ((!denganBlud || daftarBlud.length > 0) && !bludSiap) {
+  const bludDiminta = denganBlud || fallbackBlud || pilihPenerimaManual
+  if (bludDiminta && (!denganBlud || daftarBlud.length > 0) && !bludSiap) {
     peringatan.push(`Porsi BLUD tidak diisi: ${pratinjau.blud.label || pratinjau.blud.status}. Hanya angka non-BLUD yang dipakai.`)
   }
-  if (denganBlud && daftarBlud.length === 0) {
+  if (denganBlud && daftarBlud.length === 0 && !otomatis) {
     peringatan.push('Tidak ada entitas Renaksi bersumber dana BLUD pada level unit ini — pilihan "Dengan BLUD" belum menambah lampiran atau anggaran.')
   }
 
@@ -665,6 +723,10 @@ export function susunDrafPk(
   const digunakan = new Map<string, BarisKlasifikasi[]>()
   for (const k of pratinjau.klasifikasi) {
     if (k.level_pk != null && k.level_pk !== levelPk) continue
+    if (kunciDipilih && !kunciDipilih.has(k.entitas_key)) {
+      dilewati.push({ renaksi_id: Number(k.renaksi_id), alasan: 'Entitas tidak dicentang.' })
+      continue
+    }
     const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
     const lewatBlud = lewatBludByKey.has(k.entitas_key)
     const boleh = !hilang && (
@@ -683,6 +745,56 @@ export function susunDrafPk(
   const milikUnit = pratinjau.barisMilikUnit ? new Set(pratinjau.barisMilikUnit.map(Number)) : null
   const idPjTidakJelas = new Set((pratinjau.subPjTidakJelas ?? []).map(Number))
   const sudahLampiran = new Set<string>()
+  const saringOpsiMilik = (rowsAcuan: readonly BarisPkSumber[]) => {
+    const opsi = opsiSemua.filter(o => rowsAcuan.some(r => cocokOpsiEntitas(o, levelPk, r, peta)))
+    if (opsi.length === 0) return { opsi, opsiMilik: [] as PilihanSasaran[] }
+    const sidikAcuan = sidikRenaksi(rowsAcuan, levelPk)
+    const opsiMilik = opsi
+      .map(o => o.indikator.length === 0
+        ? o
+        : {
+            ...o,
+            indikator: o.indikator.filter(ind => {
+              const sidik = sidikLampiran(o.label, ind.indikator)
+              return sidikAcuan.has(sidik) || !sidikSemua.has(sidik)
+            }),
+          })
+      .filter(o => o.indikator.length > 0)
+    return { opsi, opsiMilik }
+  }
+
+  // Fallback "Dengan BLUD" tanpa sumber BLUD di Renaksi tidak menebak pembagian: porsi unit
+  // hanya masuk bila tepat satu entitas yang bisa dibuat. Bila lebih dari satu, minta pengguna
+  // mencentang satu entitas atau memakai cara Manual.
+  const porsiFallback = new Map<string, number>()
+  let fallbackEntitasGanda = 0
+  if (fallbackBlud) {
+    const calon: string[] = []
+    for (const [key, rowsKlas] of digunakan) {
+      const rowsAcuan = rowsKlas
+        .map(k => renaksiById.get(Number(k.renaksi_id)))
+        .filter((r): r is BarisPkSumber => !!r)
+      if (rowsAcuan.length === 0) continue
+      const { opsiMilik } = saringOpsiMilik(rowsAcuan)
+      if (opsiMilik.length === 0) continue
+      calon.push(key)
+    }
+    if (calon.length === 1 && bludSiap) {
+      porsiFallback.set(calon[0], pratinjau.blud.total)
+    } else if (calon.length > 1) {
+      fallbackEntitasGanda = calon.length
+    }
+  }
+  if (fallbackBlud && fallbackEntitasGanda > 0) {
+    peringatan.push(
+      `Porsi BLUD Rp${pratinjau.blud.total.toLocaleString('id-ID')} belum masuk: tidak ada entitas Renaksi bersumber dana BLUD dan ada ${fallbackEntitasGanda} entitas dicentang. Centang satu entitas atau pakai cara Manual untuk memilih penerima BLUD.`,
+    )
+  }
+  if (otomatis && deteksi?.sumber_blud_tidak_terpakai) {
+    peringatan.push(
+      'Ada entitas Renaksi bersumber dana BLUD di level unit ini yang tidak dicentang atau tidak bisa dibuat, jadi porsi BLUD tidak dipindahkan ke entitas lain. Centang entitas bersumber BLUD untuk memakai porsi BLUD.',
+    )
+  }
 
   const cocokPenerima = (namaEntitas: string, key: string): boolean => {
     const pilih = kunciTeks(pilihan.penerima_blud)
@@ -699,7 +811,7 @@ export function susunDrafPk(
     const jalur = pathEntitas(levelPk, rep)
     const namaEntitas: string = (levelPk === 'program' ? jalur.program : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan) ?? ''
 
-    const opsi = opsiSemua.filter(o => rowsAcuan.some(r => cocokOpsiEntitas(o, levelPk, r, peta)))
+    const { opsi, opsiMilik } = saringOpsiMilik(rowsAcuan)
     if (opsi.length === 0) {
       for (const k of rowsKlas) {
         dilewati.push({
@@ -709,21 +821,6 @@ export function susunDrafPk(
       }
       continue
     }
-
-    // Indikator Master Sasaran yang juga milik baris Renaksi unit lain tidak ikut;
-    // indikator manual (tidak ada di Renaksi sama sekali) tetap ikut.
-    const sidikAcuan = sidikRenaksi(rowsAcuan, levelPk)
-    const opsiMilik = opsi
-      .map(o => o.indikator.length === 0
-        ? o
-        : {
-            ...o,
-            indikator: o.indikator.filter(ind => {
-              const sidik = sidikLampiran(o.label, ind.indikator)
-              return sidikAcuan.has(sidik) || !sidikSemua.has(sidik)
-            }),
-          })
-      .filter(o => o.indikator.length > 0)
     if (opsiMilik.length === 0) {
       for (const k of rowsKlas) {
         dilewati.push({
@@ -800,12 +897,13 @@ export function susunDrafPk(
       namaSumberNonBlud.push(nama)
     }
 
-    const porsiDpa = denganBlud ? (porsiByKey.get(key) ?? 0) : 0
-    const penerima = !denganBlud && cocokPenerima(namaEntitas, key)
-    const bludDipakai = denganBlud
+    const porsiDpa = denganBlud ? (porsiByKey.get(key) ?? 0)
+      : fallbackBlud ? (porsiFallback.get(key) ?? 0) : 0
+    const penerima = !otomatis && !denganBlud && !fallbackBlud && cocokPenerima(namaEntitas, key)
+    const bludDipakai = denganBlud || fallbackBlud
       ? porsiDpa > 0
       : pratinjau.blud.status === 'OK' && penerima && pratinjau.blud.total > 0
-    const nominalBlud = denganBlud ? porsiDpa : pratinjau.blud.total
+    const nominalBlud = denganBlud || fallbackBlud ? porsiDpa : pratinjau.blud.total
     const bagianLabel = [...namaSumberNonBlud]
     if (bludDipakai) bagianLabel.push('BLUD')
     const label = bagianLabel.join(' & ')
