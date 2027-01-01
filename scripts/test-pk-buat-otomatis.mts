@@ -15,6 +15,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   const {
     kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
     entitasSumberBlud, PENERIMA_BLUD_DENGAN, porsiBludEntitas, deteksiBludOtomatis,
+    idBarisSumberBlud,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -876,7 +877,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     !drafPlt.peringatan.some(p => /tidak dihitung/i.test(p)),
     JSON.stringify(drafPlt.peringatan))
 
-  const kBlud = kunciEntitasBaris('program', { program: 'Program BLUD' })
+  const kBlud = kunciEntitasBaris('program', { program: 'Program BLUD', outcome_program: 'Outcome Program BLUD' })
   const pratinjauBlud = pratinjauDasar({
     klasifikasi: [
       { renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const, nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const, alasan: [], milik_subunit: null },
@@ -969,8 +970,8 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && drafBludBelum.peringatan.some(p => /Porsi BLUD tidak diisi/i.test(p)),
     JSON.stringify(drafBludBelum))
 
-  const kbl1 = kunciEntitasBaris('program', { program: 'Program BLUD' })
-  const kbl2 = kunciEntitasBaris('program', { program: 'Program BLUD 2' })
+  const kbl1 = kunciEntitasBaris('program', { program: 'Program BLUD', outcome_program: 'Outcome Program BLUD' })
+  const kbl2 = kunciEntitasBaris('program', { program: 'Program BLUD 2', outcome_program: 'Outcome Program BLUD 2' })
   const pratinjauBludDua = pratinjauDasar({
     klasifikasi: [
       { renaksi_id: 30, entitas_key: kbl1, level: 'program' as const, level_pk: 'program' as const, nama: 'Program BLUD', pj_id: 1, unit_pj: 'Wadir', status: 'bukan_wilayah' as const, alasan: [], milik_subunit: null },
@@ -1186,6 +1187,141 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     JSON.stringify({ deteksi: deteksiTanpa, anggaran: drafTanpaBludAuto.anggaran }))
   ok('A47 checklist kosong → mode BLUD otomatis tanpa',
     deteksiBludOtomatis(pratinjauBlud, new Set<string>()).mode === 'tanpa')
+
+  // ── §8.3: BLUD hanya untuk baris outcome yang benar-benar bersumber BLUD ──
+  const progX = 'Program X'
+  const kCRR = kunciEntitasBaris('program', { program: progX, outcome_program: 'Outcome BLUD CRR' })
+  const kAPBD = kunciEntitasBaris('program', { program: progX, outcome_program: 'Outcome APBD' })
+  const kKosong = kunciEntitasBaris('program', { program: progX, outcome_program: 'Outcome Tanpa Anggaran' })
+  const sasaranX = (outcome: string, indikator: string) => ({
+    program: outcome, indikator_program: indikator, target_program: '100', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null, satuan_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null, satuan_subkegiatan: null,
+  })
+  const renaksiCampur = [
+    ra(1, 'program', { program: progX, outcome_program: 'Outcome BLUD CRR', indikator: 'Indikator CRR' }),
+    ra(2, 'kegiatan', { program: progX, kegiatan: 'Kegiatan BLUD', outcome_kegiatan: 'Outcome Kegiatan BLUD' }),
+    ra(3, 'sub-kegiatan', {
+      program: progX, kegiatan: 'Kegiatan BLUD', sub_kegiatan: 'Sub BLUD',
+      outcome_sub_kegiatan: 'Outcome Sub BLUD', indikator: 'Indikator Sub BLUD',
+      pagu_rincian: [{ sumber: 'BLUD', pagu: 500, pagu_perubahan: null }],
+    }),
+    ra(4, 'program', { program: progX, outcome_program: 'Outcome APBD', indikator: 'Indikator APBD' }),
+    ra(5, 'kegiatan', { program: progX, kegiatan: 'Kegiatan APBD', outcome_kegiatan: 'Outcome Kegiatan APBD' }),
+    ra(6, 'sub-kegiatan', {
+      program: progX, kegiatan: 'Kegiatan APBD', sub_kegiatan: 'Sub APBD',
+      outcome_sub_kegiatan: 'Outcome Sub APBD', indikator: 'Indikator Sub APBD',
+      pagu_rincian: [{ sumber: 'APBD', pagu: 1000, pagu_perubahan: null }],
+    }),
+    ra(7, 'program', { program: progX, outcome_program: 'Outcome Tanpa Anggaran', indikator: 'Indikator Kosong' }),
+  ]
+  ok('A48 idBarisSumberBlud menemukan baris BLUD di level program, kegiatan, dan sub-kegiatan',
+    [...idBarisSumberBlud(renaksiCampur, 'program')].join(',') === '1'
+    && [...idBarisSumberBlud(renaksiCampur, 'kegiatan')].join(',') === '2'
+    && [...idBarisSumberBlud(renaksiCampur, 'subkegiatan')].join(',') === '3')
+  const tautanBlud = [
+    ra(10, 'program', { program: 'Program T', outcome_program: 'Outcome A' }),
+    ra(20, 'program', { program: 'Program T', outcome_program: 'Outcome B' }),
+    ra(15, 'kegiatan', { program: 'Program T', kegiatan: 'Kegiatan T', induk_indikator_id: 20 }),
+    ra(12, 'sub-kegiatan', {
+      program: 'Program T', kegiatan: 'Kegiatan T', sub_kegiatan: 'Sub T', induk_indikator_id: 15,
+      pagu_rincian: [{ sumber: 'BLUD', pagu: 10, pagu_perubahan: null }],
+    }),
+  ]
+  ok('A49 tautan induk Renaksi menentukan baris BLUD, bukan urutan id',
+    [...idBarisSumberBlud(tautanBlud, 'program')].join(',') === '20')
+  const pratinjauCampur = pratinjauDasar({
+    klasifikasi: [
+      { renaksi_id: 1, entitas_key: kCRR, level: 'program' as const, level_pk: 'program' as const, nama: 'Outcome BLUD CRR', pj_id: 1, unit_pj: 'Wadir', status: 'bukan_wilayah' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 4, entitas_key: kAPBD, level: 'program' as const, level_pk: 'program' as const, nama: 'Outcome APBD', pj_id: 1, unit_pj: 'Wadir', status: 'perlu_dicek' as const, alasan: [], milik_subunit: null },
+      { renaksi_id: 7, entitas_key: kKosong, level: 'program' as const, level_pk: 'program' as const, nama: 'Outcome Tanpa Anggaran', pj_id: 1, unit_pj: 'Wadir', status: 'perlu_dicek' as const, alasan: [], milik_subunit: null },
+    ],
+    renaksi: renaksiCampur,
+    masterProgram: [{ program: progX, kegiatan: null, subkegiatan: null, level: 'program' as const }],
+    masterSasaran: [
+      sasaranX('Outcome BLUD CRR', 'Indikator CRR'),
+      sasaranX('Outcome APBD', 'Indikator APBD'),
+      sasaranX('Outcome Tanpa Anggaran', 'Indikator Kosong'),
+    ],
+    blud: { ...bludOk, status: 'OK' as const, total: 800, label: 'DPA 2027 · 31-12-2026' },
+    penerimaBludBawaan: null,
+    barisMilikUnit: [3, 6],
+    subPjTidakJelas: [],
+  })
+  const daftarCampur = entitasSumberBlud(pratinjauCampur.renaksi, 'program')
+  ok('A50 entitasSumberBlud memisahkan outcome: hanya outcome BLUD yang jadi entitas BLUD',
+    daftarCampur.length === 1 && daftarCampur[0]?.key === kCRR
+    && daftarCampur[0]?.nama === 'Outcome BLUD CRR' && daftarCampur[0]?.nominal_blud === 500,
+    JSON.stringify(daftarCampur))
+  const drafCampurAuto = susunDrafPk(pratinjauCampur, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kCRR]), blud_otomatis: true,
+  })
+  ok('A51 BLUD otomatis satu program dengan 3 outcome dan hanya outcome BLUD dicentang → lampiran & BLUD hanya outcome CRR',
+    drafCampurAuto.lampiran.length === 1
+    && drafCampurAuto.lampiran[0]?.uraian === 'Outcome BLUD CRR'
+    && drafCampurAuto.anggaran.length === 1
+    && drafCampurAuto.anggaran[0]?.keterangan_sumber === 'BLUD'
+    && drafCampurAuto.anggaran[0]?.nominal === 800
+    && drafCampurAuto.dilewati.some(d => d.renaksi_id === 4 && /dicentang/i.test(d.alasan))
+    && drafCampurAuto.dilewati.some(d => d.renaksi_id === 7 && /dicentang/i.test(d.alasan)),
+    JSON.stringify(drafCampurAuto))
+  const drafCampurManual = susunDrafPk(pratinjauCampur, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+  })
+  ok('A52 Dengan BLUD manual juga hanya memasukkan sasaran bersumber BLUD, bukan semua outcome satu program',
+    drafCampurManual.lampiran.length === 1
+    && drafCampurManual.lampiran[0]?.uraian === 'Outcome BLUD CRR'
+    && drafCampurManual.anggaran.length === 1
+    && drafCampurManual.anggaran[0]?.keterangan_sumber === 'BLUD'
+    && drafCampurManual.anggaran[0]?.nominal === 800
+    && drafCampurManual.dilewati.some(d => d.renaksi_id === 4),
+    JSON.stringify(drafCampurManual))
+  const pratinjauCampurCocok = {
+    ...pratinjauCampur,
+    klasifikasi: pratinjauCampur.klasifikasi.map(k => k.renaksi_id === 1
+      ? { ...k, status: 'cocok' as const }
+      : k.renaksi_id === 4 || k.renaksi_id === 7
+        ? { ...k, status: 'cocok' as const }
+        : k),
+  }
+  const drafCampurSemua = susunDrafPk(pratinjauCampurCocok, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+  })
+  ok('A53 program dengan 3 outcome cocok: tiap outcome jadi entitas terpisah; anggaran tetap satu baris program',
+    drafCampurSemua.lampiran.length === 3
+    && drafCampurSemua.lampiran.some(l => l.uraian === 'Outcome BLUD CRR')
+    && drafCampurSemua.lampiran.some(l => l.uraian === 'Outcome APBD')
+    && drafCampurSemua.lampiran.some(l => l.uraian === 'Outcome Tanpa Anggaran')
+    && drafCampurSemua.anggaran.length === 1
+    && drafCampurSemua.anggaran[0]?.uraian === progX
+    && drafCampurSemua.anggaran[0]?.keterangan_sumber === 'APBD'
+    && drafCampurSemua.anggaran[0]?.nominal === 1000,
+    JSON.stringify(drafCampurSemua))
+  const kunciSemua = new Set([kCRR, kAPBD, kKosong])
+  const drafCampurAutoSemua = susunDrafPk(pratinjauCampurCocok, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: kunciSemua, blud_otomatis: true,
+  })
+  const deteksiCampurSemua = deteksiBludOtomatis(pratinjauCampurCocok, kunciSemua)
+  const drafCampurAutoBludSaja = susunDrafPk(pratinjauCampurCocok, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: new Set([kCRR]), blud_otomatis: true,
+  })
+  ok('A54 semua outcome cocok: deteksi BLUD hanya ke outcome CRR; cek semua → 3 lampiran + 1 baris APBD & BLUD; cek CRR saja → 1 lampiran BLUD',
+    kunciSemua.size === 3
+    && deteksiCampurSemua.mode === 'penerima'
+    && deteksiCampurSemua.porsi.length === 1 && deteksiCampurSemua.porsi[0]?.key === kCRR
+    && drafCampurAutoSemua.lampiran.length === 3
+    && drafCampurAutoSemua.anggaran.length === 1
+    && drafCampurAutoSemua.anggaran[0]?.keterangan_sumber === 'APBD & BLUD'
+    && drafCampurAutoSemua.anggaran[0]?.nominal === 1800
+    && drafCampurAutoBludSaja.lampiran.length === 1
+    && drafCampurAutoBludSaja.lampiran[0]?.uraian === 'Outcome BLUD CRR'
+    && drafCampurAutoBludSaja.anggaran.length === 1
+    && drafCampurAutoBludSaja.anggaran[0]?.keterangan_sumber === 'BLUD'
+    && drafCampurAutoBludSaja.anggaran[0]?.nominal === 800,
+    JSON.stringify({ deteksi: deteksiCampurSemua, semua: drafCampurAutoSemua, blud: drafCampurAutoBludSaja }))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')

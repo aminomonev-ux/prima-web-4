@@ -127,6 +127,12 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 ### 5.4 Lampiran
 
 - Hanya baris pada level unit (aturan Form PK sekarang).
+- **Satu sasaran/outcome program = satu entitas yang bisa dipilih.** Bila satu nama program punya
+  beberapa indikator/sasaran (mis. `PROGRAM PENUNJANG` dengan outcome CRR, pelayanan umum, dan
+  perencanaan), tiap outcome berdiri sendiri di checklist, lampiran, dan penentuan BLUD; nama
+  tampil entitas memakai teks outcome saat outcome-nya lebih dari satu. Baris anggaran tetap
+  digabung per entitas struktural (satu program tetap satu baris, mis. `APBD & BLUD`). Level
+  kegiatan/sub-kegiatan tetap memakai nama struktural seperti sebelumnya.
 - Tiap entitas cocok mengambil sasaran, indikator, target, satuan dari Master Sasaran memakai
   aturan picker yang ada (`pilihanSasaran`, `sidikLampiran`, `sisipLampiran`): satu sasaran satu
   nomor. Bila satu entitas dipakai beberapa unit, hanya indikator yang milik baris Renaksi unit
@@ -267,3 +273,27 @@ atau peta unit bawahannya — tidak pernah mengambil seluruh total peta atasan.
    bersumber BLUD, porsi dibagi sebanding pagu BLUD Renaksi masing-masing seperti aturan sekarang
    (`porsiBludEntitas`), jumlah selalu sama dengan porsi unit. Bila versi belum ada/unit belum
    dipetakan, muncul peringatan dan angka Renaksi BLUD tidak dipakai pengganti.
+
+### 8.3 BLUD hanya untuk sasaran/outcome yang benar-benar bersumber BLUD (2 Jan 2027)
+
+Satu nama program/kegiatan bisa punya beberapa baris outcome (sasaran/indikator berbeda). Dulu
+`entitas_key` hanya nama struktural dan `lewatBlud` meloloskan SEMUA baris level unit dengan
+`entitas_key` itu, sehingga satu program dengan tiga outcome (mis. `PROGRAM PENUNJANG URUSAN
+PEMERINTAHAN DAERAH PROVINSI`: CRR, pelayanan umum, perencanaan) menarik ketiga sasaran ke lampiran
+walau hanya satu yang sub-kegiatannya bersumber BLUD. Kini:
+
+1. Di level program, `kunciEntitasBaris` memasukkan outcome/sasaran, jadi tiap outcome adalah
+   entitas terpisah di checklist, lampiran, dan penentuan BLUD. Level kegiatan/sub-kegiatan tidak
+   diubah. `idBarisSumberBlud` menelusuri induk (`induk_indikator_id`, cadangan baris induk bernama
+   sama terdekat sebelum id) dari sub-kegiatan bersumber BLUD; hanya baris di jalur itu yang boleh
+   lolos lewat BLUD, baik pada BLUD otomatis maupun pilihan **Dengan BLUD** manual.
+   `barisSubMilikEntitas` di level program juga menelusuri pohon Renaksi, sehingga pagu
+   sub-kegiatan outcome APBD tidak dihitung ke outcome BLUD (dan sebaliknya).
+2. Baris kerabat satu nama entitas tetap harus `cocok` atau dicentang di "Perlu dicek". Bila
+   semua outcome cocok, pengguna bisa memilih outcome BLUD saja di checklist; anggaran tetap satu
+   baris per entitas struktural (gabungan sumber dari outcome yang dipilih).
+3. Porsi BLUD (`porsiBludEntitas`) hanya menghitung entitas outcome yang baris BLUD-nya ada di
+   klasifikasi, tidak `entitas_hilang`, dan cocok dengan Master Sasaran.
+
+Berlaku di semua level (program, kegiatan, sub-kegiatan). Regresi: A48–A54 di
+`scripts/test-pk-buat-otomatis.mts`.

@@ -143,11 +143,13 @@ const kunciTeks = (s: string | null | undefined): string => rapikan(s).toLowerCa
 // Master PK disimpan tanpa bintang penanda matriks (Import Renaksi), Renaksi masih membawanya.
 const kunciNama = (s: string | null | undefined): string => kunciTeks(rapikanNamaEntitas(s ?? ''))
 
-/** Kunci entitas logis level PK — dipakai klasifikasi, grouping lampiran, dan anggaran. */
-export function kunciEntitasBaris(
-  levelPk: LevelPk,
-  row: { program: string; kegiatan?: string | null; sub_kegiatan?: string | null },
-): string {
+export type BarisKunci = {
+  program: string; kegiatan?: string | null; sub_kegiatan?: string | null
+  outcome_program?: string | null; outcome_kegiatan?: string | null; outcome_sub_kegiatan?: string | null
+}
+
+/** Kunci struktural tanpa outcome — dipakai menggabungkan baris anggaran satu program. */
+function kunciStrukturalBaris(levelPk: LevelPk, row: BarisKunci): string {
   const p = rapikan(row.program)
   const k = rapikan(row.kegiatan)
   const s = rapikan(row.sub_kegiatan)
@@ -156,13 +158,59 @@ export function kunciEntitasBaris(
   return `subkegiatan|${p}|${k}|${s}`
 }
 
+/**
+ * Kunci entitas logis level PK. Level program memakai outcome/sasaran sebagai bagian kunci
+ * supaya beberapa indikator program (BLUD, APBD, tanpa anggaran) tidak tercampur satu entitas.
+ * Level kegiatan/sub-kegiatan tetap memakai nama struktural seperti sebelumnya.
+ */
+export function kunciEntitasBaris(levelPk: LevelPk, row: BarisKunci): string {
+  if (levelPk === 'program') return `program|${rapikan(row.program)}|${rapikan(row.outcome_program)}`
+  return kunciStrukturalBaris(levelPk, row)
+}
+
 const namaTampil = (s: string | null | undefined): string => rapikanNamaEntitas(rapikan(s))
 
-const namaBaris = (row: BarisPjHierarki): string => {
+type BarisNama = BarisKunci & { level: string }
+
+const namaStrukturalBaris = (row: BarisNama): string => {
   if (row.level === 'program') return namaTampil(row.program)
   if (row.level === 'kegiatan') return namaTampil(row.kegiatan ?? row.program)
   if (row.level === 'sub-kegiatan') return namaTampil(row.sub_kegiatan ?? row.program)
   return namaTampil(row.program)
+}
+
+/**
+ * Nama tampil tiap entitas level unit. Di level program, bila satu nama program punya beberapa
+ * outcome, nama entitas memakai teks outcome/sasaran supaya bisa dibedakan di checklist.
+ */
+function petaNamaEntitas(rows: readonly BarisNama[], levelPk: LevelPk): Map<string, string> {
+  const levelRenaksi = LEVEL_RENAKSI[levelPk]
+  const out = new Map<string, string>()
+  if (levelPk !== 'program') {
+    for (const row of rows) {
+      if (row.level !== levelRenaksi) continue
+      const key = kunciEntitasBaris(levelPk, row)
+      if (!out.has(key)) out.set(key, namaStrukturalBaris(row))
+    }
+    return out
+  }
+  const outcomePerProgram = new Map<string, Set<string>>()
+  for (const row of rows) {
+    if (row.level !== levelRenaksi) continue
+    const program = rapikan(row.program)
+    const set = outcomePerProgram.get(program) ?? new Set<string>()
+    set.add(kunciEntitasBaris('program', row))
+    outcomePerProgram.set(program, set)
+  }
+  for (const row of rows) {
+    if (row.level !== levelRenaksi) continue
+    const key = kunciEntitasBaris('program', row)
+    if (out.has(key)) continue
+    const banyak = (outcomePerProgram.get(rapikan(row.program))?.size ?? 0) > 1
+    const outcome = namaTampil(row.outcome_program)
+    out.set(key, banyak && outcome ? outcome : namaStrukturalBaris(row))
+  }
+  return out
 }
 
 const pathEntitas = (
@@ -334,12 +382,13 @@ export function klasifikasiBarisRenaksi(input: {
     if (!unitByNama.has(k)) unitByNama.set(k, u)
   }
   const peta = petaOutcome(rows)
+  const petaNama = petaNamaEntitas(rows, level_unit)
   const out: BarisKlasifikasi[] = []
 
   for (const row of rows) {
     if (row.level !== levelRenaksi) continue
     const key = kunciEntitasBaris(level_unit, row)
-    const nama = namaBaris(row)
+    const nama = petaNama.get(key) ?? namaStrukturalBaris(row)
     const alasan: AlasanDicek[] = []
     let status: StatusKlasifikasi = 'cocok'
     let pjId: number | null = null
@@ -464,21 +513,32 @@ export function idSubPjTidakJelas(rows: readonly BarisPjHierarki[]): number[] {
 export function barisSubMilikEntitas(
   renaksi: readonly BarisPkSumber[],
   levelPk: LevelPk,
-  rep: Pick<BarisPkSumber, 'program' | 'kegiatan' | 'sub_kegiatan'>,
+  rep: BarisKunci,
   opsi: { milik_unit?: ReadonlySet<number> | null; id_diizinkan?: ReadonlySet<number> | null } = {},
 ): BarisPkSumber[] {
   const jalur = pathEntitas(levelPk, rep)
+  const byId = new Map(renaksi.map(r => [Number(r.id), r]))
+  const kunciRep = kunciEntitasBaris(levelPk, rep)
   const sama = (a: string | null | undefined, b: string | null | undefined): boolean =>
     rapikan(a) === rapikan(b)
   return renaksi.filter(r => {
     if (r.level !== 'sub-kegiatan') return false
+    const id = Number(r.id)
+    const lolosUnit = levelPk === 'subkegiatan' && opsi.id_diizinkan
+      ? opsi.id_diizinkan.has(id)
+      : opsi.milik_unit ? opsi.milik_unit.has(id) : true
+    if (!lolosUnit) return false
+    // Level program: sub-kegiatan outcome APBD tidak boleh ikut terhitung ke outcome BLUD
+    // (atau sebaliknya) walau nama programnya sama. Level kegiatan/sub tetap jalur struktural.
+    if (levelPk === 'program') {
+      const induk = leluhurPadaLevel(r, 'program', renaksi, byId)
+      if (induk) return kunciEntitasBaris('program', induk) === kunciRep
+    }
     const j = pathEntitas(levelPk, r)
     if (!sama(j.program, jalur.program)) return false
     if (levelPk !== 'program' && !sama(j.kegiatan, jalur.kegiatan)) return false
     if (levelPk === 'subkegiatan' && !sama(j.subkegiatan, jalur.subkegiatan)) return false
-    const id = Number(r.id)
-    if (levelPk === 'subkegiatan' && opsi.id_diizinkan) return opsi.id_diizinkan.has(id)
-    return opsi.milik_unit ? opsi.milik_unit.has(id) : true
+    return true
   })
 }
 
@@ -504,11 +564,79 @@ export interface EntitasSumberBlud {
   nominal_blud: number
 }
 
+const INDUK_RENAKSI: Partial<Record<BarisPkSumber['level'], BarisPkSumber['level']>> = {
+  kegiatan: 'program', 'sub-kegiatan': 'kegiatan',
+}
+
+/**
+ * Induk langsung satu baris Renaksi menurut tautan `induk_indikator_id`; bila tautan belum ada,
+ * pakai baris induk bernama sama yang terdekat sebelum barisnya (urutan id = urutan impor pohon).
+ * Dipakai hanya untuk menelusuri baris mana yang benar-benar menaungi sub-kegiatan bersumber BLUD.
+ */
+function indukBarisRenaksi(
+  anak: BarisPkSumber, renaksi: readonly BarisPkSumber[], byId: ReadonlyMap<number, BarisPkSumber>,
+): BarisPkSumber | null {
+  const levelInduk = INDUK_RENAKSI[anak.level]
+  if (!levelInduk) return null
+  const cocok = (r: BarisPkSumber): boolean => {
+    if (r.level !== levelInduk) return false
+    if (kunciNama(r.program) !== kunciNama(anak.program)) return false
+    if (anak.level === 'sub-kegiatan' && kunciNama(r.kegiatan) !== kunciNama(anak.kegiatan)) return false
+    return true
+  }
+  if (anak.induk_indikator_id != null) {
+    const tertaut = byId.get(Number(anak.induk_indikator_id))
+    if (tertaut && cocok(tertaut)) return tertaut
+  }
+  const kandidat = renaksi.filter(cocok)
+  return kandidat.filter(r => Number(r.id) < Number(anak.id)).sort((a, b) => Number(b.id) - Number(a.id))[0]
+    ?? kandidat[0] ?? null
+}
+
+/** Baris leluhur (termasuk dirinya) pada level PK yang dituju, mengikuti pohon Renaksi. */
+function leluhurPadaLevel(
+  baris: BarisPkSumber, level: BarisPkSumber['level'],
+  renaksi: readonly BarisPkSumber[], byId: ReadonlyMap<number, BarisPkSumber>,
+): BarisPkSumber | null {
+  if (baris.level === level) return baris
+  let kini: BarisPkSumber | null = baris
+  for (let pagar = 0; kini && pagar < 10; pagar++) {
+    kini = indukBarisRenaksi(kini, renaksi, byId)
+    if (kini?.level === level) return kini
+  }
+  return null
+}
+
+/**
+ * Id baris level unit yang benar-benar menaungi sub-kegiatan bersumber dana BLUD di Renaksi.
+ * Satu induk program/kegiatan bisa punya beberapa baris outcome (sasaran/indikator berbeda); hanya
+ * baris yang sub-kegiatannya bersumber BLUD yang masuk, bukan semua kerabat satu nama entitas.
+ */
+export function idBarisSumberBlud(
+  renaksi: readonly BarisPkSumber[], levelPk: LevelPk,
+): Set<number> {
+  const levelRenaksi = LEVEL_RENAKSI[levelPk]
+  const byId = new Map(renaksi.map(r => [Number(r.id), r]))
+  const out = new Set<number>()
+  for (const sub of renaksi) {
+    if (sub.level !== 'sub-kegiatan') continue
+    const pagu = paguSendiri(keBarisPagu(sub))
+    if (!pagu?.perSumber.some(s => kunciSumber(s.sumber) === 'blud' && s.nilai > 0)) continue
+    let kini: BarisPkSumber | null = sub
+    for (let pagar = 0; kini && pagar < 10; pagar++) {
+      if (kini.level === levelRenaksi) out.add(Number(kini.id))
+      kini = indukBarisRenaksi(kini, renaksi, byId)
+    }
+  }
+  return out
+}
+
 /** Entitas level unit yang punya sub-kegiatan bersumber dana BLUD di Renaksi. */
 export function entitasSumberBlud(
   renaksi: readonly BarisPkSumber[], levelPk: LevelPk,
 ): EntitasSumberBlud[] {
   const levelRenaksi = LEVEL_RENAKSI[levelPk]
+  const petaNama = petaNamaEntitas(renaksi, levelPk)
   const kelompok = new Map<string, BarisPkSumber[]>()
   for (const r of renaksi) {
     if (r.level !== levelRenaksi) continue
@@ -525,8 +653,8 @@ export function entitasSumberBlud(
       .reduce((jumlah, s) => jumlah + s.nilai, 0)
     if (nominalBlud <= 0) continue
     const jalur = pathEntitas(levelPk, rep)
-    const nama = levelPk === 'program' ? jalur.program
-      : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan
+    const nama = petaNama.get(key) ?? (levelPk === 'program' ? jalur.program
+      : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan)
     out.push({
       key, level: levelPk, program: jalur.program,
       kegiatan: levelPk === 'program' ? null : jalur.kegiatan,
@@ -554,18 +682,22 @@ export function porsiBludEntitas(
   if (semua.length === 0) return []
   const hilang = new Set(pratinjau.klasifikasi
     .filter(k => k.alasan.some(a => a.kode === 'entitas_hilang'))
-    .map(k => k.entitas_key))
+    .map(k => Number(k.renaksi_id)))
   const opsi = pilihanSasaran(pratinjau.masterSasaran as readonly BarisMasterSasaran[], levelPk)
   const peta = petaOutcome(renaksi)
   const renaksiById = new Map(renaksi.map(r => [Number(r.id), r]))
+  const klasifikasiIds = new Set(pratinjau.klasifikasi.map(k => Number(k.renaksi_id)))
+  const idBlud = idBarisSumberBlud(renaksi, levelPk)
   const kunciTerpilih = opsiPilih.kunci_terpilih
   const terpakai = semua.filter(e => {
-    if (hilang.has(e.key)) return false
     if (kunciTerpilih && !kunciTerpilih.has(e.key)) return false
-    const rows = pratinjau.klasifikasi
-      .filter(k => k.entitas_key === e.key)
-      .map(k => renaksiById.get(Number(k.renaksi_id)))
-      .filter((r): r is BarisPkSumber => !!r)
+    const rows = [...idBlud]
+      .map(id => renaksiById.get(id))
+      .filter((r): r is BarisPkSumber => !!r
+        && klasifikasiIds.has(Number(r.id))
+        && !hilang.has(Number(r.id))
+        && kunciEntitasBaris(levelPk, r) === e.key)
+    if (rows.length === 0) return false
     return opsi.some(o => rows.some(r => cocokOpsiEntitas(o, levelPk, r, peta)))
   })
   const totalRenaksi = terpakai.reduce((s, e) => s + e.nominal_blud, 0)
@@ -707,6 +839,7 @@ export function susunDrafPk(
     : []
   const lewatBludByKey = new Set((otomatis ? entitasBlud : daftarBlud).map(e => e.key))
   const porsiByKey = new Map(entitasBlud.map(e => [e.key, e.nominal_blud]))
+  const idBlud = denganBlud ? idBarisSumberBlud(pratinjau.renaksi, levelPk) : new Set<number>()
   const bludSiap = pratinjau.blud.status === 'OK' && pratinjau.blud.total > 0
 
   const bludDiminta = denganBlud || fallbackBlud || pilihPenerimaManual
@@ -728,7 +861,7 @@ export function susunDrafPk(
       continue
     }
     const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
-    const lewatBlud = lewatBludByKey.has(k.entitas_key)
+    const lewatBlud = denganBlud && lewatBludByKey.has(k.entitas_key) && idBlud.has(Number(k.renaksi_id))
     const boleh = !hilang && (
       k.status === 'cocok' || lewatBlud
       || (k.status === 'perlu_dicek' && pilihan.ikut_perlu_dicek.has(Number(k.renaksi_id)))
@@ -763,26 +896,40 @@ export function susunDrafPk(
     return { opsi, opsiMilik }
   }
 
+  type EntitasDipakai = {
+    key: string; nama: string; rowsKlas: BarisKlasifikasi[]; rowsAcuan: BarisPkSumber[]
+  }
+  const kelompok = new Map<string, {
+    sk: string; rep: BarisPkSumber; entitas: EntitasDipakai[]
+  }>()
+  for (const [key, rowsKlas] of digunakan) {
+    const rowsAcuan = rowsKlas
+      .map(k => renaksiById.get(Number(k.renaksi_id)))
+      .filter((r): r is BarisPkSumber => !!r)
+    if (rowsAcuan.length === 0) continue
+    const rep = rowsAcuan[0]
+    const sk = kunciStrukturalBaris(levelPk, rep)
+    const nama = rowsKlas[0]?.nama ?? namaStrukturalBaris(rep as unknown as BarisPjHierarki)
+    const ada = kelompok.get(sk) ?? { sk, rep, entitas: [] }
+    ada.entitas.push({ key, nama, rowsKlas, rowsAcuan })
+    kelompok.set(sk, ada)
+  }
+
   // Fallback "Dengan BLUD" tanpa sumber BLUD di Renaksi tidak menebak pembagian: porsi unit
-  // hanya masuk bila tepat satu entitas yang bisa dibuat. Bila lebih dari satu, minta pengguna
-  // mencentang satu entitas atau memakai cara Manual.
+  // hanya masuk bila tepat satu entitas level unit yang bisa dibuat. Bila lebih dari satu,
+  // minta pengguna mencentang satu entitas atau memakai cara Manual.
   const porsiFallback = new Map<string, number>()
   let fallbackEntitasGanda = 0
   if (fallbackBlud) {
-    const calon: string[] = []
-    for (const [key, rowsKlas] of digunakan) {
-      const rowsAcuan = rowsKlas
-        .map(k => renaksiById.get(Number(k.renaksi_id)))
-        .filter((r): r is BarisPkSumber => !!r)
-      if (rowsAcuan.length === 0) continue
-      const { opsiMilik } = saringOpsiMilik(rowsAcuan)
-      if (opsiMilik.length === 0) continue
-      calon.push(key)
+    const calon = new Set<string>()
+    for (const [sk, grup] of kelompok) {
+      const adaSasaran = grup.entitas.some(e => saringOpsiMilik(e.rowsAcuan).opsiMilik.length > 0)
+      if (adaSasaran) calon.add(sk)
     }
-    if (calon.length === 1 && bludSiap) {
-      porsiFallback.set(calon[0], pratinjau.blud.total)
-    } else if (calon.length > 1) {
-      fallbackEntitasGanda = calon.length
+    if (calon.size === 1 && bludSiap) {
+      porsiFallback.set([...calon][0], pratinjau.blud.total)
+    } else if (calon.size > 1) {
+      fallbackEntitasGanda = calon.size
     }
   }
   if (fallbackBlud && fallbackEntitasGanda > 0) {
@@ -802,67 +949,74 @@ export function susunDrafPk(
     return pilih === kunciTeks(key) || pilih === kunciTeks(namaEntitas)
   }
 
-  for (const [key, rowsKlas] of digunakan) {
-    const rowsAcuan = rowsKlas
-      .map(k => renaksiById.get(Number(k.renaksi_id)))
-      .filter((r): r is BarisPkSumber => !!r)
-    if (rowsAcuan.length === 0) continue
-    const rep = rowsAcuan[0]
+  for (const [, grup] of kelompok) {
+    const { sk, rep } = grup
     const jalur = pathEntitas(levelPk, rep)
     const namaEntitas: string = (levelPk === 'program' ? jalur.program : levelPk === 'kegiatan' ? jalur.kegiatan : jalur.subkegiatan) ?? ''
+    const terpakai: EntitasDipakai[] = []
 
-    const { opsi, opsiMilik } = saringOpsiMilik(rowsAcuan)
-    if (opsi.length === 0) {
-      for (const k of rowsKlas) {
-        dilewati.push({
-          renaksi_id: Number(k.renaksi_id),
-          alasan: `Entitas "${k.nama}" tidak punya sasaran di Master Sasaran.`,
-        })
+    for (const e of grup.entitas) {
+      const { opsi, opsiMilik } = saringOpsiMilik(e.rowsAcuan)
+      if (opsi.length === 0) {
+        for (const k of e.rowsKlas) {
+          dilewati.push({
+            renaksi_id: Number(k.renaksi_id),
+            alasan: `Entitas "${k.nama}" tidak punya sasaran di Master Sasaran.`,
+          })
+        }
+        continue
       }
-      continue
-    }
-    if (opsiMilik.length === 0) {
-      for (const k of rowsKlas) {
-        dilewati.push({
-          renaksi_id: Number(k.renaksi_id),
-          alasan: `Entitas "${k.nama}" tidak punya sasaran milik unit ini di Master Sasaran.`,
-        })
+      if (opsiMilik.length === 0) {
+        for (const k of e.rowsKlas) {
+          dilewati.push({
+            renaksi_id: Number(k.renaksi_id),
+            alasan: `Entitas "${k.nama}" tidak punya sasaran milik unit ini di Master Sasaran.`,
+          })
+        }
+        continue
       }
-      continue
-    }
+      terpakai.push(e)
 
-    // ── Lampiran: sasaran dari Master Sasaran, satu nomor per sasaran ──
-    for (const o of opsiMilik) {
-      const indikator = o.indikator.length > 0
-        ? o.indikator
-        : [{ indikator: null, target: null, satuan: null }]
-      const baru: LampiranDraf[] = []
-      for (const ind of indikator) {
-        if (sudahLampiran.has(sidikLampiran(o.label, ind.indikator))) continue
-        sudahLampiran.add(sidikLampiran(o.label, ind.indikator))
-        const konten = {
-          level: levelPk,
-          program: o.program,
-          kegiatan: o.kegiatan,
-          subkegiatan: o.subkegiatan,
-          uraian: o.label,
-          indikator: ind.indikator,
-          target: ind.target,
-          satuan: ind.satuan,
-        } satisfies BarisLampiranSumber
-        const rid = cariRenaksiIdKonten(rowsAcuan, levelPk, peta, o, konten)
-        baru.push({ ...konten, renaksi_id: rid })
+      // ── Lampiran: sasaran dari Master Sasaran, satu nomor per sasaran ──
+      for (const o of opsiMilik) {
+        const indikator = o.indikator.length > 0
+          ? o.indikator
+          : [{ indikator: null, target: null, satuan: null }]
+        const baru: LampiranDraf[] = []
+        for (const ind of indikator) {
+          if (sudahLampiran.has(sidikLampiran(o.label, ind.indikator))) continue
+          sudahLampiran.add(sidikLampiran(o.label, ind.indikator))
+          const konten = {
+            level: levelPk,
+            program: o.program,
+            kegiatan: o.kegiatan,
+            subkegiatan: o.subkegiatan,
+            uraian: o.label,
+            indikator: ind.indikator,
+            target: ind.target,
+            satuan: ind.satuan,
+          } satisfies BarisLampiranSumber
+          const rid = cariRenaksiIdKonten(e.rowsAcuan, levelPk, peta, o, konten)
+          baru.push({ ...konten, renaksi_id: rid })
+        }
+        if (baru.length) lampiran = sisipLampiran(lampiran, baru)
       }
-      if (baru.length) lampiran = sisipLampiran(lampiran, baru)
     }
+    if (terpakai.length === 0) continue
 
     // ── Pagu: hanya sub kegiatan milik unit (bukan milik unit lain di entitas sama) ──
     const idDiizinkan = levelPk === 'subkegiatan'
-      ? new Set(rowsKlas.map(k => Number(k.renaksi_id)))
+      ? new Set(terpakai.flatMap(e => e.rowsKlas.map(k => Number(k.renaksi_id))))
       : null
     const hitungSub = levelPk === 'subkegiatan' ? idDiizinkan : milikUnit
+    const semuaSub = new Map<number, BarisPkSumber>()
+    for (const e of terpakai) {
+      for (const r of barisSubMilikEntitas(pratinjau.renaksi, levelPk, e.rowsAcuan[0], {})) {
+        semuaSub.set(Number(r.id), r)
+      }
+    }
     if (hitungSub && idPjTidakJelas.size > 0) {
-      const subBerpagu = barisSubMilikEntitas(pratinjau.renaksi, levelPk, rep, {})
+      const subBerpagu = [...semuaSub.values()]
         .filter(r => idPjTidakJelas.has(Number(r.id)) && !hitungSub.has(Number(r.id)))
         .filter(r => totalPaguSubKegiatan([r]).perSumber
           .some(s => kunciSumber(s.sumber) !== 'blud' && s.nilai > 0))
@@ -878,12 +1032,16 @@ export function susunDrafPk(
         )
       }
     }
-    const totalEntitas = totalPaguSubKegiatan(
-      barisSubMilikEntitas(pratinjau.renaksi, levelPk, rep, {
+    const subTerhitung = new Map<number, BarisPkSumber>()
+    for (const e of terpakai) {
+      for (const r of barisSubMilikEntitas(pratinjau.renaksi, levelPk, e.rowsAcuan[0], {
         milik_unit: milikUnit,
         id_diizinkan: idDiizinkan,
-      }),
-    )
+      })) {
+        subTerhitung.set(Number(r.id), r)
+      }
+    }
+    const totalEntitas = totalPaguSubKegiatan([...subTerhitung.values()])
     const nonBlud = totalEntitas.perSumber.filter(s => kunciSumber(s.sumber) !== 'blud')
     const namaSumberNonBlud: string[] = []
     const dilihatSumber = new Set<string>()
@@ -897,9 +1055,12 @@ export function susunDrafPk(
       namaSumberNonBlud.push(nama)
     }
 
-    const porsiDpa = denganBlud ? (porsiByKey.get(key) ?? 0)
-      : fallbackBlud ? (porsiFallback.get(key) ?? 0) : 0
-    const penerima = !otomatis && !denganBlud && !fallbackBlud && cocokPenerima(namaEntitas, key)
+    const porsiBludGrup = terpakai.reduce((jumlah, e) => jumlah + (porsiByKey.get(e.key) ?? 0), 0)
+    const porsiDpa = denganBlud ? porsiBludGrup
+      : fallbackBlud ? (porsiFallback.get(sk) ?? 0) : 0
+    const penerima = !otomatis && !denganBlud && !fallbackBlud
+      && (cocokPenerima(namaEntitas, sk)
+        || terpakai.some(e => cocokPenerima(e.nama, e.key) || cocokPenerima(namaEntitas, e.key)))
     const bludDipakai = denganBlud || fallbackBlud
       ? porsiDpa > 0
       : pratinjau.blud.status === 'OK' && penerima && pratinjau.blud.total > 0
