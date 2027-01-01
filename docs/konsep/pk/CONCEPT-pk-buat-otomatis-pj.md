@@ -328,3 +328,7 @@ Berlaku di semua level (program, kegiatan, sub-kegiatan). Regresi: A48–A54 di
    limit `buat-otomatis-batch` 10/menit). Audit: `PK_DOKUMEN_CREATE` per dokumen yang dibuat dan
    `PK_BUAT_OTOMATIS_BATCH` untuk ringkasan batch (golongan PANJANG). Pesan galat server tak
    terduga tidak diteruskan mentah ke layar; detailnya dicatat lewat `console.error`.
+
+> **Usulan lanjutan 1 Jan 2027:** konfirmasi Terapkan, panel kesiapan semua unit, percepatan
+> batch, deteksi bentrok antar-PK, jejak audit, rincian nominal, data basi, kontrol entitas BLUD,
+> dan butir lain ada di `docs/konsep/pk/CONCEPT-pk-buat-otomatis-lanjutan.md` (belum dikerjakan).
