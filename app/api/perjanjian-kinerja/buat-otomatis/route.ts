@@ -5,8 +5,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/security/auth'
 import { writeAuditLog } from '@/lib/security/auditlog'
-import { pkRateLimit, BuatOtomatisQuerySchema } from '@/lib/data/pk-schemas'
-import { muatPratinjauBuatOtomatis } from '@/lib/data/pk-buat-otomatis'
+import { pkRateLimit, BuatOtomatisQuerySchema, BuatOtomatisBatchBodySchema } from '@/lib/data/pk-schemas'
+import { buatBatchBuatOtomatis, muatPratinjauBuatOtomatis } from '@/lib/data/pk-buat-otomatis'
+import { ringkasBatch } from '@/lib/pk/buat-otomatis'
 import { pkMati, bolehEditMenu, tolakEdit } from '../_guard'
 
 export const dynamic = 'force-dynamic'
@@ -62,4 +63,58 @@ export async function GET(req: NextRequest) {
   })
 
   return NextResponse.json({ ok: true, pratinjau: hasil.pratinjau })
+}
+
+// POST — buat beberapa dokumen PK DRAFT sekaligus untuk banyak Pihak Pertama.
+export async function POST(req: NextRequest) {
+  const session = await getSession()
+  if (!session) return NextResponse.json({ ok: false, message: 'Unauthorized' }, { status: 401 })
+
+  const mati = await pkMati(session.role)
+  if (mati) return mati
+
+  if (!(await bolehEditMenu(session.userId, session.role, 'form'))) return tolakEdit('form')
+
+  const limited = await pkRateLimit(session.userId, 'buat-otomatis-batch', 10)
+  if (limited) return limited
+
+  const raw = await req.json().catch(() => null)
+  const parsed = BuatOtomatisBatchBodySchema.safeParse(raw)
+  if (!parsed.success) {
+    return NextResponse.json({
+      ok: false, message: 'Data tidak valid: ' + parsed.error.issues[0].message,
+    }, { status: 400 })
+  }
+  const d = parsed.data
+
+  const hasil = await buatBatchBuatOtomatis({
+    tahun: Number(d.tahun),
+    jenis_pk: d.jenis_pk,
+    units: d.units,
+    tanggal_dokumen: d.tanggal_dokumen,
+    userId: session.userId,
+  })
+  const ringkasan = ringkasBatch(hasil)
+
+  for (const h of hasil) {
+    if (h.status !== 'dibuat' || !h.dokumen_id) continue
+    await writeAuditLog({
+      req,
+      eventType: 'PK_DOKUMEN_CREATE',
+      userId: session.userId,
+      username: session.username,
+      detail: `Buat otomatis PK id=${h.dokumen_id} (${d.jenis_pk}) ${h.unit}, ${h.jumlah_lampiran ?? 0} lampiran + ${h.jumlah_anggaran ?? 0} anggaran`,
+    })
+  }
+
+  await writeAuditLog({
+    req,
+    eventType: 'PK_BUAT_OTOMATIS_BATCH',
+    userId: session.userId,
+    username: session.username,
+    detail: `Buat otomatis PK ${d.tahun} ${d.jenis_pk} ${d.units.length} unit: `
+      + `${ringkasan.dibuat} dibuat, ${ringkasan.sudah_ada} sudah ada, ${ringkasan.dilewati} dilewati, ${ringkasan.gagal} gagal`,
+  })
+
+  return NextResponse.json({ ok: true, hasil, ringkasan })
 }

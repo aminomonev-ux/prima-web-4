@@ -7,15 +7,20 @@
 import { queryMany, queryOne, sql } from '@/lib/data/db'
 import { listRencanaAksi } from '@/lib/data/rencana-aksi'
 import { listRenaksiPj } from '@/lib/data/renaksi-pj'
-import { getPejabatByUnit, listPejabatRingkas } from '@/lib/data/pk'
+import {
+  buatDokumenBaru, getPejabatByUnit, listPejabatRingkas, pastikanRenaksiLampiranSah,
+  PkDokumenSudahAdaError, PkRenaksiTidakDitemukanError,
+} from '@/lib/data/pk'
+import { DokumenCreateBodySchema, type DokumenCreateBody } from '@/lib/data/pk-schemas'
 import type { PkLevel, PkUnitKerja, PkPejabat } from '@/lib/data/pk'
 import { nominalBludUnit, pilihanVersiBlud } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
 import { kalimatSumberBlud, versiAwal, type SumberBlud } from '@/lib/pk/nominal-blud'
 import {
   barisSubMilikEntitas, idBarisMilikUnit, idSubPjTidakJelas, kunciEntitasBaris, kunciUnit,
-  klasifikasiBarisRenaksi, LEVEL_RENAKSI, totalPaguSubKegiatan,
-  type BarisKlasifikasi, type BarisPkSumber, type PratinjauBuatOtomatis,
+  klasifikasiBarisRenaksi, LEVEL_RENAKSI, susunDrafPk, totalPaguSubKegiatan,
+  type BarisKlasifikasi, type BarisPkSumber, type DrafBuatOtomatis, type HasilUnitBatch,
+  type PratinjauBuatOtomatis, type StatusUnitBatch,
 } from '@/lib/pk/buat-otomatis'
 import type { BarisProgramPk, BarisSasaranPk, RaSasaranSrc } from '@/lib/pk/selaras-renaksi'
 import type { BarisPjHierarki } from '@/lib/renaksi/pj'
@@ -369,4 +374,169 @@ export async function muatPratinjauBuatOtomatis(
       subPjTidakJelas: idSubPjTidakJelas(rowsPj as Parameters<typeof idSubPjTidakJelas>[0]),
     },
   }
+}
+
+export interface InputBatchBuatOtomatis {
+  tahun: number
+  jenis_pk: 'MURNI' | 'PERUBAHAN'
+  units: readonly string[]
+  tanggal_dokumen: string
+  userId: number
+}
+
+function hasilUnit(
+  unit: string,
+  status: StatusUnitBatch,
+  message: string,
+  draf?: DrafBuatOtomatis,
+  dokumenId?: number,
+): HasilUnitBatch {
+  return {
+    unit, status, message,
+    ...(dokumenId ? { dokumen_id: dokumenId } : {}),
+    ...(draf ? {
+      jumlah_lampiran: draf.lampiran.length,
+      jumlah_anggaran: draf.anggaran.length,
+      jumlah_dilewati: draf.dilewati.length,
+      peringatan: draf.peringatan,
+    } : {}),
+  }
+}
+
+function alasanHeaderBelumLengkap(pratinjau: PratinjauBuatOtomatis): string | null {
+  const h = pratinjau.header
+  if (!h.nama_pertama.trim() || !h.jabatan_pertama.trim()) {
+    return 'Pejabat Pihak Pertama belum diisi di Master Pejabat.'
+  }
+  if (!h.unit_kedua.trim()) return 'Unit atasan belum diatur di Master Unit Kerja.'
+  if (!h.nama_kedua.trim() || !h.jabatan_kedua.trim()) {
+    return 'Pejabat Pihak Kedua (atasan) belum diisi di Master Pejabat.'
+  }
+  return null
+}
+
+/**
+ * Buat dokumen PK DRAFT untuk beberapa Pihak Pertama sekaligus. Setiap unit memakai jalur yang
+ * sama dengan pratinjau satu unit: `muatPratinjauBuatOtomatis` lalu `susunDrafPk` mode otomatis
+ * (checklist semua entitas, BLUD otomatis, "Perlu dicek" tidak dicentang). Aturan pemisahan
+ * outcome program, BLUD hanya ke entitas bersumber BLUD, dan satu baris anggaran per program
+ * otomatis ikut karena tidak ada penyusunan ulang di sini.
+ */
+export async function buatBatchBuatOtomatis(
+  input: InputBatchBuatOtomatis,
+): Promise<HasilUnitBatch[]> {
+  const hasil: HasilUnitBatch[] = []
+
+  for (const unit of input.units) {
+    const pratinjauHasil = await muatPratinjauBuatOtomatis({
+      tahun: input.tahun,
+      unit,
+      jenis_pk: input.jenis_pk,
+    })
+    if (!pratinjauHasil.ok) {
+      hasil.push(hasilUnit(
+        unit,
+        pratinjauHasil.code === 'PK_SUDAH_ADA' ? 'sudah_ada' : 'gagal',
+        pratinjauHasil.message,
+        undefined,
+        pratinjauHasil.dokumen_id,
+      ))
+      continue
+    }
+
+    const pratinjau = pratinjauHasil.pratinjau
+    const draf = susunDrafPk(pratinjau, {
+      ikut_perlu_dicek: new Set<number>(),
+      penerima_blud: null,
+      entitas_dipilih: null,
+      blud_otomatis: true,
+    })
+
+    if (draf.lampiran.length === 0) {
+      hasil.push(hasilUnit(
+        unit, 'dilewati',
+        `Tidak ada entitas siap dibuat: ${draf.dilewati.length} baris dilewati atau perlu dicek. Periksa unit ini lewat pratinjau satu unit.`,
+        draf,
+      ))
+      continue
+    }
+
+    const headerKurang = alasanHeaderBelumLengkap(pratinjau)
+    if (headerKurang) {
+      hasil.push(hasilUnit(unit, 'gagal', headerKurang, draf))
+      continue
+    }
+
+    const h = pratinjau.header
+    const body: DokumenCreateBody = {
+      tahun: String(pratinjau.tahun),
+      tanggal_dokumen: input.tanggal_dokumen,
+      jenis_pk: pratinjau.jenis_pk,
+      unit_pertama: pratinjau.unit,
+      nama_pertama: h.nama_pertama,
+      jabatan_pertama: h.jabatan_pertama,
+      pangkat_pertama: h.pangkat_pertama || null,
+      nip_pertama: h.nip_pertama || null,
+      unit_kedua: h.unit_kedua,
+      nama_kedua: h.nama_kedua,
+      jabatan_kedua: h.jabatan_kedua,
+      pangkat_kedua: h.pangkat_kedua || null,
+      nip_kedua: h.nip_kedua || null,
+      lampiran: draf.lampiran.map((l, i) => ({
+        unit_kerja: pratinjau.unit,
+        level: l.level,
+        program: l.program,
+        kegiatan: l.kegiatan,
+        subkegiatan: l.subkegiatan,
+        uraian: l.uraian,
+        indikator: l.indikator,
+        target: l.target,
+        satuan: l.satuan,
+        renaksi_id: l.renaksi_id ?? null,
+        urutan: i,
+      })),
+      anggaran: draf.anggaran.map((a, i) => ({
+        unit_kerja: pratinjau.unit,
+        level: a.level,
+        program: a.program,
+        kegiatan: a.kegiatan,
+        subkegiatan: a.subkegiatan,
+        uraian: a.uraian,
+        keterangan_sumber: a.keterangan_sumber,
+        nominal: a.nominal,
+        urutan: i,
+        auto_filled_from_blud: a.auto_filled_from_blud,
+      })),
+    }
+
+    const parsed = DokumenCreateBodySchema.safeParse(body)
+    if (!parsed.success) {
+      hasil.push(hasilUnit(
+        unit, 'gagal',
+        `Data dokumen tidak valid: ${parsed.error.issues[0]?.message ?? 'periksa isian.'}`,
+        draf,
+      ))
+      continue
+    }
+
+    try {
+      await pastikanRenaksiLampiranSah(parsed.data.tahun, parsed.data.lampiran)
+      const id = await buatDokumenBaru(parsed.data, input.userId, { tolakGanda: true })
+      hasil.push(hasilUnit(unit, 'dibuat', `Dokumen DRAFT #${id} dibuat.`, draf, id))
+    } catch (err) {
+      if (err instanceof PkDokumenSudahAdaError) {
+        hasil.push(hasilUnit(
+          unit, 'sudah_ada',
+          `Dokumen PK sudah ada (ID ${err.dokumenId}) — tidak dibuat ganda.`, draf, err.dokumenId,
+        ))
+      } else if (err instanceof PkRenaksiTidakDitemukanError) {
+        hasil.push(hasilUnit(unit, 'gagal', err.message, draf))
+      } else {
+        console.error('[buatBatchBuatOtomatis]', unit, err)
+        hasil.push(hasilUnit(unit, 'gagal', 'Gagal membuat dokumen karena kesalahan server.', draf))
+      }
+    }
+  }
+
+  return hasil
 }

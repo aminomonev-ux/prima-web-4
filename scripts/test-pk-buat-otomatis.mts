@@ -15,7 +15,7 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
   const {
     kunciEntitasBaris, klasifikasiBarisRenaksi, susunDrafPk, idBarisMilikUnit, namaUnitDasar,
     entitasSumberBlud, PENERIMA_BLUD_DENGAN, porsiBludEntitas, deteksiBludOtomatis,
-    idBarisSumberBlud,
+    idBarisSumberBlud, ringkasBatch, BATAS_UNIT_BATCH,
   } = await import('../lib/pk/buat-otomatis')
   type BarisPjHierarki = import('../lib/renaksi/pj').BarisPjHierarki
 
@@ -1322,6 +1322,36 @@ console.log('A. Klasifikasi, lampiran, dan anggaran murni')
     && drafCampurAutoBludSaja.anggaran[0]?.keterangan_sumber === 'BLUD'
     && drafCampurAutoBludSaja.anggaran[0]?.nominal === 800,
     JSON.stringify({ deteksi: deteksiCampurSemua, semua: drafCampurAutoSemua, blud: drafCampurAutoBludSaja }))
+
+  const ringkasanUji = ringkasBatch([
+    { unit: 'A', status: 'dibuat', message: 'ok' },
+    { unit: 'B', status: 'sudah_ada', message: 'ada' },
+    { unit: 'C', status: 'dilewati', message: 'kosong' },
+    { unit: 'D', status: 'gagal', message: 'gagal' },
+    { unit: 'E', status: 'dibuat', message: 'ok' },
+  ])
+  ok('A55 ringkasan hasil batch menghitung tiap status',
+    ringkasanUji.dibuat === 2 && ringkasanUji.sudah_ada === 1
+    && ringkasanUji.dilewati === 1 && ringkasanUji.gagal === 1
+    && BATAS_UNIT_BATCH === 100)
+
+  // Jalur yang dipakai batch harus sama dengan mode otomatis satu unit: semua entitas,
+  // BLUD otomatis, "Perlu dicek" tidak ikut. Pemisahan outcome tetap terjaga karena
+  // batch tidak menyusun ulang lampiran/anggaran.
+  const drafBatchSetara = susunDrafPk(pratinjauCampurCocok, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: null, blud_otomatis: true,
+  })
+  ok('A56 draf batch (tanpa filter entitas + BLUD otomatis) menjaga outcome terpisah, BLUD hanya ke CRR, anggaran satu baris program',
+    drafBatchSetara.lampiran.length === 3
+    && drafBatchSetara.lampiran.some(l => l.uraian === 'Outcome BLUD CRR')
+    && drafBatchSetara.lampiran.some(l => l.uraian === 'Outcome APBD')
+    && drafBatchSetara.lampiran.some(l => l.uraian === 'Outcome Tanpa Anggaran')
+    && drafBatchSetara.anggaran.length === 1
+    && drafBatchSetara.anggaran[0]?.uraian === progX
+    && drafBatchSetara.anggaran[0]?.keterangan_sumber === 'APBD & BLUD'
+    && drafBatchSetara.anggaran[0]?.nominal === 1800,
+    JSON.stringify(drafBatchSetara))
 }
 
 console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
@@ -1360,6 +1390,51 @@ console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
     && /barisSubMilikEntitas/.test(serviceSrc) && /pejabatUnitAtauPlt/.test(serviceSrc))
   ok('B11 service mengirim daftar sub-kegiatan ber-PJ bentrok/tidak jelas untuk peringatan pratinjau',
     /idSubPjTidakJelas/.test(serviceSrc) && /subPjTidakJelas:/.test(serviceSrc), serviceSrc.slice(0, 200))
+
+  const { BuatOtomatisBatchBodySchema } = await import('../lib/data/pk-schemas')
+  const batchDasar = {
+    tahun: '2027', tanggal_dokumen: '2027-01-02', jenis_pk: 'MURNI',
+    units: ['Wadir Umum dan Keuangan', 'Wadir Pelayanan'],
+  }
+  ok('B12 skema batch menerima beberapa unit dan menolak daftar kosong/ganda/tanggal salah',
+    BuatOtomatisBatchBodySchema.safeParse(batchDasar).success
+    && !BuatOtomatisBatchBodySchema.safeParse({ ...batchDasar, units: [] }).success
+    && !BuatOtomatisBatchBodySchema.safeParse({ ...batchDasar, units: ['A', 'A'] }).success
+    && !BuatOtomatisBatchBodySchema.safeParse({ ...batchDasar, tanggal_dokumen: '2-1-2027' }).success
+    && !BuatOtomatisBatchBodySchema.safeParse({ ...batchDasar, units: Array.from({ length: 101 }, (_, i) => `U${i}`) }).success)
+  ok('B13 route POST batch memakai guard, rate limit, service batch, dan audit batch',
+    /export async function POST/.test(routeSrc)
+    && /'buat-otomatis-batch'/.test(routeSrc)
+    && /buatBatchBuatOtomatis\(/.test(routeSrc)
+    && /PK_BUAT_OTOMATIS_BATCH/.test(routeSrc)
+    && /PK_DOKUMEN_CREATE/.test(routeSrc)
+    && /ringkasBatch\(/.test(routeSrc))
+  const pkDataSrc = readFileSync('lib/data/pk.ts', 'utf8')
+  const dokRouteSrc = readFileSync('app/api/perjanjian-kinerja/dokumen/route.ts', 'utf8')
+  ok('B14 batch memakai satu jalur tulis dokumen: buatDokumenBaru dipakai POST dokumen & batch',
+    /export async function buatDokumenBaru/.test(pkDataSrc)
+    && /buatDokumenBaru\(d, session\.userId\)/.test(dokRouteSrc)
+    && !/await withTransaction\(/.test(dokRouteSrc)
+    && /buatDokumenBaru\(parsed\.data, input\.userId, \{ tolakGanda: true \}\)/.test(serviceSrc))
+  ok('B15 service batch memakai muatPratinjauBuatOtomatis + susunDrafPk mode otomatis tanpa menyusun ulang aturan',
+    /buatBatchBuatOtomatis/.test(serviceSrc)
+    && /susunDrafPk\(pratinjau, \{[\s\S]*?ikut_perlu_dicek: new Set<number>\(\)[\s\S]*?entitas_dipilih: null[\s\S]*?blud_otomatis: true/.test(serviceSrc)
+    && /pastikanRenaksiLampiranSah\(parsed\.data\.tahun, parsed\.data\.lampiran\)/.test(serviceSrc))
+  ok('B17 pembuatan dokumen mengunci tahun + cek ulang ganda di transaksi yang sama (cegah dua DRAFT dari klik/permintaan bersamaan)',
+    /acquireBludLock\(tx, 'pk_dokumen', String\(d\.tahun\)\)/.test(pkDataSrc)
+    && /if \(opsi\.tolakGanda\)/.test(pkDataSrc)
+    && /PkDokumenSudahAdaError/.test(pkDataSrc)
+    && /PkDokumenSudahAdaError[\s\S]*?'sudah_ada'/.test(serviceSrc))
+  ok('B18 kegagalan server tak terduga tidak membocorkan pesan DB ke layar dan dicatat di log server',
+    !/Gagal membuat dokumen: \$\{err instanceof Error/.test(serviceSrc)
+    && /console\.error\('\[buatBatchBuatOtomatis\]'/.test(serviceSrc)
+    && /Gagal membuat dokumen karena kesalahan server\./.test(serviceSrc))
+  const retensiSrc = readFileSync('lib/security/retensi-audit.ts', 'utf8')
+  const pantauSrc = readFileSync('lib/security/pantau-audit.ts', 'utf8')
+  ok('B16 event audit PK_BUAT_OTOMATIS_BATCH terdaftar di tipe, retensi, dan pantau',
+    auditSrc.includes("'PK_BUAT_OTOMATIS_BATCH'")
+    && /PK_BUAT_OTOMATIS_BATCH:\s*P/.test(retensiSrc)
+    && /PK_BUAT_OTOMATIS_BATCH:\s*null/.test(pantauSrc))
 }
 
 console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
@@ -1376,8 +1451,10 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
   ok('C2 modal menampilkan "Perlu dicek" dan centang bawaan kosong',
     /Perlu dicek/.test(modalSrc) && /useState<Set<number>>\(\(\) => new Set\(\)\)/.test(modalSrc)
     && /ikut_perlu_dicek/.test(modalSrc))
-  ok('C3 modal memakai PrimaButton, tanpa POST/PATCH sendiri, tanpa window.alert/confirm',
-    /PrimaButton/.test(modalSrc) && !/method\s*:\s*['"](POST|PATCH|PUT|DELETE)['"]/.test(modalKode)
+  ok('C3 modal memakai PrimaButton, POST hanya ke endpoint buat-otomatis batch, tanpa window.alert/confirm',
+    /PrimaButton/.test(modalSrc) && /method\s*:\s*'POST'/.test(modalKode)
+    && /\/api\/perjanjian-kinerja\/buat-otomatis/.test(modalKode)
+    && !/\/api\/perjanjian-kinerja\/dokumen/.test(modalKode)
     && !/window\.(alert|confirm)\s*\(/.test(modalSrc))
   ok('C4 modal tidak memakai atribut title= native',
     modalSrc !== '' && !/\btitle\s*=/.test(modalKode))
@@ -1407,6 +1484,26 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     && /PENERIMA_BLUD_DENGAN/.test(modalSrc) && /Tanpa BLUD/.test(modalSrc))
   ok('C11 modal menjelaskan BLUD yang tidak dicentang tidak dipindahkan ke entitas lain',
     /sumber_blud_tidak_terpakai/.test(modalSrc))
+  ok('C12 modal punya mode banyak unit: centang beberapa/semua lalu buat otomatis semuanya',
+    /Banyak unit/.test(modalSrc) && /PILIH UNIT PIHAK PERTAMA/.test(modalSrc)
+    && /Pilih semua/.test(modalSrc) && /pilihanUnit/.test(modalSrc)
+    && /pilihSemuaUnit/.test(modalSrc) && /buatBatch/.test(modalSrc)
+    && /Buat otomatis \(\$\{pilihanUnit\.size\} unit\)/.test(modalSrc)
+    && /hasilBatch/.test(modalSrc) && /ringkasan\.dibuat/.test(modalSrc))
+  ok('C13 form-client mengirim tanggal dokumen form ke modal batch (tampil, bukan dipilih modal)',
+    /tanggalDokumen=\{form\.tanggal_dokumen\}/.test(formSrc))
+  ok('C14 modal terkunci saat proses batch: Esc, klik luar, tombol X, dan tombol Tutup/Batal tidak menutup',
+    /if \(e\.key === 'Escape' && !membuatBatch\) onClose\(\)/.test(modalSrc)
+    && /function tutup\(\) \{\s*if \(!membuatBatch\) onClose\(\)\s*\}/.test(modalSrc)
+    && /e\.target === e\.currentTarget\) tutup\(\)/.test(modalSrc)
+    && /<button onClick=\{tutup\} disabled=\{membuatBatch\}/.test(modalSrc)
+    && /<PrimaButton variant="ghost" onClick=\{tutup\} disabled=\{membuatBatch\}>/.test(modalSrc))
+  ok('C15 tombol buat dinonaktifkan setelah hasil muncul + penjaga klik ganda + pilihan unit terkunci',
+    /const terkunci = membuatBatch \|\| hasilBatch !== null/.test(modalSrc)
+    && /batchJalanRef\.current \|\| terkunci\) return/.test(modalSrc)
+    && /disabled=\{terkunci \|\| pilihanUnit\.size === 0 \|\| !tanggalDokumen\}/.test(modalSrc)
+    && /hasilBatch \? 'Selesai' :/.test(modalSrc)
+    && /disabled=\{terkunci\}/.test(modalSrc))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

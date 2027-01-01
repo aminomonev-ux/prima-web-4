@@ -1,10 +1,10 @@
 // app/api/perjanjian-kinerja/dokumen/route.ts
 // Dokumen PK — GET list (paginated) + POST create (header + lampiran + anggaran atomic).
-// Pattern: withTransaction L7 + bulkInsert L13 + ownership filter L2.
+// Pattern: buatDokumenBaru (withTransaction L7 + bulkInsert L13) + ownership filter L2.
 
 import { NextRequest, NextResponse } from 'next/server';
-import { sql, withTransaction, sqlInt, safeInt } from '@/lib/data/db';
-import { pastikanRenaksiLampiranSah, PkRenaksiTidakDitemukanError, tulisIsiDokumen } from '@/lib/data/pk';
+import { sql, sqlInt, safeInt } from '@/lib/data/db';
+import { buatDokumenBaru, pastikanRenaksiLampiranSah, PkRenaksiTidakDitemukanError } from '@/lib/data/pk';
 import { getSession } from '@/lib/security/auth';
 import { writeAuditLog } from '@/lib/security/auditlog';
 import {
@@ -133,30 +133,8 @@ export async function POST(req: NextRequest) {
     throw err;
   }
 
-  // Multi-step atomic insert (header + lampiran + anggaran) — L7 BUG-C2 + L24 conn pass
-  const dokumenId = await withTransaction(async ({ tx, conn }): Promise<number> => {
-    // tx untuk INSERT return [{insertId, affectedRows}] — akses [0].insertId
-    // (mirror pattern usulan/route.ts:253)
-    const result = await tx`
-      INSERT INTO pk_dokumen (
-        tahun, tanggal_dokumen, jenis_pk,
-        unit_pertama, nama_pertama, jabatan_pertama, pangkat_pertama, nip_pertama,
-        unit_kedua,   nama_kedua,   jabatan_kedua,   pangkat_kedua,   nip_kedua,
-        status, created_by
-      ) VALUES (
-        ${d.tahun}, ${d.tanggal_dokumen}, ${d.jenis_pk},
-        ${d.unit_pertama}, ${d.nama_pertama}, ${d.jabatan_pertama}, ${d.pangkat_pertama ?? null}, ${d.nip_pertama ?? null},
-        ${d.unit_kedua},   ${d.nama_kedua},   ${d.jabatan_kedua},   ${d.pangkat_kedua ?? null},   ${d.nip_kedua ?? null},
-        'DRAFT', ${session.userId}
-      )
-    ` as unknown as Array<{ insertId: number }>;
-    const id = Number(result[0]?.insertId);
-    if (!id) throw new Error('Gagal create dokumen — insertId kosong');
-
-    await tulisIsiDokumen(conn, id, d);
-
-    return id;
-  });
+  // Multi-step atomic insert (header + lampiran + anggaran) — L7 BUG-C2
+  const dokumenId = await buatDokumenBaru(d, session.userId);
 
   await writeAuditLog({
     req,

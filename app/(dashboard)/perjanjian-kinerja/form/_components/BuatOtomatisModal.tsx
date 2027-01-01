@@ -12,7 +12,8 @@ import { fmtRp } from '../../_utils/pk-format'
 import type { PkJenis, PkUnitKerja } from '../../_utils/pk-types'
 import {
   PENERIMA_BLUD_DENGAN, deteksiBludOtomatis, porsiBludEntitas, susunDrafPk,
-  type DrafBuatOtomatis, type PratinjauBuatOtomatis,
+  type DrafBuatOtomatis, type HasilUnitBatch, type PratinjauBuatOtomatis, type RingkasanBatch,
+  type StatusUnitBatch,
 } from '@/lib/pk/buat-otomatis'
 import {
   NAMA_SUMBER_BLUD, labelVersiBlud, type SumberBlud, type VersiBlud,
@@ -23,16 +24,26 @@ export interface DrafTerapan extends DrafBuatOtomatis {
   header: PratinjauBuatOtomatis['header']
 }
 
+const LABEL_STATUS_BATCH: Record<StatusUnitBatch, string> = {
+  dibuat: 'DIBUAT', sudah_ada: 'SUDAH ADA', dilewati: 'DILEWATI', gagal: 'GAGAL',
+}
+
 export default function BuatOtomatisModal({
-  tahun, jenisPk, units, onClose, onTerapkan, onToast,
+  tahun, jenisPk, units, tanggalDokumen, onClose, onTerapkan, onToast,
 }: {
   tahun: string
   jenisPk: PkJenis
   units: PkUnitKerja[]
+  tanggalDokumen: string
   onClose: () => void
   onTerapkan: (draf: DrafTerapan) => void
   onToast: (kind: 'ok' | 'err', msg: string) => void
 }) {
+  const [mode, setMode] = useState<'banyak' | 'satu'>('banyak')
+  const [pilihanUnit, setPilihanUnit] = useState<Set<string>>(() => new Set())
+  const [membuatBatch, setMembuatBatch] = useState(false)
+  const [galatBatch, setGalatBatch] = useState<string | null>(null)
+  const [hasilBatch, setHasilBatch] = useState<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch } | null>(null)
   const [unit, setUnit] = useState('')
   const [pratinjau, setPratinjau] = useState<PratinjauBuatOtomatis | null>(null)
   const [galat, setGalat] = useState<{ code?: string; message: string } | null>(null)
@@ -44,6 +55,8 @@ export default function BuatOtomatisModal({
   const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(null)
   const [versiKey, setVersiKey] = useState('')
   const seqRef = useRef(0)
+  const batchJalanRef = useRef(false)
+  const terkunci = membuatBatch || hasilBatch !== null
 
   const unitPilihan = useMemo(
     () => units.filter(u => u.active && u.selectable_as_pertama),
@@ -51,12 +64,81 @@ export default function BuatOtomatisModal({
   )
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !membuatBatch) onClose() }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [onClose])
+  }, [membuatBatch, onClose])
 
   const kunciVersi = (v: Pick<VersiBlud, 'sumber' | 'versi'>) => `${v.sumber}|${v.versi}`
+
+  const semuaUnitTerpilih = unitPilihan.length > 0 && unitPilihan.every(u => pilihanUnit.has(u.nama_unit))
+
+  function toggleUnitBatch(nama: string) {
+    setPilihanUnit(prev => {
+      const next = new Set(prev)
+      if (next.has(nama)) next.delete(nama)
+      else next.add(nama)
+      return next
+    })
+    setHasilBatch(null)
+    setGalatBatch(null)
+  }
+
+  function pilihSemuaUnit(centang: boolean) {
+    setPilihanUnit(centang ? new Set(unitPilihan.map(u => u.nama_unit)) : new Set())
+    setHasilBatch(null)
+    setGalatBatch(null)
+  }
+
+  async function buatBatch() {
+    if (batchJalanRef.current || terkunci) return
+    const unitsDipilih = unitPilihan
+      .filter(u => pilihanUnit.has(u.nama_unit))
+      .map(u => u.nama_unit)
+    if (unitsDipilih.length === 0) {
+      setGalatBatch('Pilih minimal satu unit Pihak Pertama dulu.')
+      return
+    }
+    if (!tanggalDokumen) {
+      setGalatBatch('Tanggal dokumen belum terisi di form.')
+      return
+    }
+    batchJalanRef.current = true
+    setMembuatBatch(true)
+    setGalatBatch(null)
+    setHasilBatch(null)
+    try {
+      const d = await fetchJson<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch }>(
+        '/api/perjanjian-kinerja/buat-otomatis',
+        {
+          method: 'POST',
+          body: JSON.stringify({ tahun, tanggal_dokumen: tanggalDokumen, jenis_pk: jenisPk, units: unitsDipilih }),
+        },
+      )
+      if (!d.ok) {
+        const pesan = d.message || 'Gagal membuat PK otomatis.'
+        setGalatBatch(pesan)
+        onToast('err', pesan)
+        return
+      }
+      const r = d as unknown as { hasil?: HasilUnitBatch[]; ringkasan?: RingkasanBatch }
+      if (!Array.isArray(r.hasil) || !r.ringkasan) {
+        const pesan = 'Server tidak mengirim hasil pembuatan.'
+        setGalatBatch(pesan)
+        onToast('err', pesan)
+        return
+      }
+      setHasilBatch({ hasil: r.hasil, ringkasan: r.ringkasan })
+      if (r.ringkasan.dibuat > 0) {
+        onToast('ok', `${r.ringkasan.dibuat} dokumen PK DRAFT dibuat. Buka menu Riwayat untuk melihat atau menyunting.`)
+      } else {
+        onToast('err', 'Tidak ada dokumen baru yang dibuat. Lihat hasil per unit.')
+      }
+    } finally {
+      batchJalanRef.current = false
+      setMembuatBatch(false)
+    }
+  }
 
   function pesanPenolakan(code: string | undefined, message: string): string {
     if (code === 'MASTER_BELUM_LENGKAP') {
@@ -252,10 +334,14 @@ export default function BuatOtomatisModal({
     onTerapkan({ ...draf, unit: pratinjau.unit, header: pratinjau.header })
   }
 
+  function tutup() {
+    if (!membuatBatch) onClose()
+  }
+
   return (
     <div
-      role="dialog" aria-modal="true" aria-label="Buat otomatis Form PK"
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}
+      role="dialog" aria-modal="true" aria-label="Buat otomatis Form PK" aria-busy={membuatBatch}
+      onClick={e => { if (e.target === e.currentTarget) tutup() }}
       style={{
         position: 'fixed', inset: 0, zIndex: 9998, background: 'rgba(0,0,0,.55)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
@@ -277,13 +363,132 @@ export default function BuatOtomatisModal({
               tahun {tahun} · {jenisPk}
             </span>
           </div>
-          <button onClick={onClose} aria-label="Tutup"
-            style={{ background: 'none', border: 'none', color: c.sub, cursor: 'pointer', display: 'flex' }}>
+          <button onClick={tutup} disabled={membuatBatch} aria-label="Tutup"
+            style={{
+              background: 'none', border: 'none', color: c.sub, display: 'flex',
+              cursor: membuatBatch ? 'not-allowed' : 'pointer', opacity: membuatBatch ? 0.4 : 1,
+            }}>
             <X size={18} />
           </button>
         </div>
 
         <div style={{ padding: '12px 18px 14px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{
+            display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap',
+            padding: '7px 9px', borderRadius: 8, border: `1px solid ${c.border}`,
+          }}>
+            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head }}>MODE</span>
+            <button type="button" onClick={() => setMode('banyak')} aria-pressed={mode === 'banyak'}
+              disabled={terkunci}
+              style={{
+                padding: '5px 9px', borderRadius: 6, cursor: terkunci ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 12,
+                fontWeight: 700, border: `1px solid ${c.border}`,
+                background: mode === 'banyak' ? 'rgba(139,92,246,.18)' : 'transparent', color: c.text,
+              }}>
+              Banyak unit (buat langsung)
+            </button>
+            <button type="button" onClick={() => setMode('satu')} aria-pressed={mode === 'satu'}
+              disabled={terkunci}
+              style={{
+                padding: '5px 9px', borderRadius: 6, cursor: terkunci ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: 12,
+                fontWeight: 700, border: `1px solid ${c.border}`,
+                background: mode === 'satu' ? 'rgba(139,92,246,.18)' : 'transparent', color: c.text,
+              }}>
+              Satu unit (pratinjau ke form)
+            </button>
+            <span style={{ fontSize: 11.5, color: c.sub }}>
+              {mode === 'banyak'
+                ? 'Pilih beberapa unit atau centang semua, lalu buat semua dokumen DRAFT sekaligus.'
+                : 'Pratinjau satu unit lalu isi form untuk diperiksa sebelum Simpan.'}
+            </span>
+          </div>
+
+          {mode === 'banyak' && (
+            <>
+              <div style={{
+                padding: '10px 12px', borderRadius: 8, border: `1px solid ${c.border}`,
+                background: c.box, fontSize: 12.5, color: c.text, lineHeight: 1.65,
+              }}>
+                <div style={{ fontWeight: 800, color: c.head, marginBottom: 4 }}>Buat PK otomatis untuk beberapa Pihak Pertama</div>
+                <div>Dokumen dibuat sebagai <b>DRAFT</b> dengan tanggal dokumen <b>{tanggalDokumen || '(belum diisi di form)'}</b>.</div>
+                <div style={{ color: c.sub }}>
+                  Aturan sama dengan pratinjau satu unit: tiap outcome program terpisah, BLUD hanya ke entitas
+                  bersumber BLUD, dan anggaran tetap satu baris per program. Baris &quot;Perlu dicek&quot; tidak ikut otomatis.
+                  BLUD memakai versi DPA/Pergeseran yang berlaku untuk tahun ini.
+                </div>
+              </div>
+
+              <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
+                <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head, marginBottom: 6 }}>
+                  PILIH UNIT PIHAK PERTAMA — centang beberapa atau semua
+                </div>
+                {unitPilihan.length === 0 ? (
+                  <div style={{ fontSize: 12.5, color: c.sub }}>
+                    Belum ada unit aktif yang dapat dipilih sebagai Pihak Pertama.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: c.text }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                      <input type="checkbox" checked={semuaUnitTerpilih} disabled={terkunci}
+                        onChange={e => pilihSemuaUnit(e.target.checked)} />
+                      Pilih semua ({unitPilihan.length} unit) · {pilihanUnit.size} dipilih
+                    </label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginLeft: 20, maxHeight: 220, overflowY: 'auto' }}>
+                      {unitPilihan.map(u => (
+                        <label key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input type="checkbox" checked={pilihanUnit.has(u.nama_unit)} disabled={terkunci}
+                            onChange={() => toggleUnitBatch(u.nama_unit)} />
+                          {u.nama_unit}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {galatBatch && (
+                <div style={{
+                  display: 'flex', gap: 8, alignItems: 'flex-start', padding: '9px 11px', borderRadius: 8,
+                  background: c.warnBg, color: c.warnText, fontSize: 12.5, lineHeight: 1.5,
+                }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>{galatBatch}</div>
+                </div>
+              )}
+
+              {hasilBatch && (
+                <Bagian judul={`Hasil (${hasilBatch.ringkasan.dibuat} dibuat, ${hasilBatch.ringkasan.sudah_ada} sudah ada, ${hasilBatch.ringkasan.dilewati} dilewati, ${hasilBatch.ringkasan.gagal} gagal)`} c={c}>
+                  {hasilBatch.hasil.map(h => (
+                    <div key={h.unit} style={{
+                      padding: '7px 9px', borderRadius: 8, border: `1px solid ${c.border}`,
+                      fontSize: 12.5, color: c.text, lineHeight: 1.5,
+                    }}>
+                      <div>
+                        <b>{h.unit}</b> —{' '}
+                        <span style={{ fontWeight: 800, color: h.status === 'dibuat' ? c.head : h.status === 'gagal' ? c.warnText : c.sub }}>
+                          {LABEL_STATUS_BATCH[h.status]}
+                        </span>
+                        {h.dokumen_id ? ` · #${h.dokumen_id}` : ''}
+                      </div>
+                      <div>{h.message}</div>
+                      {(h.jumlah_lampiran != null || h.jumlah_anggaran != null) && (
+                        <div style={{ color: c.sub }}>
+                          {h.jumlah_lampiran ?? 0} lampiran · {h.jumlah_anggaran ?? 0} anggaran
+                          {h.jumlah_dilewati != null ? ` · ${h.jumlah_dilewati} dilewati` : ''}
+                        </div>
+                      )}
+                      {h.peringatan && h.peringatan.length > 0 && (
+                        <div style={{ color: c.sub }}>{h.peringatan.join(' ')}</div>
+                      )}
+                    </div>
+                  ))}
+                </Bagian>
+              )}
+            </>
+          )}
+
+          {mode === 'satu' && (
+            <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 260px' }}>
               <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head }}>UNIT PIHAK PERTAMA</span>
@@ -568,18 +773,30 @@ export default function BuatOtomatisModal({
               )}
             </>
           )}
+            </>
+          )}
         </div>
 
         <div style={{
           padding: '12px 18px', borderTop: `1px solid ${c.border}`,
           display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap',
         }}>
-          <PrimaButton variant="ghost" onClick={onClose}>Batal</PrimaButton>
-          <PrimaButton variant="purple" iconLeft={<Sparkles size={14} />}
-            onClick={terapkan}
-            disabled={!draf || !pratinjau || memuat || (caraBlud === 'otomatis' && kunciTerpilih.size === 0)}>
-            Terapkan ke form
+          <PrimaButton variant="ghost" onClick={tutup} disabled={membuatBatch}>
+            {mode === 'banyak' && hasilBatch ? 'Tutup' : 'Batal'}
           </PrimaButton>
+          {mode === 'satu' ? (
+            <PrimaButton variant="purple" iconLeft={<Sparkles size={14} />}
+              onClick={terapkan}
+              disabled={!draf || !pratinjau || memuat || (caraBlud === 'otomatis' && kunciTerpilih.size === 0)}>
+              Terapkan ke form
+            </PrimaButton>
+          ) : (
+            <PrimaButton variant="primary" iconLeft={membuatBatch ? <Loader2 size={14} /> : <Sparkles size={14} />}
+              onClick={() => void buatBatch()}
+              disabled={terkunci || pilihanUnit.size === 0 || !tanggalDokumen}>
+              {membuatBatch ? 'Membuat…' : hasilBatch ? 'Selesai' : `Buat otomatis (${pilihanUnit.size} unit)`}
+            </PrimaButton>
+          )}
         </div>
       </div>
     </div>

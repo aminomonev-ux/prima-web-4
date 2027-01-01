@@ -5,6 +5,7 @@
 // Reference: docs/session/PK_REFACTOR_CONCEPT.md §3 + §9
 
 import { sql, queryMany, queryOne, withTransaction, bulkInsert } from '@/lib/data/db';
+import { acquireBludLock } from '@/lib/data/locks';
 import type { PoolConnection } from 'mysql2/promise';
 import { rapikanIndikatorAtauNull, rapikanNamaAtauNull, rapikanNamaEntitas } from '@/lib/shared/nama-resmi';
 import { pisahTargetSatuan } from '@/lib/shared/target-renaksi';
@@ -171,6 +172,56 @@ export async function tulisIsiDokumen(
       conn,
     );
   }
+}
+
+/** Dokumen PK tahun/unit/jenis yang sama sudah ada — dipakai jalur yang menolak dokumen ganda. */
+export class PkDokumenSudahAdaError extends Error {
+  constructor(public dokumenId: number) {
+    super(`Dokumen PK untuk unit ini sudah ada (ID ${dokumenId}).`);
+    this.name = 'PkDokumenSudahAdaError';
+  }
+}
+
+/**
+ * Buat dokumen PK baru (header + lampiran + anggaran) dalam satu transaksi.
+ * Satu jalur tulis untuk POST dokumen dan Buat otomatis banyak Pihak Pertama.
+ * `tolakGanda` memeriksa ulang dokumen setahun/unit/jenis di bawah kunci yang sama dengan
+ * INSERT, sehingga dua permintaan bersamaan tidak bisa melahirkan dua DRAFT.
+ */
+export async function buatDokumenBaru(
+  d: DokumenCreateBody,
+  userId: number,
+  opsi: { tolakGanda?: boolean } = {},
+): Promise<number> {
+  return await withTransaction(async ({ tx, conn }): Promise<number> => {
+    await acquireBludLock(tx, 'pk_dokumen', String(d.tahun));
+    if (opsi.tolakGanda) {
+      const ada = await tx`
+        SELECT id FROM pk_dokumen
+        WHERE tahun = ${d.tahun} AND unit_pertama = ${d.unit_pertama} AND jenis_pk = ${d.jenis_pk}
+        ORDER BY id LIMIT 1
+      ` as Array<{ id: number }>;
+      if (ada.length) throw new PkDokumenSudahAdaError(Number(ada[0].id));
+    }
+    const result = await tx`
+      INSERT INTO pk_dokumen (
+        tahun, tanggal_dokumen, jenis_pk,
+        unit_pertama, nama_pertama, jabatan_pertama, pangkat_pertama, nip_pertama,
+        unit_kedua,   nama_kedua,   jabatan_kedua,   pangkat_kedua,   nip_kedua,
+        status, created_by
+      ) VALUES (
+        ${d.tahun}, ${d.tanggal_dokumen}, ${d.jenis_pk},
+        ${d.unit_pertama}, ${d.nama_pertama}, ${d.jabatan_pertama}, ${d.pangkat_pertama ?? null}, ${d.nip_pertama ?? null},
+        ${d.unit_kedua},   ${d.nama_kedua},   ${d.jabatan_kedua},   ${d.pangkat_kedua ?? null},   ${d.nip_kedua ?? null},
+        'DRAFT', ${userId}
+      )
+    ` as unknown as Array<{ insertId: number }>;
+    const id = Number(result[0]?.insertId);
+    if (!id) throw new Error('Gagal create dokumen — insertId kosong');
+
+    await tulisIsiDokumen(conn, id, d);
+    return id;
+  });
 }
 
 // ─── Simpan & kunci dokumen (I4, audit 2026-09-29) ──────────────────────────

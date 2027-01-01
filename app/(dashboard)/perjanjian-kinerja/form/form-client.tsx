@@ -748,6 +748,7 @@ export default function FormClient({ editId, bolehUbah }: Props) {
           tahun={form.tahun}
           jenisPk={form.jenis_pk}
           units={units}
+          tanggalDokumen={form.tanggal_dokumen}
           onClose={() => setBuatOtomatisBuka(false)}
           onToast={showToast}
           onTerapkan={(draf: DrafTerapan) => {

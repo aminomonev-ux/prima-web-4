@@ -99,6 +99,35 @@ export interface PratinjauBuatOtomatis {
   subPjTidakJelas?: readonly number[]
 }
 
+/** Batas unit sekali buat otomatis banyak Pihak Pertama. */
+export const BATAS_UNIT_BATCH = 100
+
+export type StatusUnitBatch = 'dibuat' | 'sudah_ada' | 'dilewati' | 'gagal'
+
+export interface HasilUnitBatch {
+  unit: string
+  status: StatusUnitBatch
+  dokumen_id?: number
+  message: string
+  jumlah_lampiran?: number
+  jumlah_anggaran?: number
+  jumlah_dilewati?: number
+  peringatan?: string[]
+}
+
+export interface RingkasanBatch {
+  dibuat: number
+  sudah_ada: number
+  dilewati: number
+  gagal: number
+}
+
+export function ringkasBatch(hasil: readonly HasilUnitBatch[]): RingkasanBatch {
+  const out: RingkasanBatch = { dibuat: 0, sudah_ada: 0, dilewati: 0, gagal: 0 }
+  for (const h of hasil) out[h.status] += 1
+  return out
+}
+
 export type LampiranDraf = BarisLampiranSumber
 
 export interface AnggaranDraf {

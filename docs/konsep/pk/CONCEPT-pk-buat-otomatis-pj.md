@@ -71,9 +71,11 @@ tunggal, tautan lama menang, tidak pernah menautkan yang ambigu.
 
 ### 5.1 Tempat dan alur
 
-- Tombol **Buat otomatis** di Form PK, untuk dokumen baru. **Satu unit per sekali jalan, tidak
-  bulk.** Pengguna memilih unit Pihak Pertama; sistem mengisi form; pengguna memeriksa lalu menekan
-  Simpan. **Berhenti di form** (L78): tidak ada endpoint tulis baru.
+- Tombol **Buat otomatis** di Form PK, untuk dokumen baru. Mode **Satu unit (pratinjau ke form)**:
+  pengguna memilih unit Pihak Pertama; sistem mengisi form; pengguna memeriksa lalu menekan Simpan.
+  **Berhenti di form** (L78): tidak ada penulisan dokumen dari modal untuk mode ini. Mode **Banyak
+  unit (buat langsung)** ditambahkan 2 Jan 2027 untuk memilih beberapa unit atau mencentang semua
+  lalu membuat semua dokumen DRAFT sekaligus — lihat §8.4.
 - Pihak Pertama = unit yang dipilih (hanya unit aktif yang `selectable_as_pertama`).
   Pihak Kedua = atasan unit itu (`atasan_default`). Nama, jabatan, pangkat, NIP diisi dari
   `pk_pejabat` tahun itu bila ada; bila tidak ada, dibiarkan kosong untuk diisi manual.
@@ -297,3 +299,32 @@ walau hanya satu yang sub-kegiatannya bersumber BLUD. Kini:
 
 Berlaku di semua level (program, kegiatan, sub-kegiatan). Regresi: A48–A54 di
 `scripts/test-pk-buat-otomatis.mts`.
+
+### 8.4 Buat otomatis beberapa Pihak Pertama sekaligus (2 Jan 2027)
+
+1. Modal punya dua mode: **Banyak unit (buat langsung)** dan **Satu unit (pratinjau ke form)**.
+   Mode banyak unit menampilkan checklist unit aktif yang bisa menjadi Pihak Pertama dengan
+   **Pilih semua**; pengguna memilih beberapa unit atau semuanya lalu menekan **Buat otomatis
+   (N unit)**. Tanggal dokumen diambil dari form (ditampilkan di modal, bukan dipilih ulang), BLUD
+   memakai versi DPA/Pergeseran yang berlaku, dan semua dokumen lahir sebagai **DRAFT** supaya bisa
+   diperiksa di Riwayat. Selama proses berjalan modal terkunci (Esc, klik luar, tombol X, dan
+   Batal/Tutup tidak menutup); setelah hasil muncul tombol buat, pilihan mode, dan checklist unit
+   dinonaktifkan supaya tidak terklik dua kali.
+2. Server `POST /api/perjanjian-kinerja/buat-otomatis` (`BuatOtomatisBatchBodySchema`, batas 100
+   unit, unit tidak boleh ganda) memproses tiap unit lewat jalur yang **sama persis** dengan
+   pratinjau satu unit: `muatPratinjauBuatOtomatis` lalu `susunDrafPk` dengan
+   `entitas_dipilih: null`, `blud_otomatis: true`, dan `ikut_perlu_dicek` kosong. Karena tidak ada
+   penyusunan ulang di layanan batch, aturan §8.3 (tiap outcome program entitas terpisah, BLUD
+   hanya ke entitas bersumber BLUD, anggaran tetap satu baris per program) otomatis berlaku.
+3. Hasil per unit dilaporkan tanpa menggagalkan unit lain: `dibuat` (dengan id dokumen), `sudah_ada`
+   (dokumen unit itu sudah ada), `dilewati` (tidak ada entitas siap dibuat), atau `gagal` (mis.
+   pejabat Pihak Pertama/Kedua belum lengkap atau validasi dokumen gagal). Unit yang gagal tidak
+   menyisakan dokumen setengah jadi karena header + lampiran + anggaran ditulis dalam satu
+   transaksi lewat `buatDokumenBaru` — jalur tulis yang sama dengan `POST /api/perjanjian-kinerja/dokumen`.
+   `buatDokumenBaru` mengunci tahun (`acquireBludLock` `pk_dokumen`) dan jalur batch memeriksa ulang
+   dokumen setahun/unit/jenis di dalam transaksi yang sama (`tolakGanda`), sehingga dua permintaan
+   bersamaan tidak bisa melahirkan dua DRAFT untuk unit yang sama; yang kalah menerima `sudah_ada`.
+4. Guard route mengikuti route PK lain (session → sakelar maintenance → izin ubah menu Form → rate
+   limit `buat-otomatis-batch` 10/menit). Audit: `PK_DOKUMEN_CREATE` per dokumen yang dibuat dan
+   `PK_BUAT_OTOMATIS_BATCH` untuk ringkasan batch (golongan PANJANG). Pesan galat server tak
+   terduga tidak diteruskan mentah ke layar; detailnya dicatat lewat `console.error`.

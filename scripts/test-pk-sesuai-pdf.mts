@@ -222,9 +222,11 @@ cek('H1 penulis isi dokumen menulis satuan', /'pk_dokumen_lampiran',\s*\[[^\]]*'
   && pkData.includes('l.target ?? null, l.satuan || null,'))
 cek('H2 PATCH memakai penulis yang sama', /gantiIsiDokumen[\s\S]*?await tulisIsiDokumen\(conn, id, d\)/.test(pkData))
 const rutePost = tanpaKomentar(baca('app/api/perjanjian-kinerja/dokumen/route.ts'))
-cek('H3 POST memakai penulis yang sama, tanpa daftar kolom sendiri', rutePost.includes('await tulisIsiDokumen(conn, id, d)') && !rutePost.includes('bulkInsert('))
+cek('H3 POST memakai penulis yang sama lewat buatDokumenBaru, tanpa daftar kolom sendiri',
+  rutePost.includes('buatDokumenBaru(d, session.userId)') && !rutePost.includes('bulkInsert(')
+  && /export async function buatDokumenBaru[\s\S]*?await tulisIsiDokumen\(conn, id, d\)/.test(pkData))
 cek('H4 nama disimpan tanpa penanda', pkData.includes('rapikanNamaEntitas(l.uraian), rapikanIndikatorAtauNull(l.indikator)') && pkData.includes('rapikanNamaEntitas(a.uraian)'))
-cek('H5 GET dokumen membaca satuan', /SELECT id, unit_kerja, level, program, kegiatan, subkegiatan, uraian, indikator, target, satuan, urutan/.test(baca('app/api/perjanjian-kinerja/dokumen/[id]/route.ts')))
+cek('H5 GET dokumen membaca satuan', /SELECT id, unit_kerja, level, program, kegiatan, subkegiatan, uraian, indikator, target, satuan, renaksi_id, urutan/.test(baca('app/api/perjanjian-kinerja/dokumen/[id]/route.ts')))
 cek('H6 pembuat Word membaca satuan', /SELECT uraian, indikator, target, satuan, level/.test(baca('lib/pk/docgen.ts')))
 const ruteSasaran = baca('app/api/perjanjian-kinerja/sasaran/route.ts')
 for (const t of ['program', 'kegiatan', 'subkegiatan']) {

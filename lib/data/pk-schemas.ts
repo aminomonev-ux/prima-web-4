@@ -12,6 +12,7 @@ import { bolehMasukModul, peranBawaanModul } from '@/lib/registry/apps';
 import { PANJANG_SATUAN } from '@/lib/shared/target-renaksi';
 import { ASAL_MASTER } from '@/lib/kinerja/asal-renaksi';
 import { BATAS_UNDUH_MASSAL, PERMINTAAN_PDF_MASSAL } from '@/lib/pk/unduh-massal';
+import { BATAS_UNIT_BATCH } from '@/lib/pk/buat-otomatis';
 
 // ─── Rate Limit ─────────────────────────────────────────────────────────────
 
@@ -254,6 +255,17 @@ export const BuatOtomatisQuerySchema = z.object({
   message: 'Sumber dan versi BLUD harus diisi bersama',
 });
 
+/** POST perjanjian-kinerja/buat-otomatis — buat beberapa dokumen PK DRAFT sekaligus. */
+export const BuatOtomatisBatchBodySchema = z.object({
+  tahun: TahunSchema,
+  tanggal_dokumen: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus YYYY-MM-DD'),
+  jenis_pk: JenisPkEnum,
+  units: z.array(z.string().trim().min(1, 'Unit kerja wajib').max(255))
+    .min(1, 'Pilih minimal 1 unit')
+    .max(BATAS_UNIT_BATCH, `Maksimal ${BATAS_UNIT_BATCH} unit sekali buat`)
+    .refine(units => new Set(units).size === units.length, 'Unit tidak boleh ganda'),
+});
+
 /**
  * GET blud-nominal — nominal satu unit dari versi yang DIPILIH. Sumber & versi wajib: memilih
  * "yang terbaru" diam-diam di server = foto basi lewat pintu lain (layar menawarkan yang berlaku).
@@ -328,3 +340,4 @@ export type DokumenUpdateBody   = z.infer<typeof DokumenUpdateBodySchema>;
 export type PkQuery             = z.infer<typeof PkQuerySchema>;
 export type BludNominalQuery    = z.infer<typeof BludNominalQuerySchema>
 export type BuatOtomatisQuery    = z.infer<typeof BuatOtomatisQuerySchema>;
+export type BuatOtomatisBatch    = z.infer<typeof BuatOtomatisBatchBodySchema>;
