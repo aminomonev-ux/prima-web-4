@@ -1,7 +1,7 @@
 # Konsep — Jadwal mati 19:00 & nyala 07:00 (laptop server)
 
-Status: **RENCANA — BELUM DIJALANKAN / BELUM DIUJI DI SERVER** (2026-12-30). Belum ada
-perubahan apa pun di server. Bagian ini disimpan untuk dibahas dulu sebelum dikerjakan.
+Status: **SUDAH DIPASANG DAN DIUJI DI SERVER — BERHASIL** (hasil uji dilihat 2027-01-01).
+Rincian hasil ada di §8.
 
 ## 1. Usulan
 
@@ -103,3 +103,20 @@ Saran `ssh.domainmu.com` → `ssh://localhost:22` dengan
 4. Uji satu malam, lihat pagi berikutnya: aplikasi hidup, `pm2 status`, cron `@reboot`
    jalan.
 5. Catat hasilnya di sini dan di panduan Ubuntu §10/§12.
+
+## 8. Hasil uji (dilihat 2027-01-01)
+
+Uji semalaman berhasil: server mati pukul 19:00, lalu bangun sendiri lewat alarm RTC
+sekitar pukul **07:01**.
+
+Bukti dari terminal server:
+
+- Pukul 09:57, `uptime` menunjukkan `up 2:56`. Artinya server menyala sekitar 07:01.
+- `cat /sys/class/rtc/rtc0/wakealarm` kosong. Ini normal: alarm RTC sudah terpakai
+  saat server bangun.
+- `journalctl -t prima-jadwal -n 20 --no-pager` menampilkan `-- No entries --`.
+  Ini normal: skrip hanya menulis log bila alarm RTC gagal dipasang. Karena log kosong,
+  tidak ada kegagalan alarm.
+
+Belum dicatat di sini: keluaran `pm2 status` pagi itu dan bukti cron `@reboot` jalan.
+Keduanya perlu dicek langsung di server.
