@@ -15,6 +15,7 @@ import {
   type DrafBuatOtomatis, type HasilUnitBatch, type PratinjauBuatOtomatis, type RingkasanBatch,
   type StatusUnitBatch,
 } from '@/lib/pk/buat-otomatis'
+import type { ModeTerapan } from '@/lib/pk/gabung-draf'
 import {
   NAMA_SUMBER_BLUD, labelVersiBlud, type SumberBlud, type VersiBlud,
 } from '@/lib/pk/nominal-blud'
@@ -22,6 +23,7 @@ import {
 export interface DrafTerapan extends DrafBuatOtomatis {
   unit: string
   header: PratinjauBuatOtomatis['header']
+  mode: ModeTerapan
 }
 
 const LABEL_STATUS_BATCH: Record<StatusUnitBatch, string> = {
@@ -29,12 +31,15 @@ const LABEL_STATUS_BATCH: Record<StatusUnitBatch, string> = {
 }
 
 export default function BuatOtomatisModal({
-  tahun, jenisPk, units, tanggalDokumen, onClose, onTerapkan, onToast,
+  tahun, jenisPk, units, tanggalDokumen, jumlahLampiranLama, jumlahAnggaranLama,
+  onClose, onTerapkan, onToast,
 }: {
   tahun: string
   jenisPk: PkJenis
   units: PkUnitKerja[]
   tanggalDokumen: string
+  jumlahLampiranLama: number
+  jumlahAnggaranLama: number
   onClose: () => void
   onTerapkan: (draf: DrafTerapan) => void
   onToast: (kind: 'ok' | 'err', msg: string) => void
@@ -54,8 +59,12 @@ export default function BuatOtomatisModal({
   /** null = semua entitas dicentang; Set = pilihan sebagian (checklist). */
   const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(null)
   const [versiKey, setVersiKey] = useState('')
+  const [mintaKonfirmasi, setMintaKonfirmasi] = useState<{
+    draf: DrafBuatOtomatis; lamaLampiran: number; lamaAnggaran: number
+  } | null>(null)
   const seqRef = useRef(0)
   const batchJalanRef = useRef(false)
+  const transisiTerapkanRef = useRef(false)
   const terkunci = membuatBatch || hasilBatch !== null
 
   const unitPilihan = useMemo(
@@ -64,10 +73,10 @@ export default function BuatOtomatisModal({
   )
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !membuatBatch) onClose() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !membuatBatch && !mintaKonfirmasi) onClose() }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [membuatBatch, onClose])
+  }, [membuatBatch, mintaKonfirmasi, onClose])
 
   const kunciVersi = (v: Pick<VersiBlud, 'sumber' | 'versi'>) => `${v.sumber}|${v.versi}`
 
@@ -330,8 +339,31 @@ export default function BuatOtomatisModal({
   }
 
   function terapkan() {
-    if (!draf || !pratinjau) return
-    onTerapkan({ ...draf, unit: pratinjau.unit, header: pratinjau.header })
+    if (!draf || !pratinjau || transisiTerapkanRef.current || mintaKonfirmasi) return
+    const perluTanya = (jumlahLampiranLama > 0 && draf.lampiran.length > 0)
+      || (jumlahAnggaranLama > 0 && draf.anggaran.length > 0)
+    if (!perluTanya) {
+      transisiTerapkanRef.current = true
+      onTerapkan({ ...draf, unit: pratinjau.unit, header: pratinjau.header, mode: 'ganti' })
+      return
+    }
+    setMintaKonfirmasi({
+      draf, lamaLampiran: jumlahLampiranLama, lamaAnggaran: jumlahAnggaranLama,
+    })
+  }
+
+  function terapkanDenganMode(mode: ModeTerapan) {
+    if (transisiTerapkanRef.current) return
+    const sumber = mintaKonfirmasi?.draf ?? draf
+    if (!sumber || !pratinjau) return
+    transisiTerapkanRef.current = true
+    setMintaKonfirmasi(null)
+    onTerapkan({ ...sumber, unit: pratinjau.unit, header: pratinjau.header, mode })
+  }
+
+  function batalKonfirmasi() {
+    transisiTerapkanRef.current = false
+    setMintaKonfirmasi(null)
   }
 
   function tutup() {
@@ -787,7 +819,7 @@ export default function BuatOtomatisModal({
           {mode === 'satu' ? (
             <PrimaButton variant="purple" iconLeft={<Sparkles size={14} />}
               onClick={terapkan}
-              disabled={!draf || !pratinjau || memuat || (caraBlud === 'otomatis' && kunciTerpilih.size === 0)}>
+              disabled={!draf || !pratinjau || memuat || mintaKonfirmasi !== null || (caraBlud === 'otomatis' && kunciTerpilih.size === 0)}>
               Terapkan ke form
             </PrimaButton>
           ) : (
@@ -799,6 +831,38 @@ export default function BuatOtomatisModal({
           )}
         </div>
       </div>
+
+      {mintaKonfirmasi && (
+        <div onClick={batalKonfirmasi}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.55)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}>
+          <div role="alertdialog" aria-modal="true" aria-label="Terapkan hasil buat otomatis"
+            onClick={e => e.stopPropagation()}
+            onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); batalKonfirmasi() } }}
+            style={{
+              background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
+              padding: 22, width: 'min(460px, 94vw)', boxShadow: '0 24px 60px rgba(0,0,0,.45)',
+              color: c.text,
+            }}>
+            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Terapkan hasil ke form?</div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.55, color: c.sub, whiteSpace: 'pre-line', marginBottom: 16 }}>
+              {`Form sudah berisi ${mintaKonfirmasi.lamaLampiran} baris lampiran dan ${mintaKonfirmasi.lamaAnggaran} baris anggaran.\n`
+                + `Hasil buat otomatis membawa ${mintaKonfirmasi.draf.lampiran.length} lampiran dan ${mintaKonfirmasi.draf.anggaran.length} anggaran.\n\n`
+                + 'Tambahkan yang belum ada: baris lama dipertahankan, baris baru yang belum ada ditambahkan, baris sama dilewati.\n'
+                + 'Ganti semua: baris lama di bagian yang berisi diganti hasil buat otomatis.'}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <PrimaButton variant="ghost" onClick={batalKonfirmasi}>Batal</PrimaButton>
+              <PrimaButton variant="danger" onClick={() => terapkanDenganMode('ganti')}>Ganti semua</PrimaButton>
+              <PrimaButton variant="purple" autoFocus onClick={() => terapkanDenganMode('tambah')}>
+                Tambahkan yang belum ada
+              </PrimaButton>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

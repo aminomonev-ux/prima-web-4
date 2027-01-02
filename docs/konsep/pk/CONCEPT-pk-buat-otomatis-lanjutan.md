@@ -1,7 +1,6 @@
 # Konsep: Lanjutan Buat Otomatis Form PK — pengamanan data, kesiapan unit, dan jejak audit
 
-Status: **USULAN 1 Jan 2027 — BELUM DIKERJAKAN.** Tidak ada kode, migrasi, atau route yang
-diubah untuk dokumen ini.
+Status: **USULAN 1 Jan 2027.** Butir 1 sudah dikerjakan (2 Jan 2027); butir 2–16 belum.
 
 Dokumen ini menggabungkan usulan lanjutan untuk fitur **Buat otomatis Form PK** (mode satu unit
 dan mode banyak unit). Rujukan utama:
@@ -85,6 +84,10 @@ dokumen.
 ---
 
 ## 2. Butir 1 — Konfirmasi sebelum "Terapkan ke form"
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — modul murni `lib/pk/gabung-draf.ts`,
+dialog tiga pilihan di `BuatOtomatisModal.tsx`, penggabungan di `form-client.tsx`; uji D1–D11
+di `scripts/test-pk-buat-otomatis.mts` (114 lulus). Tanpa migrasi.
 
 ### Masalah
 

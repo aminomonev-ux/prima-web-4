@@ -1462,9 +1462,10 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
   ok('C5 form-client memasang tombol Buat otomatis hanya saat form baru & bolehUbah',
     /BuatOtomatisModal/.test(formSrc) && /form\.id === null && bolehUbah/.test(formSrc)
     && /Buat otomatis/.test(formSrc))
-  ok('C6 form-client onTerapkan mengisi header, lampiran, anggaran dengan _id & urutan',
+  ok('C6 form-client onTerapkan mengisi header lalu menggabungkan lampiran & anggaran lewat gabungDrafForm',
     /onTerapkan/.test(formSrc) && /unit_pertama:\s*draf\.unit/.test(formSrc)
-    && /genRowId\(\)/.test(formSrc) && /urutan:\s*i/.test(formSrc)
+    && /gabungDrafForm\(/.test(formSrc) && /genRowId\(\)/.test(formSrc)
+    && /mode:\s*draf\.mode/.test(formSrc)
     && /Form terisi — periksa lalu klik Simpan/.test(formSrc))
   ok('C7 form-client tidak memakai window.alert/confirm baru',
     !/window\.(alert|confirm)\s*\(/.test(formSrc))
@@ -1493,7 +1494,7 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
   ok('C13 form-client mengirim tanggal dokumen form ke modal batch (tampil, bukan dipilih modal)',
     /tanggalDokumen=\{form\.tanggal_dokumen\}/.test(formSrc))
   ok('C14 modal terkunci saat proses batch: Esc, klik luar, tombol X, dan tombol Tutup/Batal tidak menutup',
-    /if \(e\.key === 'Escape' && !membuatBatch\) onClose\(\)/.test(modalSrc)
+    /if \(e\.key === 'Escape' && !membuatBatch && !mintaKonfirmasi\) onClose\(\)/.test(modalSrc)
     && /function tutup\(\) \{\s*if \(!membuatBatch\) onClose\(\)\s*\}/.test(modalSrc)
     && /e\.target === e\.currentTarget\) tutup\(\)/.test(modalSrc)
     && /<button onClick=\{tutup\} disabled=\{membuatBatch\}/.test(modalSrc)
@@ -1504,6 +1505,112 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     && /disabled=\{terkunci \|\| pilihanUnit\.size === 0 \|\| !tanggalDokumen\}/.test(modalSrc)
     && /hasilBatch \? 'Selesai' :/.test(modalSrc)
     && /disabled=\{terkunci\}/.test(modalSrc))
+}
+
+console.log('\nD. Konfirmasi Terapkan: Tambahkan yang belum ada / Ganti semua')
+{
+  const { gabungDrafForm } = await import('../lib/pk/gabung-draf')
+  const lamaL = [{
+    unit_kerja: 'Unit Lama', level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null,
+    uraian: 'Uraian Lama', indikator: 'Ind 1', target: '100', satuan: '%', renaksi_id: 5,
+    urutan: 0, _id: 'lama-1',
+  }]
+  const lamaA = [{
+    unit_kerja: 'Unit Lama', level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null,
+    uraian: 'Program A', keterangan_sumber: 'APBD', nominal: 999, auto_filled_from_blud: false,
+    urutan: 0, _id: 'ang-1',
+  }]
+  const draftL = [
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Uraian Lama', indikator: 'Ind 1', target: '100', satuan: '%', renaksi_id: 5 },
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Uraian Baru', indikator: 'Ind 2', target: '50', satuan: '%', renaksi_id: 7 },
+  ]
+  const draftA = [
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Program A', keterangan_sumber: 'APBD', nominal: 1000, auto_filled_from_blud: false },
+    { level: 'program' as const, program: 'Program B', kegiatan: null, subkegiatan: null, uraian: 'Program B', keterangan_sumber: 'BLUD', nominal: 2000, auto_filled_from_blud: true, asal: 'Rekap PJ BLUD' },
+  ]
+  let n = 0
+  const buatId = () => `baru-${++n}`
+
+  const ganti = gabungDrafForm({ lama: { lampiran: lamaL, anggaran: lamaA }, baru: { lampiran: draftL, anggaran: draftA }, unit: 'Unit Baru', mode: 'ganti', buatId })
+  ok('D1 Ganti semua mengganti bagian berisi dengan draf; baris baru dapat _id, unit draf, urutan baru',
+    ganti.lampiran.length === 2 && ganti.lampiran[0]?._id !== 'lama-1'
+    && ganti.lampiran.every((r, i) => r._id === `baru-${i + 1}` && r.urutan === i && r.unit_kerja === 'Unit Baru')
+    && ganti.anggaran.length === 2 && ganti.anggaran[1]?.auto_filled_from_blud === true
+    && ganti.ringkasan.lampiranDiganti === true && ganti.ringkasan.anggaranDiganti === true,
+    JSON.stringify(ganti))
+
+  const gantiKosong = gabungDrafForm({ lama: { lampiran: lamaL, anggaran: lamaA }, baru: { lampiran: [], anggaran: [] }, unit: 'Unit Baru', mode: 'ganti', buatId })
+  ok('D2 draf kosong tidak menghapus isian lama',
+    gantiKosong.lampiran === lamaL || JSON.stringify(gantiKosong.lampiran) === JSON.stringify(lamaL)
+    && gantiKosong.anggaran.length === 1 && gantiKosong.anggaran[0]?._id === 'ang-1',
+    JSON.stringify(gantiKosong))
+
+  let m = 100
+  const tambah = gabungDrafForm({ lama: { lampiran: lamaL, anggaran: lamaA }, baru: { lampiran: draftL, anggaran: draftA }, unit: 'Unit Baru', mode: 'tambah', buatId: () => `t-${++m}` })
+  ok('D3 Tambahkan mempertahankan baris lama, menambah yang belum ada, dan menyebut jumlah baris sama dilewati',
+    tambah.lampiran.length === 2 && tambah.lampiran[0]?._id === 'lama-1'
+    && tambah.lampiran[0]?.uraian === 'Uraian Lama' && tambah.lampiran[1]?.uraian === 'Uraian Baru'
+    && tambah.lampiran[1]?.renaksi_id === 7 && tambah.lampiran.map(r => r.urutan).join(',') === '0,1'
+    && tambah.ringkasan.lampiranDilewati === 1 && tambah.ringkasan.lampiranDitambah === 1
+    && tambah.anggaran.length === 2 && tambah.anggaran[0]?._id === 'ang-1'
+    && tambah.anggaran[0]?.nominal === 999 && tambah.anggaran[1]?.uraian === 'Program B'
+    && tambah.anggaran[1]?.auto_filled_from_blud === true
+    && tambah.ringkasan.anggaranDilewati === 1 && tambah.ringkasan.anggaranDitambah === 1,
+    JSON.stringify(tambah))
+
+  const draftSpasi = [
+    { level: 'program' as const, program: '  program   a ', kegiatan: null, subkegiatan: null, uraian: 'URAIAN  lama', indikator: ' ind  1 ', target: '999', satuan: 'orang', renaksi_id: 5 },
+  ]
+  const tambahNormal = gabungDrafForm({ lama: { lampiran: lamaL, anggaran: [] }, baru: { lampiran: draftSpasi, anggaran: [] }, unit: 'Unit Baru', mode: 'tambah', buatId })
+  ok('D4 kunci duplikat menormalkan spasi & huruf besar; target/satuan lama tidak ditimpa',
+    tambahNormal.lampiran.length === 1 && tambahNormal.lampiran[0]?._id === 'lama-1'
+    && tambahNormal.lampiran[0]?.target === '100' && tambahNormal.ringkasan.lampiranDilewati === 1,
+    JSON.stringify(tambahNormal))
+
+  const draftRenaksiBeda = [
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Uraian Lama', indikator: 'Ind 1', target: '100', satuan: '%', renaksi_id: 99 },
+  ]
+  const tambahRenaksi = gabungDrafForm({ lama: { lampiran: lamaL, anggaran: [] }, baru: { lampiran: draftRenaksiBeda, anggaran: [] }, unit: 'Unit Baru', mode: 'tambah', buatId })
+  ok('D5 lampiran dengan renaksi_id berbeda tidak dianggap duplikat (tautan Renaksi tidak hilang)',
+    tambahRenaksi.lampiran.length === 2 && tambahRenaksi.lampiran[1]?.renaksi_id === 99
+    && tambahRenaksi.ringkasan.lampiranDilewati === 0, JSON.stringify(tambahRenaksi))
+
+  const draftSumberBeda = [
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Program A', keterangan_sumber: 'APBD', nominal: 1000, auto_filled_from_blud: false },
+    { level: 'program' as const, program: 'Program A', kegiatan: null, subkegiatan: null, uraian: 'Program A', keterangan_sumber: 'BLUD', nominal: 500, auto_filled_from_blud: true },
+  ]
+  const tambahSumber = gabungDrafForm({ lama: { lampiran: [], anggaran: lamaA }, baru: { lampiran: [], anggaran: draftSumberBeda }, unit: 'Unit Baru', mode: 'tambah', buatId })
+  ok('D6 anggaran dengan keterangan_sumber berbeda dianggap baris lain',
+    tambahSumber.anggaran.length === 2 && tambahSumber.anggaran[1]?.keterangan_sumber === 'BLUD'
+    && tambahSumber.ringkasan.anggaranDilewati === 1, JSON.stringify(tambahSumber))
+
+  const draftGanda = [...draftA, { ...draftA[1] }]
+  const tambahGanda = gabungDrafForm({ lama: { lampiran: [], anggaran: [] }, baru: { lampiran: [], anggaran: draftGanda }, unit: 'Unit Baru', mode: 'tambah', buatId })
+  ok('D7 baris kembar di dalam draf hanya ditambahkan sekali',
+    tambahGanda.anggaran.length === 2 && tambahGanda.ringkasan.anggaranDilewati === 1,
+    JSON.stringify(tambahGanda))
+
+  const modalPathD = 'app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx'
+  const formPathD = 'app/(dashboard)/perjanjian-kinerja/form/form-client.tsx'
+  const modalD = readFileSync(modalPathD, 'utf8')
+  const formD = readFileSync(formPathD, 'utf8')
+  const tanpaKomentarD = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+  const modalKodeD = tanpaKomentarD(modalD)
+  ok('D8 form-client memakai gabungDrafForm + jumlah baris lama, tanpa window.confirm/alert',
+    /gabungDrafForm\(/.test(formD) && /jumlahLampiranLama=\{form\.lampiran\.length\}/.test(formD)
+    && /jumlahAnggaranLama=\{form\.anggaran\.length\}/.test(formD)
+    && /draf\.mode/.test(formD) && !/window\.(alert|confirm)\s*\(/.test(formD))
+  ok('D9 modal menampilkan dialog tiga pilihan sebelum Terapkan ke form',
+    /jumlahLampiranLama/.test(modalD) && /jumlahAnggaranLama/.test(modalD)
+    && /Tambahkan yang belum ada/.test(modalD) && /Ganti semua/.test(modalD)
+    && /role="alertdialog"/.test(modalD) && /variant="danger"/.test(modalD)
+    && /autoFocus/.test(modalD) && /mode:\s*'tambah'|'tambah'/.test(modalKodeD)
+    && !/window\.(alert|confirm)\s*\(/.test(modalD))
+  ok('D10 Esc dialog tidak ikut menutup modal; Transisi Terapkan dijaga dari klik ganda',
+    /!membuatBatch && !mintaKonfirmasi/.test(modalD)
+    &&     /transisiTerapkanRef\.current/.test(modalD) && /batalKonfirmasi/.test(modalD))
+  ok('D11 modal tidak memakai atribut title= native',
+    !/\btitle\s*=/.test(modalKodeD))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

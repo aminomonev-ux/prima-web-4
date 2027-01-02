@@ -32,6 +32,7 @@ import {
   bandingLampiran, jumlahBedaLampiran, sumberDariMasterMilikUnit, type BarisLampiranSumber,
 } from '@/lib/pk/banding-lampiran'
 import type { BarisBandingTampil } from '@/lib/pk/banding-murni-perubahan'
+import { gabungDrafForm } from '@/lib/pk/gabung-draf'
 
 interface Props { editId: number | null; bolehUbah: boolean }
 
@@ -749,9 +750,18 @@ export default function FormClient({ editId, bolehUbah }: Props) {
           jenisPk={form.jenis_pk}
           units={units}
           tanggalDokumen={form.tanggal_dokumen}
+          jumlahLampiranLama={form.lampiran.length}
+          jumlahAnggaranLama={form.anggaran.length}
           onClose={() => setBuatOtomatisBuka(false)}
           onToast={showToast}
           onTerapkan={(draf: DrafTerapan) => {
+            const hasil = gabungDrafForm({
+              lama: { lampiran: form.lampiran, anggaran: form.anggaran },
+              baru: { lampiran: draf.lampiran, anggaran: draf.anggaran },
+              unit: draf.unit,
+              mode: draf.mode,
+              buatId: () => genRowId(),
+            })
             setForm(f => ({
               ...f,
               unit_pertama: draf.unit || f.unit_pertama,
@@ -764,22 +774,14 @@ export default function FormClient({ editId, bolehUbah }: Props) {
               jabatan_kedua: draf.header.jabatan_kedua || f.jabatan_kedua,
               pangkat_kedua: draf.header.pangkat_kedua || f.pangkat_kedua,
               nip_kedua: draf.header.nip_kedua || f.nip_kedua,
-              lampiran: draf.lampiran.length > 0 ? draf.lampiran.map((l, i) => ({
-                unit_kerja: draf.unit, level: l.level,
-                program: l.program, kegiatan: l.kegiatan, subkegiatan: l.subkegiatan,
-                uraian: l.uraian, indikator: l.indikator, target: l.target, satuan: l.satuan,
-                renaksi_id: l.renaksi_id ?? null, urutan: i, _id: genRowId(),
-              })) : f.lampiran,
-              anggaran: draf.anggaran.length > 0 ? draf.anggaran.map((a, i) => ({
-                unit_kerja: draf.unit, level: a.level,
-                program: a.program, kegiatan: a.kegiatan, subkegiatan: a.subkegiatan,
-                uraian: a.uraian, keterangan_sumber: a.keterangan_sumber,
-                nominal: a.nominal, urutan: i, auto_filled_from_blud: a.auto_filled_from_blud,
-                _id: genRowId(),
-              })) : f.anggaran,
+              lampiran: hasil.lampiran,
+              anggaran: hasil.anggaran,
             }))
             setBuatOtomatisBuka(false)
-            showToast('ok', 'Form terisi — periksa lalu klik Simpan')
+            const dilewati = hasil.ringkasan.lampiranDilewati + hasil.ringkasan.anggaranDilewati
+            showToast('ok', dilewati > 0
+              ? `Form terisi — periksa lalu klik Simpan (${dilewati} baris sama dilewati)`
+              : 'Form terisi — periksa lalu klik Simpan')
           }}
         />
       )}
