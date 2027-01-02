@@ -33,7 +33,7 @@ Urutan di bawah adalah urutan **nilai**, bukan urutan wajib pengerjaan. Fase pen
 | 11 | Uji browser end-to-end batch | Ide tambahan | Jaga perilaku modal nyata | Tidak ada |
 | 12 | Banding dengan PK tahun lalu | Usulan pemilik | Perubahan tahunan lebih mudah diperiksa | Tidak ada |
 | 13 | Pemilih unit: cari dan hierarki | Usulan pemilik, digabung | Pemilihan cepat saat unit banyak | Tidak ada |
-| 14 | Batalkan DRAFT hasil batch | Ide tambahan | Pulihkan salah pilih sekaligus | `pk_dokumen.batch_id` |
+| 14 | Batalkan DRAFT hasil Buat otomatis | Ide tambahan | Pulihkan salah pilih sekaligus | `pk_dokumen.batch_id` |
 | 15 | Ekspor ringkasan batch CSV | Ide tambahan | Arsip dan serah terima | Tidak ada |
 | 16 | Batas laju berbasis jumlah unit | Ide tambahan | Lindungi DB dari batch berulang | Tidak ada |
 
@@ -800,14 +800,16 @@ manual dan tidak ada pengelompokan menurut atasan.
 
 ---
 
-## 15. Butir 14 — Batalkan dokumen DRAFT hasil satu batch
+## 15. Butir 14 — Batalkan dokumen DRAFT hasil Buat otomatis
 
-Status: **SUDAH DIKERJAKAN 2 Jan 2027** — kolom `pk_dokumen.batch_id` + indeks (`docs/schema-mysql.sql`, `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql`), UUID server di batch, `POST /api/perjanjian-kinerja/buat-otomatis/batal` (guard session→pkMati→izin Riwayat→rate limit 5/menit→Zod→transaksi terkunci, hanya DRAFT batch milik sendiri, audit `PK_DOKUMEN_DELETE` + `PK_BUAT_OTOMATIS_BATAL`), dialog Batalkan DRAFT batch di modal.
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — kolom `pk_dokumen.batch_id` + indeks (`docs/schema-mysql.sql`, `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql`), UUID server per panggilan, `POST /api/perjanjian-kinerja/buat-otomatis/batal` (guard session→pkMati→izin Riwayat→rate limit 5/menit→Zod→transaksi terkunci, hanya DRAFT hasil Buat otomatis milik sendiri, audit `PK_DOKUMEN_DELETE` + `PK_BUAT_OTOMATIS_BATAL`), dialog Batalkan DRAFT hasil Buat otomatis di modal.
+
+**Istilah:** satu panggilan `POST /buat-otomatis` = satu *batch server* (satu `batch_id`, maks 100 unit). Satu klik di layar = *aksi Buat otomatis*; karena layar memecah per 20 unit, satu aksi bisa menghasilkan beberapa `batch_id`. Karena itu tombol, dialog, pesan, dan audit memakai istilah “hasil aksi ini”/“hasil Buat otomatis”, bukan “satu batch”; endpoint batal menerima daftar `dokumen_ids` (boleh lintas `batch_id`), bukan satu `batch_id`.
 
 ### Masalah
 
 Salah memilih unit atau tanggal dokumen membuat pengguna harus menghapus DRAFT satu per satu.
-Belum ada penanda bahwa sekumpulan DRAFT lahir dari satu aksi batch yang sama.
+Belum ada penanda bahwa sebuah DRAFT lahir dari Buat otomatis (bukan dibuat manual).
 
 ### Rancangan
 
@@ -819,7 +821,7 @@ Belum ada penanda bahwa sekumpulan DRAFT lahir dari satu aksi batch yang sama.
    Dokumen yang dibuat manual/lewat route lain `batch_id` tetap NULL.
 2. **Jalur tulis.** `buatDokumenBaru` menerima parameter internal opsional `batchId`; hanya
    service batch yang mengisinya. `DokumenCreateBodySchema` tidak menerima `batch_id` dari klien.
-   Respons batch menyertakan `batch_id` agar layar tahu hasil mana yang boleh dibatalkan.
+   Respons tiap panggilan menyertakan `batch_id`; layar mencatat semua `batch_id` milik satu aksi (bisa lebih dari satu karena potongan 20 unit). Endpoint batal tidak menerima `batch_id`: syaratnya cukup `batch_id IS NOT NULL` + milik pembuat + DRAFT.
 3. **Endpoint batal** `POST /api/perjanjian-kinerja/buat-otomatis/batal` dengan body
    `{ dokumen_ids: number[] }` (1–100 id unik, `safeInt`). Server:
    - guard session → `pkMati` → `bolehEditMenu('riwayat')` (menghapus arsip mengikuti aturan
@@ -827,18 +829,21 @@ Belum ada penanda bahwa sekumpulan DRAFT lahir dari satu aksi batch yang sama.
    - ambil dokumen yang id-nya cocok dengan `created_by = session.userId` **dan**
      `batch_id IS NOT NULL` **dan** `status = 'DRAFT'`; dokumen FINAL, dokumen milik orang lain,
      dan dokumen manual dilewati dan dilaporkan (`dilewati[]`), bukan dihapus;
-   - kunci `pk_dokumen` per tahun (urut tahun menaik bila banyak tahun) dalam transaksi, periksa
-     ulang status DRAFT di dalam transaksi, lalu hapus header (lampiran/anggaran ikut cascade) dan
-     pastikan `affectedRows` sesuai; ulangi periksa `status='DRAFT'`/`batch_id` pada perintah hapus;
+   - dalam transaksi, baca tahun dokumen dulu lalu ambil kunci `pk_dokumen` per tahun urut
+     menaik (urutan sama dengan `buatDokumenBaru`, supaya batal × buat tidak deadlock — L84),
+     baru baca baris dengan `FOR UPDATE` dan periksa ulang status DRAFT; hapus header
+     (lampiran/anggaran ikut cascade) dan pastikan `affectedRows` sesuai; ulangi periksa
+     `status='DRAFT'`/`batch_id` pada perintah hapus;
    - tulis `PK_DOKUMEN_DELETE` per dokumen dan event ringkasan `PK_BUAT_OTOMATIS_BATAL`
      (`P`, terdaftar di tiga tempat audit); kegagalan satu dokumen tidak menghapus dokumen lain
      yang tidak lolos.
-4. **UI:** setelah hasil batch, tombol **Batalkan DRAFT batch ini (N)** hanya untuk dokumen
-   berstatus `dibuat` pada jalur DRAFT. Dialog konfirmasi danger menampilkan jumlah + daftar
-   unit; tombol setuju memanggil endpoint, lalu hasilnya ditampilkan. Jangan memakai
-   `window.confirm`. Bila ada dokumen yang sudah difinalisasi di antara hasil, tombol
-   menawarkan hanya DRAFT yang tersisa.
-5. **Batas:** hanya DRAFT hasil batch oleh pembuat yang sama; tidak ada undo untuk FINAL atau
+4. **UI:** setelah hasil aksi, tombol **Batalkan DRAFT hasil aksi ini (N)** hanya untuk dokumen
+   berstatus `dibuat` pada jalur DRAFT. Dialog konfirmasi danger berjudul “Batalkan DRAFT
+   hasil Buat otomatis?” menampilkan jumlah + daftar unit; tombol setuju memanggil endpoint,
+   lalu hasilnya ditampilkan. Jangan memakai `window.confirm`. Bila ada dokumen yang sudah
+   difinalisasi/dilewati di antara hasil, dokumen itu tidak ditawarkan lagi oleh tombol.
+   Jumlah panggilan server ditampilkan sebagai “N panggilan server tercatat”, bukan “N batch”.
+5. **Batas:** hanya DRAFT hasil Buat otomatis oleh pembuat yang sama; tidak ada undo untuk FINAL atau
    dokumen manual (gunakan DELETE yang ada sesuai izin). Penghapusan permanen.
 
 ### Keamanan
@@ -861,7 +866,9 @@ Belum ada penanda bahwa sekumpulan DRAFT lahir dari satu aksi batch yang sama.
   `pk-schemas.ts`, auditlog/retensi/pantau-audit, modal, uji.
 - Uji: batch membuat `batch_id`; endpoint batal hanya menghapus DRAFT milik pembuat dengan
   `batch_id`; dokumen FINAL/orang lain/manual dilewati; `affectedRows`; audit per dokumen +
-  ringkasan; rate limit; tanpa sesi 401; izin salah 403; rollback saat error.
+  ringkasan; rate limit; tanpa sesi 401; izin salah 403; rollback saat error; uji istilah:
+  tombol/dialog/pesan modal dan audit tidak menyebut “satu batch”/“batch ini” untuk satu aksi,
+  dan dokumen ini menjelaskan beda batch server vs aksi.
 
 ---
 

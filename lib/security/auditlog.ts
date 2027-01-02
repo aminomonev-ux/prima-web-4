@@ -256,7 +256,7 @@ export type AuditEventType =
   | 'PK_BUAT_OTOMATIS_BATCH'   // POST /api/perjanjian-kinerja/buat-otomatis (buat banyak dokumen PK DRAFT)
   | 'PK_BUAT_OTOMATIS_KESIAPAN' // GET /api/perjanjian-kinerja/buat-otomatis/kesiapan (panel kesiapan unit, read-only)
   | 'PK_BUAT_OTOMATIS_SIMPAN' // POST/PATCH dokumen PK yang berasal dari Buat otomatis (metadata keputusan)
-  | 'PK_BUAT_OTOMATIS_BATAL'  // POST /api/perjanjian-kinerja/buat-otomatis/batal (batalkan DRAFT hasil batch)
+  | 'PK_BUAT_OTOMATIS_BATAL'  // POST /api/perjanjian-kinerja/buat-otomatis/batal (batalkan DRAFT hasil Buat otomatis)
   // ─── Rencana Aksi (modul baru) ────────────────────────────────────────────
   | 'RA_UPSERT'               // POST /api/rencana-aksi
   | 'RA_DELETE'               // DELETE /api/rencana-aksi

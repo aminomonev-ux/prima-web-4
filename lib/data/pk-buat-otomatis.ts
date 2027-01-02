@@ -847,7 +847,7 @@ export interface HasilBatalBatchBuatOtomatis {
   dilewati: Array<{ id: number; alasan: string }>
 }
 
-/** Batalkan DRAFT hasil batch milik pembuat sendiri; FINAL/manual/orang lain dilewati. */
+/** Batalkan DRAFT hasil Buat otomatis milik pembuat sendiri (boleh lintas batch_id); FINAL/manual/orang lain dilewati. */
 export async function batalkanBatchBuatOtomatis(input: {
   dokumen_ids: readonly number[]
   userId: number
@@ -877,7 +877,7 @@ export async function batalkanBatchBuatOtomatis(input: {
       if (Number(r.created_by) !== Number(input.userId)) {
         dilewati.push({ id: Number(id), alasan: 'Bukan dokumen Anda.' }); continue
       }
-      if (!r.batch_id) { dilewati.push({ id: Number(id), alasan: 'Bukan hasil batch Buat otomatis.' }); continue }
+      if (!r.batch_id) { dilewati.push({ id: Number(id), alasan: 'Bukan DRAFT hasil Buat otomatis.' }); continue }
       if (r.status !== 'DRAFT') { dilewati.push({ id: Number(id), alasan: 'Dokumen sudah FINAL.' }); continue }
       layak.push(r)
     }

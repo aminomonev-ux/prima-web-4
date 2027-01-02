@@ -292,7 +292,7 @@ export const BandingTahunLaluQuerySchema = z.object({
 /** GET perjanjian-kinerja/buat-otomatis/kualitas-master — diagnostik Master Program/Sasaran. */
 export const KualitasMasterQuerySchema = z.object({ tahun: TahunSchema });
 
-/** POST perjanjian-kinerja/buat-otomatis/batal — batalkan DRAFT hasil satu batch milik pembuat. */
+/** POST perjanjian-kinerja/buat-otomatis/batal — batalkan DRAFT hasil Buat otomatis milik pembuat (boleh lintas batch_id). */
 export const BatalBatchBodySchema = z.object({
   dokumen_ids: z.array(z.number().int().positive())
     .min(1, 'Pilih minimal 1 dokumen')

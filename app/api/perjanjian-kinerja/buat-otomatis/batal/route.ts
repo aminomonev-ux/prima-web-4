@@ -1,5 +1,5 @@
 // app/api/perjanjian-kinerja/buat-otomatis/batal/route.ts
-// POST — batalkan DRAFT hasil satu batch Buat otomatis milik pembuat sendiri.
+// POST — batalkan DRAFT hasil Buat otomatis milik pembuat sendiri (boleh lintas batch_id).
 // Urutan gerbang: getSession → pkMati → bolehEditMenu('riwayat') → rate limit → Zod → service.
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('[buat-otomatis/batal]', err)
     return NextResponse.json(
-      { ok: false, message: 'Gagal membatalkan DRAFT batch karena kesalahan server.' },
+      { ok: false, message: 'Gagal membatalkan DRAFT hasil Buat otomatis karena kesalahan server.' },
       { status: 500 },
     )
   }
@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
       eventType: 'PK_DOKUMEN_DELETE',
       userId: session.userId,
       username: session.username,
-      detail: `Batalkan DRAFT batch PK id=${d.id} (${d.tahun}) ${d.unit}`,
+      detail: `Batalkan DRAFT hasil Buat otomatis PK id=${d.id} (${d.tahun}) ${d.unit}`,
     })
   }
 
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
     eventType: 'PK_BUAT_OTOMATIS_BATAL',
     userId: session.userId,
     username: session.username,
-    detail: `Batal batch Buat otomatis: ${hasil.dihapus.length} DRAFT dihapus`
+    detail: `Batal DRAFT hasil Buat otomatis: ${hasil.dihapus.length} dihapus`
       + (hasil.dilewati.length > 0 ? `, ${hasil.dilewati.length} dilewati` : ''),
   })
 

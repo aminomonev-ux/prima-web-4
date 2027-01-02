@@ -608,7 +608,7 @@ export default function BuatOtomatisModal({
   function bukaBatalDialog() {
     if (!hasilBatch) return
     if (draftBisaDibatalkan().length === 0) {
-      onToast('err', 'Tidak ada DRAFT buatan batch ini yang bisa dibatalkan.')
+      onToast('err', 'Tidak ada DRAFT buatan aksi ini yang bisa dibatalkan.')
       return
     }
     setBatalDialog({ buka: true, jalan: false, galat: null, hasil: null })
@@ -626,7 +626,7 @@ export default function BuatOtomatisModal({
       method: 'POST', body: JSON.stringify({ dokumen_ids: ids }),
     })
     if (!d.ok) {
-      setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: d.message || 'Gagal membatalkan DRAFT batch.' } : prev))
+      setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: d.message || 'Gagal membatalkan DRAFT hasil Buat otomatis.' } : prev))
       return
     }
     const r = d as unknown as {
@@ -643,7 +643,7 @@ export default function BuatOtomatisModal({
     })
     setBatalDilewati(prev => [...new Set([...prev, ...dilewati.map(d => Number(d.id))])])
     setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: null, hasil: { dihapus, dilewati } } : prev))
-    if (dihapus.length > 0) onToast('ok', `${dihapus.length} DRAFT batch dihapus.`)
+    if (dihapus.length > 0) onToast('ok', `${dihapus.length} DRAFT hasil Buat otomatis dihapus.`)
   }
 
   async function muatBanding() {
@@ -878,12 +878,12 @@ export default function BuatOtomatisModal({
                     {draftBisaDibatalkan().length > 0 && (
                       <PrimaButton variant="danger" size="sm" iconLeft={<Trash2 size={13} />}
                         onClick={bukaBatalDialog} disabled={membuatBatch}>
-                        Batalkan DRAFT batch ini ({draftBisaDibatalkan().length})
+                        Batalkan DRAFT hasil aksi ini ({draftBisaDibatalkan().length})
                       </PrimaButton>
                     )}
                     {batchIds.length > 0 && (
                       <span style={{ fontSize: 11.5, color: c.sub }}>
-                        {batchIds.length} batch tercatat di server
+                        {batchIds.length} panggilan server tercatat
                       </span>
                     )}
                   </div>
@@ -1416,13 +1416,13 @@ export default function BuatOtomatisModal({
               position: 'fixed', inset: 0, zIndex: 10002, background: 'rgba(0,0,0,.55)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
             }}>
-            <div role="alertdialog" aria-modal="true" aria-label="Batalkan DRAFT batch"
+            <div role="alertdialog" aria-modal="true" aria-label="Batalkan DRAFT hasil Buat otomatis"
               onClick={e => e.stopPropagation()}
               style={{
                 background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
                 padding: 20, width: 'min(480px, 94vw)', color: c.text, fontSize: 13, lineHeight: 1.55,
               }}>
-              <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 6 }}>Batalkan DRAFT hasil batch?</div>
+              <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 6 }}>Batalkan DRAFT hasil Buat otomatis?</div>
               {batalDialog.hasil ? (
                 <>
                   <div>Dihapus: {batalDialog.hasil.dihapus.length} DRAFT</div>
