@@ -2076,6 +2076,8 @@ console.log('\nG. Butir 5–16: audit, rincian, tindak lanjut, data basi, BLUD, 
     && /remote-debugging-port=0/.test(e2eSrc) && /aria-busy/.test(e2eSrc)
     && /Selesai/.test(e2eSrc) && /Klik ganda/.test(e2eSrc)
     && /buat-otomatis\/batal/.test(e2eSrc) && /finally/.test(e2eSrc)
+    && /Ketik tahun lain lalu tekan Enter/.test(e2eSrc) && /Batch menghasilkan minimal satu DRAFT/.test(e2eSrc)
+    && /UI_SMOKE_TURNSTILE_TOKEN/.test(e2eSrc)
     && !/from 'puppeteer'/.test(e2eSrc) && !/from 'playwright'/.test(e2eSrc))
 }
 

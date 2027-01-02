@@ -1,6 +1,6 @@
 # Konsep: Lanjutan Buat Otomatis Form PK — pengamanan data, kesiapan unit, dan jejak audit
 
-Status: **SUDAH DIKERJAKAN 2 Jan 2027** — butir 1–10 dan 12–16 diimplementasikan; butir 11 baru berupa skrip E2E (`scripts/test-ui-buat-otomatis.mjs`, belum dijalankan). Bukti sejauh ini: uji unit/statis `scripts/test-pk-buat-otomatis.mts` 150 lulus, uji retensi audit 49 lulus, `tsc`, ESLint, check:* dan `npm run build` lulus. **Belum diuji live** terhadap server/DB: endpoint baru (batal, banding-tahun-lalu, kualitas-master), 409 `PK_DATA_BASI`, rate limit berbobot, dan skrip E2E. Migrasi `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql` wajib dijalankan di DB sebelum fitur batal dipakai.
+Status: **SUDAH DIKERJAKAN & DIUJI LIVE 2 Jan 2027** — butir 1–16 selesai. Bukti: uji unit/statis `scripts/test-pk-buat-otomatis.mts` 152 lulus, uji retensi audit 49 lulus, `tsc`, ESLint, check:* dan `npm run build` lulus. **Live 2 Jan 2027** di DB lokal `prima_db_3`: migrasi `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql` dijalankan (`batch_id CHAR(36) NULL` + indeks `idx_pk_dokumen_batch` ada); uji endpoint batch + batal 10 lulus/0 gagal (tanpa sesi 401, batch 2026 membuat DRAFT ber-`batch_id`, batch duplikat `sudah_ada`, batal menghapus DRAFT dan melewati dokumen orang lain/id tak ada/DRAFT manual, batal ulang dilewati, audit `PK_BUAT_OTOMATIS_BATAL` + `PK_DOKUMEN_DELETE`); E2E Chrome CDP `scripts/test-ui-buat-otomatis.mjs` tahun 2026 **13 lulus/0 gagal** (membuat 1 DRAFT Kabag Renbang, unduh CSV, bersihkan lewat batal; DRAFT 2026 nol sisa). Server uji lokal memakai `TURNSTILE_FAILOPEN=true` + akun sementara yang dihapus sesudahnya. Belum diuji live: endpoint banding-tahun-lalu/kualitas-master, 409 `PK_DATA_BASI`, rate limit berbobot, dan variasi tahun kotak pasir 2099 (data uji hanya ada di 2026).
 
 Dokumen ini menggabungkan usulan lanjutan untuk fitur **Buat otomatis Form PK** (mode satu unit
 dan mode banyak unit). Rujukan utama:
@@ -667,7 +667,7 @@ dipakai.
 
 ## 12. Butir 11 — Uji browser end-to-end alur batch
 
-Status: **SKRIP SIAP 2 Jan 2027** — `scripts/test-ui-buat-otomatis.mjs` (Chrome CDP, tanpa dependensi baru, bersihkan DRAFT lewat endpoint batal di blok finally). Belum dijalankan di lingkungan ini (butuh server hidup, akun uji, Chrome, dan migrasi DB).
+Status: **SUDAH DIJALANKAN LIVE 2 Jan 2027** — `scripts/test-ui-buat-otomatis.mjs` (Chrome CDP, tanpa dependensi baru) tahun 2026: **13 lulus, 0 gagal**. DRAFT hasil batch (1 dokumen Kabag Renbang) dibuat, CSV terunduh, lalu dibersihkan lewat endpoint batal; DRAFT 2026 nol sisa. Skrip kini memilih tahun lewat input \"Tahun lain…\" shell, menerima `UI_SMOKE_TURNSTILE_TOKEN` (server lokal `TURNSTILE_FAILOPEN=true`), dan memeriksa minimal satu DRAFT terbentuk serta semua DRAFT uji terhapus. Catatan: tahun 2099 belum diuji karena data Master/Renaksi lokal hanya ada di 2026.
 
 ### Masalah
 

@@ -1,6 +1,6 @@
 // Uji browser end-to-end alur "Buat otomatis" (Chrome CDP, tanpa dependensi tambahan).
 // Prasyarat: server hidup + akun uji berizin Form PK + tahun kotak pasir.
-// UI_SMOKE_USERNAME=... UI_SMOKE_PASSWORD=... node scripts/test-ui-buat-otomatis.mjs
+// UI_SMOKE_USERNAME=... UI_SMOKE_PASSWORD=... [UI_SMOKE_TURNSTILE_TOKEN=...] node scripts/test-ui-buat-otomatis.mjs
 //
 // Skenario (butir 11 konsep lanjutan):
 //  1. Buka Form PK → modal → mode Banyak unit → pilih unit (Pilih semua).
@@ -16,6 +16,7 @@ import { join } from 'node:path'
 const BASE = process.env.UI_SMOKE_BASE ?? 'http://127.0.0.1:3000'
 const USERNAME = process.env.UI_SMOKE_USERNAME
 const PASSWORD = process.env.UI_SMOKE_PASSWORD
+const TURNSTILE_TOKEN = process.env.UI_SMOKE_TURNSTILE_TOKEN ?? ''
 const TAHUN = process.env.UI_SMOKE_TAHUN ?? '2099'
 if (!USERNAME || !PASSWORD) {
   console.error('Set UI_SMOKE_USERNAME dan UI_SMOKE_PASSWORD dulu.')
@@ -68,7 +69,7 @@ try {
 
   const login = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
+    body: JSON.stringify({ username: USERNAME, password: PASSWORD, turnstile_token: TURNSTILE_TOKEN }),
   })
   const loginJson = await login.json().catch(() => ({}))
   if (!login.ok || !loginJson.ok) throw new Error(`Login gagal: ${loginJson.message ?? login.status}`)
@@ -116,15 +117,19 @@ try {
   await tunggu(async () => (await evalJs('document.readyState')) === 'complete', 25000)
   await tidur(800)
 
-  // Pastikan tahun aktif kotak pasir.
+  // Pastikan tahun aktif kotak pasir lewat pemilih tahun shell (tombol TAHUN + input "Tahun lain…").
   await evalJs(`(() => {
-    const sel = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => /^\\d{4}$/.test(o.value)))
-    if (sel && [...sel.options].some(o => o.value === ${JSON.stringify(TAHUN)})) {
-      sel.value = ${JSON.stringify(TAHUN)}
-      sel.dispatchEvent(new Event('change', { bubbles: true }))
-    }
+    const b = [...document.querySelectorAll('button')].find(x => /TAHUN/.test(x.textContent))
+    b?.click()
   })()`)
-  await tidur(600)
+  await tidur(200)
+  await evalJs(`document.querySelector('input[aria-label="Ketik tahun lain lalu tekan Enter"]')?.focus()`)
+  await send('Input.insertText', { text: TAHUN })
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  await tidur(700)
+  cek(`Tahun aktif shell menjadi ${TAHUN}`,
+    await evalJs(`[...document.querySelectorAll('button')].some(x => /TAHUN/.test(x.textContent) && x.textContent.includes(${JSON.stringify(TAHUN)}))`))
 
   const tombolBuat = `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Buat otomatis')`
   const adaTombol = await tunggu(async () => await evalJs(`!!eval(${JSON.stringify(tombolBuat)})`), 15000)
@@ -156,10 +161,11 @@ try {
   await send('Fetch.disable')
   const adaHasil = await tunggu(async () => await evalJs(`document.body.textContent.includes('Unduh ringkasan CSV')`), 60000)
   cek('Hasil batch muncul dengan tombol CSV', !!adaHasil)
-  cek('Tombol buat berubah menjadi Selesai dan mati', await evalJs(`(() => {
+  const selesaiMati = await tunggu(async () => await evalJs(`(() => {
     const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent.includes('Selesai'))
     return !!b && b.disabled
-  })()`))
+  })()`), 60000)
+  cek('Tombol buat berubah menjadi Selesai dan mati', !!selesaiMati)
   const jumlahPermintaan = permintaanBatch.length
   await evalJs(`(() => {
     const b = [...document.querySelectorAll('[role="dialog"] button')].find(x => x.textContent.includes('Selesai'))
@@ -182,13 +188,22 @@ try {
     .map(d => Number(d.id))
     .filter(n => Number.isInteger(n) && n > 0)
   dokumenDibuat.push(...idBatch)
+  cek('Batch menghasilkan minimal satu DRAFT', dokumenDibuat.length > 0)
   if (dokumenDibuat.length > 0) {
-    const batal = await fetch(`${BASE}/api/perjanjian-kinerja/buat-otomatis/batal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookiePair },
-      body: JSON.stringify({ dokumen_ids: dokumenDibuat.slice(0, 100) }),
-    }).then(r => r.json()).catch(() => ({}))
-    cek('Endpoint batal membersihkan DRAFT batch', batal.ok === true, JSON.stringify(batal).slice(0, 120))
+    let sisa = dokumenDibuat.length
+    let semuaOk = true
+    for (let i = 0; i < dokumenDibuat.length; i += 100) {
+      const potongan = dokumenDibuat.slice(i, i + 100)
+      const batal = await fetch(`${BASE}/api/perjanjian-kinerja/buat-otomatis/batal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookiePair },
+        body: JSON.stringify({ dokumen_ids: potongan }),
+      }).then(r => r.json()).catch(() => ({}))
+      if (batal.ok !== true) semuaOk = false
+      sisa -= (batal.dihapus ?? []).length
+    }
+    cek('Endpoint batal membersihkan semua DRAFT aksi uji', semuaOk && sisa === 0,
+      `sisa=${sisa} total=${dokumenDibuat.length}`)
   }
 } catch (err) {
   console.error('Uji browser gagal:', err.message)
