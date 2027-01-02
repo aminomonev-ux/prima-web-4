@@ -1613,5 +1613,75 @@ console.log('\nD. Konfirmasi Terapkan: Tambahkan yang belum ada / Ganti semua')
     !/\btitle\s*=/.test(modalKodeD))
 }
 
+console.log('\nE. Panel Kesiapan semua unit (butir 2 konsep lanjutan)')
+{
+  const { ringkasKesiapanUnit, BATAS_UNIT_KESIAPAN } = await import('../lib/pk/kesiapan')
+  const k = (status: 'cocok' | 'perlu_dicek' | 'tanpa_pj' | 'bukan_wilayah', alasan: string[] = []) => ({
+    renaksi_id: 1, entitas_key: 'e', level: 'program' as const, level_pk: 'program' as const,
+    nama: 'N', pj_id: 1, unit_pj: 'U', status, alasan: alasan.map(kode => ({ kode, pesan: kode })),
+    milik_subunit: null,
+  }) as never
+  const dasar = {
+    master_lengkap: true, pejabat_pertama_lengkap: true, pejabat_kedua_lengkap: true,
+    jumlah_lampiran: 2, jumlah_dilewati: 0, ada_peringatan: false, master_cocok: true,
+  }
+  const siap = ringkasKesiapanUnit({ ...dasar, klasifikasi: [k('cocok'), k('cocok')] })
+  ok('E1 unit dengan semua baris cocok → siap', siap.status === 'siap' && siap.cocok === 2 && siap.alasan_utama.length === 0, JSON.stringify(siap))
+  const catatan = ringkasKesiapanUnit({
+    ...dasar,
+    klasifikasi: [k('cocok'), k('perlu_dicek', ['beda_cabang']), k('perlu_dicek', ['beda_cabang']), k('perlu_dicek', ['pj_nonaktif']), k('tanpa_pj'), k('bukan_wilayah')],
+  })
+  ok('E2 ada perlu dicek/tanpa PJ/bukan wilayah → ada_catatan dengan hitungan dan alasan utama terurut',
+    catatan.status === 'ada_catatan' && catatan.cocok === 1 && catatan.perlu_dicek === 3
+    && catatan.tanpa_pj === 1 && catatan.bukan_wilayah === 1
+    && catatan.alasan_utama[0]?.kode === 'beda_cabang' && catatan.alasan_utama[0]?.jumlah === 2
+    && catatan.alasan_utama.length === 2, JSON.stringify(catatan))
+  const sudah = ringkasKesiapanUnit({ ...dasar, dokumen_id: 44, klasifikasi: [k('cocok')] })
+  ok('E3 unit dengan dokumen → sudah_ada + dokumen_id', sudah.status === 'sudah_ada' && sudah.dokumen_id === 44)
+  const perluPejabat = ringkasKesiapanUnit({ ...dasar, pejabat_kedua_lengkap: false, klasifikasi: [k('cocok')] })
+  const perluMaster = ringkasKesiapanUnit({ ...dasar, master_lengkap: false, klasifikasi: [] })
+  const perluKosong = ringkasKesiapanUnit({ ...dasar, jumlah_lampiran: 0, klasifikasi: [k('cocok')] })
+  ok('E4 pejabat kosong / master belum lengkap / tidak ada lampiran → perlu_data',
+    perluPejabat.status === 'perlu_data' && perluMaster.status === 'perlu_data'
+    && perluKosong.status === 'perlu_data' && BATAS_UNIT_KESIAPAN === 200)
+
+  const kesPath = 'lib/data/pk-buat-otomatis.ts'
+  const kesSrc = readFileSync(kesPath, 'utf8')
+  const routeKes = 'app/api/perjanjian-kinerja/buat-otomatis/kesiapan/route.ts'
+  ok('E5 service kesiapan memakai klasifikasiBarisRenaksi + susunDrafPk mesin yang sama dengan batch',
+    /export async function muatKesiapanBuatOtomatis/.test(kesSrc)
+    && /klasifikasiBarisRenaksi\(/.test(kesSrc) && /susunDrafPk\(/.test(kesSrc)
+    && /ringkasKesiapanUnit\(/.test(kesSrc), kesSrc.slice(0, 120))
+  const routeKesSrc = existsSync(routeKes) ? readFileSync(routeKes, 'utf8') : ''
+  ok('E6 route kesiapan ada dengan guard berurutan + rate limit + audit + Zod',
+    routeKesSrc !== '' && /getSession/.test(routeKesSrc) && /pkMati/.test(routeKesSrc)
+    && /bolehEditMenu/.test(routeKesSrc) && /'form'/.test(routeKesSrc)
+    && /pkRateLimit\(session\.userId, 'buat-otomatis-kesiapan', 20\)/.test(routeKesSrc)
+    && /KesiapanQuerySchema\.safeParse/.test(routeKesSrc)
+    && /PK_BUAT_OTOMATIS_KESIAPAN/.test(routeKesSrc)
+    && routeKesSrc.indexOf('getSession') < routeKesSrc.indexOf('pkRateLimit')
+    && routeKesSrc.indexOf('bolehEditMenu') < routeKesSrc.indexOf('pkRateLimit'))
+  const { KesiapanQuerySchema } = await import('../lib/data/pk-schemas')
+  ok('E7 skema query kesiapan menerima tahun+jenis dan menolak tahun/jenis tidak sah',
+    KesiapanQuerySchema.safeParse({ tahun: '2027', jenis_pk: 'MURNI' }).success
+    && !KesiapanQuerySchema.safeParse({ tahun: '1999', jenis_pk: 'MURNI' }).success
+    && !KesiapanQuerySchema.safeParse({ tahun: '2027', jenis_pk: 'LAIN' }).success)
+  const auditSrcE = readFileSync('lib/security/auditlog.ts', 'utf8')
+  const retensiSrcE = readFileSync('lib/security/retensi-audit.ts', 'utf8')
+  const pantauSrcE = readFileSync('lib/security/pantau-audit.ts', 'utf8')
+  ok('E8 event audit PK_BUAT_OTOMATIS_KESIAPAN terdaftar di tipe, retensi S, dan pantau',
+    auditSrcE.includes("'PK_BUAT_OTOMATIS_KESIAPAN'")
+    && /PK_BUAT_OTOMATIS_KESIAPAN:\s*S/.test(retensiSrcE)
+    && /PK_BUAT_OTOMATIS_KESIAPAN:\s*null/.test(pantauSrcE))
+  const modalKes = readFileSync('app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx', 'utf8')
+  ok('E9 modal punya panel kesiapan baca-saja dengan muat ulang dan pratinjau satu unit',
+    /kesiapan\?tahun=/.test(modalKes) && /Kesiapan unit/.test(modalKes)
+    && /Muat ulang/.test(modalKes) && /Buka pratinjau satu unit/.test(modalKes)
+    && /dihitung_pada/.test(modalKes) && /perlu_data/.test(modalKes))
+  ok('E10 panel kesiapan tidak memuat window.alert/confirm dan tidak memakai title= native',
+    !/window\.(alert|confirm)\s*\(/.test(modalKes)
+    && !/\btitle\s*=/.test(modalKes.replace(/\/\*[\s\S]*?\*\//g, '')))
+}
+
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)
 if (gagal.length) { console.log(gagal.map(g => '  - ' + g).join('\n')); process.exit(1) }

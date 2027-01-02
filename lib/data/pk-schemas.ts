@@ -255,6 +255,12 @@ export const BuatOtomatisQuerySchema = z.object({
   message: 'Sumber dan versi BLUD harus diisi bersama',
 });
 
+/** GET perjanjian-kinerja/buat-otomatis/kesiapan — panel kesiapan semua unit (baca-saja). */
+export const KesiapanQuerySchema = z.object({
+  tahun: TahunSchema,
+  jenis_pk: JenisPkEnum,
+});
+
 /** POST perjanjian-kinerja/buat-otomatis — buat beberapa dokumen PK DRAFT sekaligus. */
 export const BuatOtomatisBatchBodySchema = z.object({
   tahun: TahunSchema,

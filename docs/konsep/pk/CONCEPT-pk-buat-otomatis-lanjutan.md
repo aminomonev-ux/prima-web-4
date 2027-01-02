@@ -1,6 +1,6 @@
 # Konsep: Lanjutan Buat Otomatis Form PK — pengamanan data, kesiapan unit, dan jejak audit
 
-Status: **USULAN 1 Jan 2027.** Butir 1 sudah dikerjakan (2 Jan 2027); butir 2–16 belum.
+Status: **USULAN 1 Jan 2027.** Butir 1–2 sudah dikerjakan (2 Jan 2027); butir 3–16 belum.
 
 Dokumen ini menggabungkan usulan lanjutan untuk fitur **Buat otomatis Form PK** (mode satu unit
 dan mode banyak unit). Rujukan utama:
@@ -140,6 +140,12 @@ daftar baris.
 ---
 
 ## 3. Butir 2 — Panel "Kesiapan Buat otomatis" untuk semua unit
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/kesiapan.ts` (ringkasan murni + batas 200 unit),
+`muatKesiapanBuatOtomatis` di `lib/data/pk-buat-otomatis.ts` (data tahun dimuat sekali, klasifikasi
++ `susunDrafPk` yang sama dengan batch, BLUD via `muatNominalBludTahun`), route baca
+`GET /api/perjanjian-kinerja/buat-otomatis/kesiapan` (audit `PK_BUAT_OTOMATIS_KESIAPAN`, golongan
+`S`, rate limit 20/menit), panel baca-saja di `BuatOtomatisModal.tsx`. Tanpa migrasi; uji E1–E10.
 
 ### Masalah
 

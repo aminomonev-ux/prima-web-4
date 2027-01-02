@@ -16,6 +16,7 @@ import {
   type StatusUnitBatch,
 } from '@/lib/pk/buat-otomatis'
 import type { ModeTerapan } from '@/lib/pk/gabung-draf'
+import type { KesiapanBuatOtomatis, StatusKesiapanUnit } from '@/lib/pk/kesiapan'
 import {
   NAMA_SUMBER_BLUD, labelVersiBlud, type SumberBlud, type VersiBlud,
 } from '@/lib/pk/nominal-blud'
@@ -28,6 +29,10 @@ export interface DrafTerapan extends DrafBuatOtomatis {
 
 const LABEL_STATUS_BATCH: Record<StatusUnitBatch, string> = {
   dibuat: 'DIBUAT', sudah_ada: 'SUDAH ADA', dilewati: 'DILEWATI', gagal: 'GAGAL',
+}
+
+const LABEL_KESIAPAN: Record<StatusKesiapanUnit, string> = {
+  siap: 'SIAP', ada_catatan: 'ADA CATATAN', sudah_ada: 'SUDAH ADA', perlu_data: 'PERLU DATA',
 }
 
 export default function BuatOtomatisModal({
@@ -59,6 +64,10 @@ export default function BuatOtomatisModal({
   /** null = semua entitas dicentang; Set = pilihan sebagian (checklist). */
   const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(null)
   const [versiKey, setVersiKey] = useState('')
+  const [kesiapanBuka, setKesiapanBuka] = useState(false)
+  const [kesiapan, setKesiapan] = useState<KesiapanBuatOtomatis | null>(null)
+  const [memuatKesiapan, setMemuatKesiapan] = useState(false)
+  const [galatKesiapan, setGalatKesiapan] = useState<string | null>(null)
   const [mintaKonfirmasi, setMintaKonfirmasi] = useState<{
     draf: DrafBuatOtomatis; lamaLampiran: number; lamaAnggaran: number
   } | null>(null)
@@ -366,6 +375,37 @@ export default function BuatOtomatisModal({
     setMintaKonfirmasi(null)
   }
 
+  async function muatKesiapan() {
+    if (memuatKesiapan) return
+    setMemuatKesiapan(true)
+    setGalatKesiapan(null)
+    try {
+      const d = await fetchJson<{ kesiapan: KesiapanBuatOtomatis }>(
+        `/api/perjanjian-kinerja/buat-otomatis/kesiapan?tahun=${encodeURIComponent(tahun)}&jenis_pk=${encodeURIComponent(jenisPk)}`,
+      )
+      if (!d.ok) {
+        setGalatKesiapan(d.message || 'Gagal memuat kesiapan unit.')
+        return
+      }
+      const isi = (d as unknown as { kesiapan?: KesiapanBuatOtomatis }).kesiapan
+      if (!isi) {
+        setGalatKesiapan('Server tidak mengirim data kesiapan.')
+        return
+      }
+      setKesiapan(isi)
+    } catch {
+      setGalatKesiapan('Gagal memuat kesiapan unit.')
+    } finally {
+      setMemuatKesiapan(false)
+    }
+  }
+
+  function bukaPratinjauUnit(namaUnit: string) {
+    setMode('satu')
+    handleUnitChange(namaUnit)
+    void muat(namaUnit, 'baru')
+  }
+
   function tutup() {
     if (!membuatBatch) onClose()
   }
@@ -474,6 +514,73 @@ export default function BuatOtomatisModal({
                         </label>
                       ))}
                     </div>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <PrimaButton variant="ghost" size="sm"
+                    iconLeft={memuatKesiapan ? <Loader2 size={13} /> : <RefreshCw size={13} />}
+                    onClick={() => {
+                      if (!kesiapanBuka) setKesiapanBuka(true)
+                      void muatKesiapan()
+                    }}
+                    disabled={memuatKesiapan}>
+                    {kesiapanBuka ? 'Muat ulang' : 'Kesiapan unit'}
+                  </PrimaButton>
+                  <span style={{ fontSize: 11.5, color: c.sub }}>
+                    Pemberitahuan sebelum memilih unit — data bisa berubah sesudah panel dimuat.
+                  </span>
+                </div>
+                {kesiapanBuka && (
+                  <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: c.text }}>
+                    {galatKesiapan && (
+                      <div style={{ color: c.warnText }}>{galatKesiapan}</div>
+                    )}
+                    {kesiapan && (
+                      <>
+                        <div style={{ fontSize: 11.5, color: c.sub }}>
+                          Dihitung {kesiapan.dihitung_pada} · Master Program {kesiapan.master.program ? 'siap' : 'kosong'}
+                          {' '}· Master Sasaran {kesiapan.master.sasaran ? 'siap' : 'kosong'}
+                          {' '}· {kesiapan.unit.length} dari {kesiapan.total_unit} unit
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 260, overflowY: 'auto' }}>
+                          {kesiapan.unit.map(k => (
+                            <div key={k.unit} style={{
+                              padding: '6px 8px', borderRadius: 8, border: `1px solid ${c.border}`,
+                              display: 'flex', flexDirection: 'column', gap: 3,
+                            }}>
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <b>{k.unit}</b>
+                                <span style={{ fontWeight: 800, fontSize: 11.5, color: k.status === 'siap' ? c.head : c.warnText }}>
+                                  {LABEL_KESIAPAN[k.status]}
+                                </span>
+                                {k.dokumen_id != null && <span style={{ color: c.sub }}>· dokumen #{k.dokumen_id}</span>}
+                              </div>
+                              <div style={{ color: c.sub }}>
+                                {k.cocok} cocok · {k.perlu_dicek} perlu dicek · {k.tanpa_pj} tanpa PJ · {k.bukan_wilayah} bukan wilayah
+                                {k.alasan_utama.length > 0 && ` · ${k.alasan_utama.map(a => `${a.kode} (${a.jumlah})`).join(', ')}`}
+                              </div>
+                              <div style={{ color: c.sub }}>
+                                {!k.pejabat_pertama_lengkap && 'Pihak Pertama belum lengkap · '}
+                                {!k.pejabat_kedua_lengkap && 'Pihak Kedua belum lengkap · '}
+                                {!k.master_cocok && 'ada entitas tidak cocok di Master · '}
+                                {k.jumlah_lampiran} lampiran · {k.jumlah_dilewati} dilewati
+                                {' '}· BLUD {k.blud.status}{k.blud.versi ? ` ${k.blud.versi}` : ''}
+                                {k.blud.total > 0 ? ` (${fmtRp(k.blud.total)})` : ''}
+                              </div>
+                              <div>
+                                <PrimaButton variant="ghost" size="sm" disabled={terkunci}
+                                  onClick={() => bukaPratinjauUnit(k.unit)}>
+                                  Buka pratinjau satu unit
+                                </PrimaButton>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

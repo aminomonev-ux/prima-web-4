@@ -254,6 +254,7 @@ export type AuditEventType =
   | 'PK_EXPORT_UNIT_KERJA'    // GET  /api/perjanjian-kinerja/units/export (berkas xlsx Master Unit Kerja)
   | 'PK_BUAT_OTOMATIS_PREVIEW' // GET /api/perjanjian-kinerja/buat-otomatis (pratinjau isian form, read-only)
   | 'PK_BUAT_OTOMATIS_BATCH'   // POST /api/perjanjian-kinerja/buat-otomatis (buat banyak dokumen PK DRAFT)
+  | 'PK_BUAT_OTOMATIS_KESIAPAN' // GET /api/perjanjian-kinerja/buat-otomatis/kesiapan (panel kesiapan unit, read-only)
   // ─── Rencana Aksi (modul baru) ────────────────────────────────────────────
   | 'RA_UPSERT'               // POST /api/rencana-aksi
   | 'RA_DELETE'               // DELETE /api/rencana-aksi
