@@ -854,6 +854,12 @@ export async function batalkanBatchBuatOtomatis(input: {
 }): Promise<HasilBatalBatchBuatOtomatis> {
   return await withTransaction(async ({ tx }): Promise<HasilBatalBatchBuatOtomatis> => {
     const ids = [...input.dokumen_ids]
+    // L84: kunci tahun diambil lebih dulu (urutan sama dengan buatDokumenBaru) supaya
+    // batal × batch tidak saling mengunci terbalik; baris dibaca ulang sesudah kunci dipegang.
+    const tahunAwal = await tx`
+      SELECT DISTINCT tahun FROM pk_dokumen WHERE id IN (${ids}) ORDER BY tahun
+    ` as Array<{ tahun: string }>
+    for (const r of tahunAwal) await acquireBludLock(tx, 'pk_dokumen', String(r.tahun))
     const rows = await tx`
       SELECT id, tahun, unit_pertama, status, created_by, batch_id
       FROM pk_dokumen WHERE id IN (${ids}) FOR UPDATE
@@ -875,8 +881,6 @@ export async function batalkanBatchBuatOtomatis(input: {
       if (r.status !== 'DRAFT') { dilewati.push({ id: Number(id), alasan: 'Dokumen sudah FINAL.' }); continue }
       layak.push(r)
     }
-    const tahunUrut = [...new Set(layak.map(r => String(r.tahun)))].sort()
-    for (const th of tahunUrut) await acquireBludLock(tx, 'pk_dokumen', th)
     for (const r of layak) {
       const del = await tx`
         DELETE FROM pk_dokumen
@@ -959,9 +963,10 @@ export async function muatBandingTahunLalu(input: {
     anggaran: anggaran.filter(a => Number(a.dokumen_id) === Number(d.id)),
   }))
 
-  const pratinjauHasil = await muatPratinjauBuatOtomatis({
+  const konteks = await muatKonteksTahunBuatOtomatis(input.tahun)
+  const pratinjauHasil = await muatPratinjauDariKonteks(konteks, {
     tahun: input.tahun, unit: input.unit, jenis_pk: input.jenis_pk,
-  })
+  }, { tanpaBentrok: true, tanpaSidik: true })
   if (!pratinjauHasil.ok) return { ...kosong, tahun_lalu: tahunLalu }
   const draf = susunDrafPk(pratinjauHasil.pratinjau, {
     ikut_perlu_dicek: new Set<number>(), penerima_blud: null,

@@ -117,6 +117,7 @@ export default function BuatOtomatisModal({
   const [hasilBatch, setHasilBatch] = useState<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch } | null>(null)
   const [progresBatch, setProgresBatch] = useState<{ mulai: number; selesai: number; total: number } | null>(null)
   const [batchIds, setBatchIds] = useState<string[]>([])
+  const [batalDilewati, setBatalDilewati] = useState<number[]>([])
   const [batalDialog, setBatalDialog] = useState<{
     buka: boolean; jalan: boolean; galat: string | null;
     hasil: { dihapus: Array<{ id: number; unit: string; tahun: string }>; dilewati: Array<{ id: number; alasan: string }> } | null
@@ -220,7 +221,7 @@ export default function BuatOtomatisModal({
     batchJalanRef.current = true
     setMembuatBatch(true)
     setGalatBatch(null)
-    if (!retry) { setHasilBatch(null); setBatchIds([]) }
+    if (!retry) { setHasilBatch(null); setBatchIds([]); setBatalDilewati([]) }
     setProgresBatch(null)
     const PT = POTONGAN_UNIT_BATCH
     let kumpulan: HasilUnitBatch[] = retry ? [...(hasilBatch?.hasil ?? [])] : []
@@ -598,12 +599,15 @@ export default function BuatOtomatisModal({
     }
   }
 
+  function draftBisaDibatalkan(): HasilUnitBatch[] {
+    return (hasilBatch?.hasil ?? []).filter(h =>
+      h.status === 'dibuat' && typeof h.dokumen_id === 'number'
+      && !batalDilewati.includes(Number(h.dokumen_id)))
+  }
+
   function bukaBatalDialog() {
     if (!hasilBatch) return
-    const ids = hasilBatch.hasil
-      .filter(h => h.status === 'dibuat' && typeof h.dokumen_id === 'number')
-      .map(h => h.dokumen_id as number)
-    if (ids.length === 0) {
+    if (draftBisaDibatalkan().length === 0) {
       onToast('err', 'Tidak ada DRAFT buatan batch ini yang bisa dibatalkan.')
       return
     }
@@ -612,9 +616,7 @@ export default function BuatOtomatisModal({
 
   async function konfirmasiBatalBatch() {
     if (!hasilBatch || !batalDialog || batalDialog.jalan) return
-    const ids = hasilBatch.hasil
-      .filter(h => h.status === 'dibuat' && typeof h.dokumen_id === 'number')
-      .map(h => h.dokumen_id as number)
+    const ids = draftBisaDibatalkan().map(h => h.dokumen_id as number)
     if (ids.length === 0) return
     setBatalDialog(prev => (prev ? { ...prev, jalan: true, galat: null } : prev))
     const d = await fetchJson<{
@@ -639,6 +641,7 @@ export default function BuatOtomatisModal({
       const sisa = prev.hasil.filter(h => !(h.status === 'dibuat' && h.dokumen_id != null && idDihapus.has(Number(h.dokumen_id))))
       return { hasil: sisa, ringkasan: ringkasBatch(sisa) }
     })
+    setBatalDilewati(prev => [...new Set([...prev, ...dilewati.map(d => Number(d.id))])])
     setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: null, hasil: { dihapus, dilewati } } : prev))
     if (dihapus.length > 0) onToast('ok', `${dihapus.length} DRAFT batch dihapus.`)
   }
@@ -872,10 +875,10 @@ export default function BuatOtomatisModal({
                       onClick={unduhCsv}>
                       Unduh ringkasan CSV
                     </PrimaButton>
-                    {hasilBatch.hasil.some(h => h.status === 'dibuat' && h.dokumen_id != null) && (
+                    {draftBisaDibatalkan().length > 0 && (
                       <PrimaButton variant="danger" size="sm" iconLeft={<Trash2 size={13} />}
                         onClick={bukaBatalDialog} disabled={membuatBatch}>
-                        Batalkan DRAFT batch ini ({hasilBatch.hasil.filter(h => h.status === 'dibuat' && h.dokumen_id != null).length})
+                        Batalkan DRAFT batch ini ({draftBisaDibatalkan().length})
                       </PrimaButton>
                     )}
                     {batchIds.length > 0 && (
@@ -1406,7 +1409,7 @@ export default function BuatOtomatisModal({
       )}
 
       {batalDialog?.buka && hasilBatch && (() => {
-        const draft = hasilBatch.hasil.filter(h => h.status === 'dibuat' && h.dokumen_id != null)
+        const draft = draftBisaDibatalkan()
         return (
           <div onClick={() => { if (!batalDialog.jalan) setBatalDialog(null) }}
             style={{

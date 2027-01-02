@@ -2012,7 +2012,11 @@ console.log('\nG. Butir 5–16: audit, rincian, tindak lanjut, data basi, BLUD, 
     && /PK_BUAT_OTOMATIS_BATAL/.test(routeBatalSrc) && /PK_DOKUMEN_DELETE/.test(routeBatalSrc)
     && /withTransaction/.test(svcG) && /batch_id IS NOT NULL AND status = 'DRAFT'/.test(svcG)
     && /created_by = \$\{input\.userId\}/.test(svcG) && /acquireBludLock\(tx, 'pk_dokumen'/.test(svcG)
-    && /affectedRows/.test(svcG) && /Bukan hasil batch/.test(svcG) && /sudah FINAL/.test(svcG))
+    && /affectedRows/.test(svcG) && /Bukan hasil batch/.test(svcG) && /sudah FINAL/.test(svcG)
+    && svcG.indexOf('const tahunAwal = await tx') < svcG.indexOf('FROM pk_dokumen WHERE id IN (${ids}) FOR UPDATE')
+    && /batalDilewati/.test(modalG))
+  ok('G15b pembanding tahun lalu tidak memuat bentrok/sidik pratinjau dan memakai konteks tahunan',
+    /muatBandingTahunLalu[\s\S]*?muatKonteksTahunBuatOtomatis\(input\.tahun\)[\s\S]*?muatPratinjauDariKonteks[\s\S]*?tanpaBentrok: true, tanpaSidik: true/.test(svcG))
 
   const { bentukCsvRingkasanBatch, selCsvAman, namaBerkasCsv, KOLOM_CSV_RINGKASAN } = await import('../lib/pk/ringkasan-csv')
   const csvG = bentukCsvRingkasanBatch({

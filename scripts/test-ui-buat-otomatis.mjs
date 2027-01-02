@@ -96,12 +96,6 @@ try {
       if (tahanBatch) tertahan.push(msg.params.requestId)
       else send('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {})
     }
-    if (msg.method === 'Network.responseReceived') {
-      const url = msg.params.response.url
-      if (/\/api\/perjanjian-kinerja\/buat-otomatis(\?|$)/.test(url) && msg.params.response.status === 200) {
-        // catat dokumen hasil hanya dari respons yang sukses; pembersihan memakai daftar id yang terlihat.
-      }
-    }
   }
   const send = (method, params = {}) => new Promise((res, rej) => {
     const id = ++seq; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params }))

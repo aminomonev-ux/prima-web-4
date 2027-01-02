@@ -1,6 +1,6 @@
 # Konsep: Lanjutan Buat Otomatis Form PK — pengamanan data, kesiapan unit, dan jejak audit
 
-Status: **SUDAH DIKERJAKAN 2 Jan 2027** — butir 1–16 selesai (uji `scripts/test-pk-buat-otomatis.mts` 150 lulus; E2E Chrome CDP `scripts/test-ui-buat-otomatis.mjs` disiapkan, belum dijalankan tanpa server/Chrome; migrasi `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql` wajib dijalankan di DB sebelum fitur batal dipakai).
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — butir 1–10 dan 12–16 diimplementasikan; butir 11 baru berupa skrip E2E (`scripts/test-ui-buat-otomatis.mjs`, belum dijalankan). Bukti sejauh ini: uji unit/statis `scripts/test-pk-buat-otomatis.mts` 150 lulus, uji retensi audit 49 lulus, `tsc`, ESLint, check:* dan `npm run build` lulus. **Belum diuji live** terhadap server/DB: endpoint baru (batal, banding-tahun-lalu, kualitas-master), 409 `PK_DATA_BASI`, rate limit berbobot, dan skrip E2E. Migrasi `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql` wajib dijalankan di DB sebelum fitur batal dipakai.
 
 Dokumen ini menggabungkan usulan lanjutan untuk fitur **Buat otomatis Form PK** (mode satu unit
 dan mode banyak unit). Rujukan utama:
