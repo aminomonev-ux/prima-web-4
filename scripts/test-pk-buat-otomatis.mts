@@ -1415,7 +1415,7 @@ console.log('\nB. Server pratinjau Buat otomatis (statis + skema)')
     /export async function buatDokumenBaru/.test(pkDataSrc)
     && /buatDokumenBaru\(d, session\.userId\)/.test(dokRouteSrc)
     && !/await withTransaction\(/.test(dokRouteSrc)
-    && /buatDokumenBaru\(parsed\.data, input\.userId, \{ tolakGanda: true \}\)/.test(serviceSrc))
+    && /buatDokumenBaru\(parsed\.data, input\.userId, \{ tolakGanda: true, batchId \}\)/.test(serviceSrc))
   ok('B15 service batch memakai muatPratinjauBuatOtomatis + susunDrafPk mode otomatis tanpa menyusun ulang aturan',
     /buatBatchBuatOtomatis/.test(serviceSrc)
     && /susunDrafPk\(pratinjau, \{[\s\S]*?ikut_perlu_dicek: new Set<number>\(\)[\s\S]*?entitas_dipilih: null[\s\S]*?blud_otomatis: true/.test(serviceSrc)
@@ -1449,8 +1449,8 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
   ok('C1 modal ada dan memanggil endpoint buat-otomatis + memakai susunDrafPk',
     modalSrc !== '' && /\/api\/perjanjian-kinerja\/buat-otomatis/.test(modalSrc) && /susunDrafPk\(/.test(modalSrc))
   ok('C2 modal menampilkan "Perlu dicek" dan centang bawaan kosong',
-    /Perlu dicek/.test(modalSrc) && /useState<Set<number>>\(\(\) => new Set\(\)\)/.test(modalSrc)
-    && /ikut_perlu_dicek/.test(modalSrc))
+    /Perlu dicek/.test(modalSrc) && /useState<Set<number>>\(\(\) => new Set\(sesiAwal\.ikut\)\)/.test(modalSrc)
+    && /ikut_perlu_dicek/.test(modalSrc) && /sessionStorage/.test(modalSrc))
   ok('C3 modal memakai PrimaButton, POST hanya ke endpoint buat-otomatis batch, tanpa window.alert/confirm',
     /PrimaButton/.test(modalSrc) && /method\s*:\s*'POST'/.test(modalKode)
     && /\/api\/perjanjian-kinerja\/buat-otomatis/.test(modalKode)
@@ -1487,8 +1487,9 @@ console.log('\nC. Modal Buat otomatis dan pemasangan di Form PK (statis)')
     /sumber_blud_tidak_terpakai/.test(modalSrc))
   ok('C12 modal punya mode banyak unit: centang beberapa/semua lalu buat otomatis semuanya',
     /Banyak unit/.test(modalSrc) && /PILIH UNIT PIHAK PERTAMA/.test(modalSrc)
-    && /Pilih semua/.test(modalSrc) && /pilihanUnit/.test(modalSrc)
-    && /pilihSemuaUnit/.test(modalSrc) && /buatBatch/.test(modalSrc)
+    && /PemilihUnitPk/.test(modalSrc) && /Pilih semua/.test(readFileSync('app/(dashboard)/perjanjian-kinerja/form/_components/PemilihUnitPk.tsx', 'utf8'))
+    && /pilihanUnit/.test(modalSrc) && /onPilihSemua/.test(modalSrc)
+    && /buatBatch/.test(modalSrc)
     && /Buat otomatis \(\$\{pilihanUnit\.size\} unit\)/.test(modalSrc)
     && /hasilBatch/.test(modalSrc) && /ringkasan\.dibuat/.test(modalSrc))
   ok('C13 form-client mengirim tanggal dokumen form ke modal batch (tampil, bukan dipilih modal)',
@@ -1681,6 +1682,383 @@ console.log('\nE. Panel Kesiapan semua unit (butir 2 konsep lanjutan)')
   ok('E10 panel kesiapan tidak memuat window.alert/confirm dan tidak memakai title= native',
     !/window\.(alert|confirm)\s*\(/.test(modalKes)
     && !/\btitle\s*=/.test(modalKes.replace(/\/\*[\s\S]*?\*\//g, '')))
+}
+
+console.log('\nF. Percepat batch besar + deteksi bentrok antar-PK (butir 3–4)')
+{
+  const {
+    POTONGAN_UNIT_BATCH, BATAS_UNIT_PER_MENIT_BATCH,
+  } = await import('../lib/pk/buat-otomatis')
+  ok('F1 potongan layar 20 unit, kuota unit per menit 300, batas server tetap 100',
+    POTONGAN_UNIT_BATCH === 20 && BATAS_UNIT_PER_MENIT_BATCH === 300)
+  const svcF = readFileSync('lib/data/pk-buat-otomatis.ts', 'utf8')
+  ok('F2 service punya konteks tahunan bersama; pratinjau satu unit dan batch memakai konteks itu',
+    /export async function muatKonteksTahunBuatOtomatis/.test(svcF)
+    && /export async function muatPratinjauDariKonteks/.test(svcF)
+    && /muatKonteksTahunBuatOtomatis\(Number\(input\.tahun\)\)/.test(svcF)
+    && /buatBatchBuatOtomatis[\s\S]*?muatKonteksTahunBuatOtomatis\(input\.tahun\)/.test(svcF)
+    && /cacheBlud/.test(svcF) && /muatNominalBludTahun\(input\.tahun/.test(svcF))
+  const modalF = readFileSync('app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx', 'utf8')
+  ok('F3 modal mengirim unit bertahap per potongan dan menampilkan progres',
+    /POTONGAN_UNIT_BATCH/.test(modalF) && /progresBatch/.test(modalF)
+    && /Memproses \{progresBatch\.mulai\}/.test(modalF)
+    && /slice\(i, i \+ PT\)/.test(modalF) && /ringkasBatch\(/.test(modalF))
+
+  const { cariBentrokPk, BATAS_BENTROK_PK } = await import('../lib/pk/bentrok-pk')
+  const drafUji = {
+    lampiran: [
+      { level: 'program' as const, program: 'P', kegiatan: null, subkegiatan: null, uraian: 'U1', indikator: null, target: null, satuan: null, renaksi_id: 11 },
+    ],
+    anggaran: [
+      { level: 'program' as const, program: 'P', kegiatan: null, subkegiatan: null, uraian: 'Entitas APBD', keterangan_sumber: 'APBD', nominal: 100, auto_filled_from_blud: false },
+      { level: 'program' as const, program: 'PB', kegiatan: null, subkegiatan: null, uraian: 'Entitas BLUD', keterangan_sumber: 'BLUD', nominal: 200, auto_filled_from_blud: true },
+    ],
+  }
+  const lainUji = [{
+    id: 9, unit_pertama: 'Unit Lain', status: 'DRAFT' as const, jenis_pk: 'MURNI',
+    lampiran: [{ renaksi_id: 11, uraian: 'U1' }],
+    anggaran: [
+      { level: 'program', program: 'P', kegiatan: null, subkegiatan: null, uraian: 'Entitas APBD', auto_filled_from_blud: false, keterangan_sumber: 'APBD' },
+      { level: 'program', program: 'PB', kegiatan: null, subkegiatan: null, uraian: 'Entitas BLUD', auto_filled_from_blud: true, keterangan_sumber: 'BLUD' },
+    ],
+  }]
+  const bend = cariBentrokPk({ draf: drafUji, dokumen_lain: lainUji })
+  ok('F4 renaksi_id sama → bentrok pasti; entitas non-BLUD sama → kemungkinan; BLUD hanya info',
+    bend.bentrok.some(b => b.jenis === 'pasti' && b.dokumen_id === 9)
+    && bend.bentrok.some(b => b.jenis === 'kemungkinan' && b.entitas === 'Entitas APBD')
+    && bend.bentrok.some(b => b.jenis === 'info_blud' && b.entitas === 'Entitas BLUD')
+    && !bend.bentrok.some(b => b.jenis === 'kemungkinan' && b.entitas === 'Entitas BLUD'),
+    JSON.stringify(bend))
+  const dokTahunBeda = { ...lainUji[0], id: 10, unit_pertama: 'Unit Beda', lampiran: [], anggaran: [] }
+  const bendKosong = cariBentrokPk({ draf: drafUji, dokumen_lain: [dokTahunBeda] })
+  ok('F5 dokumen tanpa baris terkait tidak dihitung bentrok; hasil dibatasi 50 + sisa',
+    bendKosong.total === 0 && bendKosong.bentrok.length === 0 && BATAS_BENTROK_PK === 50
+    && cariBentrokPk({
+      draf: drafUji,
+      dokumen_lain: Array.from({ length: 60 }, (_, i) => ({
+        id: i + 1, unit_pertama: `Unit ${i}`, status: 'DRAFT' as const, jenis_pk: 'MURNI',
+        lampiran: [{ renaksi_id: 11, uraian: 'U1' }], anggaran: [],
+      })),
+    }).bentrok.length === 50)
+  ok('F6 service memasang hasil bentrok di pratinjau dan melewatinya untuk batch',
+    /cariBentrokPk\(/.test(svcF) && /pratinjau\.bentrok =/.test(svcF)
+    && /tanpaBentrok: true/.test(svcF) && /idx_pk\.lampiran|pk_dokumen_lampiran/.test(svcF))
+  ok('F7 modal menampilkan peringatan bentrok tanpa memblokir Terapkan',
+    /Bentrok dengan PK lain/.test(modalF) && /tidak memblokir/.test(modalF)
+    && /pratinjau\.bentrok/.test(modalF))
+}
+
+console.log('\nG. Butir 5–16: audit, rincian, tindak lanjut, data basi, BLUD, kualitas, banding, pemilih, batal, CSV, bobot')
+{
+  const {
+    susunDrafPk, kunciEntitasBaris, PENERIMA_BLUD_DENGAN,
+  } = await import('../lib/pk/buat-otomatis')
+  type RenaksiUji = import('../lib/pk/buat-otomatis').BarisPkSumber
+  const raU = (id: number, level: RenaksiUji['level'], x: Partial<RenaksiUji> = {}): RenaksiUji => ({
+    id, level, program: 'Program A', kegiatan: null, sub_kegiatan: null, sasaran: 'Sasaran A', tujuan: null,
+    induk_indikator_id: null, anggaran_nominal: null, outcome_program: null, outcome_kegiatan: null,
+    outcome_sub_kegiatan: null, indikator: `Indikator ${id}`, ...x,
+  })
+  const kA = kunciEntitasBaris('program', { program: 'Program A' })
+  const bludU = {
+    status: 'OK' as const, total: 500, sumber: 'dpa' as const, versi: '2026-01-01',
+    perubahan_ke: null, label: 'DPA 01-01-2026', tersedia: [],
+  }
+  const pratinjauG = (x: Record<string, unknown> = {}) => ({
+    tahun: 2026, unit: 'Program A', level: 'program' as const, jenis_pk: 'MURNI' as const,
+    header: {
+      unit_kedua: 'Wadir', nama_pertama: 'A', jabatan_pertama: 'Kabag', pangkat_pertama: '', nip_pertama: '',
+      nama_kedua: 'B', jabatan_kedua: 'Wadir', pangkat_kedua: '', nip_kedua: '',
+    },
+    klasifikasi: [{
+      renaksi_id: 12, entitas_key: kA, level: 'program' as const, level_pk: 'program' as const,
+      nama: 'Program A', pj_id: 3, unit_pj: 'Program A', status: 'cocok' as const,
+      alasan: [], milik_subunit: null,
+    }],
+    renaksi: [
+      raU(10, 'sub-kegiatan', {
+        kegiatan: 'Kegiatan A', sub_kegiatan: 'Sub A',
+        pagu_rincian: [
+          { sumber: 'APBD', pagu: 1000, pagu_perubahan: null },
+          { sumber: 'BLUD', pagu: 999, pagu_perubahan: null },
+        ],
+      }),
+      raU(11, 'kegiatan', { kegiatan: 'Kegiatan A' }),
+      raU(12, 'program', { indikator: 'Indikator Program A' }),
+    ],
+    masterProgram: [{ program: 'Program A', kegiatan: null, subkegiatan: null, level: 'program' as const }],
+    masterSasaran: [{
+      program: 'Program A', indikator_program: 'Indikator Program A', target_program: '100', satuan_program: '%',
+      kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+      subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+    }],
+    blud: bludU, penerimaBludBawaan: 'Program A', peringatan: [], ...x,
+  }) as import('../lib/pk/buat-otomatis').PratinjauBuatOtomatis
+
+  const drafRinci = susunDrafPk(pratinjauG(), { ikut_perlu_dicek: new Set<number>(), penerima_blud: 'Program A' })
+  const aR = drafRinci.anggaran[0]
+  const totalRinci = (aR?.rincian ?? []).filter(r => r.dihitung).reduce((s, r) => s + r.pagu, 0)
+    + (aR?.blud_rincian?.porsi ?? 0)
+  ok('G1 rincian anggaran: pagu sub + porsi BLUD sama dengan nominal baris; baris BLUD punya blud_rincian',
+    !!aR && Array.isArray(aR.rincian) && aR.rincian.length === 1
+    && aR.rincian[0].renaksi_id === 10 && aR.rincian[0].pagu === 1000 && aR.rincian[0].dihitung
+    && aR.blud_rincian?.porsi === 500 && totalRinci === aR.nominal,
+    JSON.stringify(aR))
+  const drafLepas = susunDrafPk(pratinjauG(), {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: PENERIMA_BLUD_DENGAN,
+    blud_dilepas: new Set([kA]),
+  })
+  ok('G2 melepas entitas BLUD: porsi BLUD tidak dimasukkan/tidak dipindah, non-BLUD tetap, ada peringatan',
+    !(drafLepas.anggaran[0]?.auto_filled_from_blud ?? false)
+    && drafLepas.anggaran[0]?.nominal === 1000
+    && drafLepas.peringatan.some(p => /dilepas/i.test(p)),
+    JSON.stringify(drafLepas))
+
+  const {
+    kelompokkanPerluDicek, unitGagalDariHasil, gabungHasilBatch,
+  } = await import('../lib/pk/tindak-lanjut')
+  const kel = kelompokkanPerluDicek([
+    { renaksi_id: 1, entitas_key: 'a', level: 'program', level_pk: 'program', nama: 'A', pj_id: 1, unit_pj: 'X', status: 'perlu_dicek', alasan: [{ kode: 'beda_cabang', pesan: 'x' }], milik_subunit: null },
+    { renaksi_id: 2, entitas_key: 'b', level: 'program', level_pk: 'program', nama: 'B', pj_id: 1, unit_pj: 'X', status: 'perlu_dicek', alasan: [{ kode: 'beda_cabang', pesan: 'x' }, { kode: 'entitas_hilang', pesan: 'y' }], milik_subunit: null },
+    { renaksi_id: 3, entitas_key: 'c', level: 'program', level_pk: 'program', nama: 'C', pj_id: 1, unit_pj: 'X', status: 'cocok', alasan: [], milik_subunit: null },
+  ] as never)
+  const hGagal = [
+    { unit: 'A', status: 'dibuat' as const, message: 'ok', dokumen_id: 1 },
+    { unit: 'B', status: 'gagal' as const, message: 'gagal' },
+  ]
+  const gab = gabungHasilBatch(hGagal, [{ unit: 'B', status: 'dibuat' as const, message: 'ok', dokumen_id: 2 }])
+  ok('G3 tindak lanjut: kelompok perlu dicek, unit gagal, dan penggabungan hasil retry',
+    kel.length === 2 && kel.find(k => k.kode === 'beda_cabang')?.jumlah === 2
+    && kel.find(k => k.kode === 'entitas_hilang')?.jumlah === 1
+    && unitGagalDariHasil(hGagal).join(',') === 'B'
+    && gab.length === 2 && gab.find(x => x.unit === 'B')?.status === 'dibuat', JSON.stringify({ kel, gab }))
+
+  const { hitungSidikSumber } = await import('../lib/pk/sidik-sumber')
+  const bahanSidik = {
+    tahun: 2027, jenis_pk: 'MURNI', unit: 'Unit A',
+    units: [{ nama_unit: 'Unit A', level: 'program' }, { nama_unit: 'Unit B', level: 'kegiatan' }],
+    masterProgram: [{ program: 'P', level: 'program' }], masterSasaran: [{ program: 'P', indikator_program: 'I' }],
+    pjMaster: [{ id: 1, nama: 'X', active: true }], pejabat: [{ unit: 'Unit A', nama: 'Y' }],
+    renaksi: [{ id: 1, program: 'P', pagu: 100 }], tersedia: [{ sumber: 'dpa', versi: '2026-01-01' }],
+    pagu: { sumber: 'DPA', versi: '2026-01-01' },
+  }
+  const s1 = hitungSidikSumber(bahanSidik)
+  const s2 = hitungSidikSumber({ ...bahanSidik, units: [...bahanSidik.units].reverse(), renaksi: [...bahanSidik.renaksi] })
+  const s3 = hitungSidikSumber({ ...bahanSidik, renaksi: [{ id: 1, program: 'P', pagu: 200 }] })
+  const { AsalBuatOtomatisSchema, BatalBatchBodySchema } = await import('../lib/data/pk-schemas')
+  const { ringkasAsalBuatOtomatis } = await import('../lib/pk/asal-buat-otomatis')
+  const ringkasA = ringkasAsalBuatOtomatis({
+    unit: 'Unit A', mode: 'otomatis', entitas: Array.from({ length: 20 }, (_, i) => `Entitas ${i}`),
+    blud: { mode: 'otomatis', sumber: 'dpa', versi: '2026-01-01' }, ikut_perlu_dicek: [5],
+    sidik_sumber: s1, pratinjau_pada: '2 Jan 2027, 10.00 WIB',
+  })
+  ok('G4 sidik sumber deterministik/urutan-independen, berubah bila data berubah; skema metadata ketat',
+    /^[a-f0-9]{32}$/.test(s1) && s1 === s2 && s1 !== s3
+    && AsalBuatOtomatisSchema.safeParse({ unit: 'Unit A', mode: 'otomatis', entitas: ['E1'], ikut_perlu_dicek: [1] }).success
+    && !AsalBuatOtomatisSchema.safeParse({ unit: 'Unit A', mode: 'lain' }).success
+    && !AsalBuatOtomatisSchema.safeParse({ unit: 'Unit A', mode: 'otomatis', rahasia: 'x' }).success
+    && !AsalBuatOtomatisSchema.safeParse({ unit: 'Unit A', mode: 'otomatis', sidik_sumber: 'zzz' }).success
+    && BatalBatchBodySchema.safeParse({ dokumen_ids: [1, 2] }).success
+    && !BatalBatchBodySchema.safeParse({ dokumen_ids: [1, 1] }).success
+    && !BatalBatchBodySchema.safeParse({ dokumen_ids: [] }).success)
+  ok('G5 ringkasan asal Buat otomatis untuk audit tanpa PII, daftar panjang dipotong',
+    ringkasA.includes('unit=Unit A') && ringkasA.includes('mode=otomatis') && ringkasA.includes('BLUD=otomatis:dpa@2026-01-01')
+    && ringkasA.includes('entitas=20') && ringkasA.includes('+15') && ringkasA.includes(`sidik=${s1}`)
+    && ringkasA.length <= 900)
+  const auditG = readFileSync('lib/security/auditlog.ts', 'utf8')
+  const retensiG = readFileSync('lib/security/retensi-audit.ts', 'utf8')
+  const pantauG = readFileSync('lib/security/pantau-audit.ts', 'utf8')
+  const routeCreateG = readFileSync('app/api/perjanjian-kinerja/dokumen/route.ts', 'utf8')
+  const routeUpdateG = readFileSync('app/api/perjanjian-kinerja/dokumen/[id]/route.ts', 'utf8')
+  const formG = readFileSync('app/(dashboard)/perjanjian-kinerja/form/form-client.tsx', 'utf8')
+  ok('G6 event audit Simpan/Batal terdaftar di tiga tempat; route Simpan mencatat Simpan + 409 PK_DATA_BASI',
+    auditG.includes("'PK_BUAT_OTOMATIS_SIMPAN'") && auditG.includes("'PK_BUAT_OTOMATIS_BATAL'")
+    && /PK_BUAT_OTOMATIS_SIMPAN:\s*P/.test(retensiG) && /PK_BUAT_OTOMATIS_BATAL:\s*P/.test(retensiG)
+    && /PK_BUAT_OTOMATIS_SIMPAN:\s*null/.test(pantauG) && /PK_BUAT_OTOMATIS_BATAL:\s*null/.test(pantauG)
+    && /PK_BUAT_OTOMATIS_SIMPAN/.test(routeCreateG) && /PK_BUAT_OTOMATIS_SIMPAN/.test(routeUpdateG)
+    && /PK_DATA_BASI/.test(routeCreateG) && /PK_DATA_BASI/.test(routeUpdateG)
+    && /sidikBerbedaBuatOtomatis/.test(routeCreateG) && /konfirmasi_data_basi/.test(routeCreateG)
+    && /PK_DATA_BASI/.test(formG) && /konfirmasi_data_basi/.test(formG)
+    && /Muat ulang halaman/.test(formG) && /Tetap simpan data lama/.test(formG)
+    && /asal_buat_otomatis/.test(formG))
+
+  const { periksaKualitasMaster } = await import('../lib/pk/kualitas-master')
+  const mp = [{ program: 'Program A', level: 'program' as const }]
+  const ms1 = [{
+    program: 'Program A', indikator_program: 'Ind 1', target_program: '10', satuan_program: '%',
+    kegiatan: null, indikator_kegiatan: null, target_kegiatan: null,
+    subkegiatan: null, indikator_subkegiatan: null, target_subkegiatan: null,
+  }]
+  const msGanda = [
+    ...ms1,
+    { ...ms1[0], indikator_program: 'Ind 2' },
+  ]
+  const k1 = periksaKualitasMaster({ masterProgram: mp, masterSasaran: ms1 as never, renaksi: [{ program: 'Program A' }] })
+  const k2 = periksaKualitasMaster({ masterProgram: mp, masterSasaran: msGanda as never, renaksi: [{ program: ' Program  A ' }] })
+  const k3 = periksaKualitasMaster({
+    masterProgram: mp, masterSasaran: ms1 as never, renaksi: [{ program: 'Program Lain' }],
+  })
+  const k4 = periksaKualitasMaster({ masterProgram: [], masterSasaran: [], renaksi: [] })
+  ok('G7 kualitas Master: satu outcome tidak memicu, dua outcome memicu, baris cocok tidak dilaporkan, master kosong dibedakan',
+    k1.temuan.length === 0 && k2.temuan.some(t => t.kode === 'struktur_ganda' && t.jumlah === 1)
+    && k3.temuan.some(t => t.kode === 'master_tidak_cocok') && k4.kosong === true)
+  const tmpKm = 'app/api/perjanjian-kinerja/buat-otomatis/kualitas-master/route.ts'
+  const routeKm = existsSync(tmpKm) ? readFileSync(tmpKm, 'utf8') : ''
+  ok('G8 route kualitas Master ada dengan guard + rate limit + Zod; halaman Master memasang kartu',
+    routeKm.includes('getSession') && routeKm.includes('pkMati') && routeKm.includes('bolehEditMenu')
+    && /KualitasMasterQuerySchema/.test(routeKm) && /pkRateLimit/.test(routeKm)
+    && readFileSync('app/(dashboard)/perjanjian-kinerja/program/program-client.tsx', 'utf8').includes('KartuKualitasMaster')
+    && readFileSync('app/(dashboard)/perjanjian-kinerja/sasaran/sasaran-client.tsx', 'utf8').includes('KartuKualitasMaster')
+    && readFileSync('app/(dashboard)/perjanjian-kinerja/_components/KartuKualitasMaster.tsx', 'utf8').includes('kualitas-master'))
+
+  const { bandingDrafTahunLalu, pilihDokumenPembanding } = await import('../lib/pk/banding-pk-tahun-lalu')
+  const dokLama = [
+    { id: 1, jenis_pk: 'MURNI', status: 'DRAFT' as const, tanggal_dokumen: '2026-06-01', lampiran: [], anggaran: [] },
+    {
+      id: 2, jenis_pk: 'MURNI', status: 'FINAL' as const, tanggal_dokumen: '2026-01-01',
+      lampiran: [
+        { uraian: 'Sasaran A', indikator: 'Ind A', target: '100', satuan: '%' },
+        { uraian: 'Sasaran B', indikator: 'Ind B', target: '10', satuan: 'Unit' },
+      ],
+      anggaran: [
+        { program: 'P', kegiatan: null, subkegiatan: null, uraian: 'Program P', keterangan_sumber: 'APBD', nominal: 1000, auto_filled_from_blud: false },
+        { program: 'P2', kegiatan: null, subkegiatan: null, uraian: 'Program P2', keterangan_sumber: 'BLUD', nominal: 500, auto_filled_from_blud: true },
+      ],
+    },
+  ]
+  const pilihB = pilihDokumenPembanding(dokLama)
+  const bandB = bandingDrafTahunLalu({
+    draf: {
+      lampiran: [
+        { uraian: 'Sasaran A', indikator: 'Ind A', target: '100', satuan: '%' },
+        { uraian: 'Sasaran B', indikator: 'Ind B', target: '20', satuan: 'Kali' },
+        { uraian: 'Sasaran C', indikator: 'Ind C', target: '5', satuan: 'Kali' },
+      ],
+      anggaran: [
+        { program: 'P', kegiatan: null, subkegiatan: null, uraian: 'Program P', keterangan_sumber: 'APBD', nominal: 1200, auto_filled_from_blud: false },
+        { program: 'P2', kegiatan: null, subkegiatan: null, uraian: 'Program P2', keterangan_sumber: 'BLUD', nominal: 500, auto_filled_from_blud: true },
+      ],
+    },
+    dokumen_lain: dokLama,
+  })
+  ok('G9 banding tahun lalu: FINAL diprioritaskan, status lampiran/anggaran benar, BLUD diberi catatan',
+    pilihB.terpilih?.id === 2 && bandB.dokumen?.id === 2
+    && bandB.ringkasan.sama === 2 && bandB.ringkasan.berubah === 2 && bandB.ringkasan.baru === 1 && bandB.ringkasan.hilang === 0
+    && bandB.baris.some(b => b.jenis === 'lampiran' && b.status === 'berubah' && /target/.test(b.detail ?? '') && /satuan/.test(b.detail ?? ''))
+    && bandB.baris.some(b => b.jenis === 'anggaran' && b.status === 'berubah' && /nominal/.test(b.detail ?? ''))
+    && bandB.baris.some(b => b.catatan && /BLUD/.test(b.catatan)),
+    JSON.stringify(bandB))
+  const banyakDok = Array.from({ length: 12 }, (_, i) => ({
+    ...dokLama[1], id: 10 + i, status: 'DRAFT' as const, tanggal_dokumen: `2026-0${(i % 9) + 1}-01`,
+  }))
+  const pilihBanyak = pilihDokumenPembanding(banyakDok)
+  ok('G10 pembanding dibatasi 10 pilihan; tahun tanpa dokumen → hasil kosong tanpa perubahan',
+    pilihBanyak.pilihan.length === 10
+    && bandingDrafTahunLalu({ draf: { lampiran: [], anggaran: [] }, dokumen_lain: [] }).dokumen === null)
+  const routeBand = readFileSync('app/api/perjanjian-kinerja/buat-otomatis/banding-tahun-lalu/route.ts', 'utf8')
+  const modalG = readFileSync('app/(dashboard)/perjanjian-kinerja/form/_components/BuatOtomatisModal.tsx', 'utf8')
+  ok('G11 route banding tahun lalu ber-guard + rate limit + Zod; modal punya tombol + dialog baca-saja',
+    routeBand.includes('getSession') && routeBand.includes('pkMati') && routeBand.includes('bolehEditMenu')
+    && /pkRateLimit\(session\.userId, 'banding-tahun-lalu', 20\)/.test(routeBand)
+    && /BandingTahunLaluQuerySchema/.test(routeBand)
+    && /Banding tahun lalu/.test(modalG) && /banding-tahun-lalu\?tahun=/.test(modalG)
+    && /tidak mengubah draf/.test(modalG))
+
+  const { saringUnit, susunPohonUnit, unitTerakhirSah } = await import('../lib/pk/pemilih-unit')
+  const unitP = [
+    { nama_unit: 'Wadir', level: 'program', atasan_default: null, active: true, selectable_as_pertama: false, urutan: 1 },
+    { nama_unit: 'Program A', level: 'program', atasan_default: 'Wadir', active: true, selectable_as_pertama: true, urutan: 2 },
+    { nama_unit: 'Kegiatan A', level: 'kegiatan', atasan_default: 'Program A', active: true, selectable_as_pertama: true, urutan: 3 },
+    { nama_unit: 'Program B', level: 'program', atasan_default: 'Wadir', active: true, selectable_as_pertama: true, urutan: 4 },
+    { nama_unit: 'Unit Mati', level: 'program', atasan_default: null, active: false, selectable_as_pertama: true },
+    { nama_unit: 'Unit Larangan', level: 'program', atasan_default: null, active: true, selectable_as_pertama: false },
+  ]
+  const pohonP = susunPohonUnit(unitP)
+  ok('G12 pemilih unit: cari tanpa beda huruf/spasi, filter level, pohon mengikuti atasan, nonaktif tidak muncul',
+    saringUnit(unitP, { cari: 'programa' }).map(u => u.nama_unit).join(',') === 'Program A'
+    && saringUnit(unitP, { level: 'kegiatan' }).map(u => u.nama_unit).join(',') === 'Kegiatan A'
+    && pohonP.length === 2 && pohonP.some(n => n.unit.nama_unit === 'Program A' && n.anak[0]?.unit.nama_unit === 'Kegiatan A')
+    && pohonP.some(n => n.unit.nama_unit === 'Program B')
+    && !saringUnit(unitP).some(u => u.nama_unit === 'Unit Mati' || u.nama_unit === 'Unit Larangan')
+    && unitTerakhirSah('Program A', unitP) && !unitTerakhirSah('Unit Mati', unitP) && !unitTerakhirSah('X', unitP))
+  const pemilihSrc = readFileSync('app/(dashboard)/perjanjian-kinerja/form/_components/PemilihUnitPk.tsx', 'utf8')
+  ok('G13 komponen pemilih unit: cari, filter level, Pilih semua/Pilih yang tampil, tanpa title= native',
+    /Pilih semua/.test(pemilihSrc) && /Pilih yang tampil/.test(pemilihSrc)
+    && /type="search"/.test(pemilihSrc) && /aria-expanded/.test(pemilihSrc)
+    && !/\btitle\s*=/.test(pemilihSrc) && /PemilihUnitPk/.test(modalG))
+
+  const migrasi = 'docs/migrations/migration-pk-buat-otomatis-lanjutan.sql'
+  const migrasiSrc = existsSync(migrasi) ? readFileSync(migrasi, 'utf8') : ''
+  const schemaSql = readFileSync('docs/schema-mysql.sql', 'utf8')
+  const pkSrc = readFileSync('lib/data/pk.ts', 'utf8')
+  const svcG = readFileSync('lib/data/pk-buat-otomatis.ts', 'utf8')
+  const routeBatchG = readFileSync('app/api/perjanjian-kinerja/buat-otomatis/route.ts', 'utf8')
+  const routeBatal = 'app/api/perjanjian-kinerja/buat-otomatis/batal/route.ts'
+  const routeBatalSrc = existsSync(routeBatal) ? readFileSync(routeBatal, 'utf8') : ''
+  ok('G14 batch_id: migrasi + schema + buatDokumenBaru + service UUID + respons batch',
+    /ADD COLUMN batch_id CHAR\(36\) NULL/.test(migrasiSrc)
+    && /ADD INDEX idx_pk_dokumen_batch \(batch_id, created_by\)/.test(migrasiSrc)
+    && !/IF NOT EXISTS/.test(migrasiSrc.split('\n').filter(l => !l.trim().startsWith('--')).join('\n'))
+    && /batch_id\s+CHAR\(36\) NULL/.test(schemaSql) && /idx_pk_dokumen_batch/.test(schemaSql)
+    && /batch_id/.test(pkSrc) && /opsi\.batchId/.test(pkSrc)
+    && /randomUUID\(\)/.test(svcG) && /batch_id: batchId/.test(svcG) && /batchId/.test(svcG)
+    && /batch_id/.test(routeBatchG) && /batch_id/.test(modalG))
+  ok('G15 endpoint batal: guard berurutan, rate limit 5/menit, Zod ketat, hanya DRAFT batch milik sendiri, audit, transaksi terkunci',
+    routeBatalSrc !== '' && routeBatalSrc.includes('getSession') && routeBatalSrc.includes('pkMati')
+    && /bolehEditMenu\(session\.userId, session\.role, 'riwayat'\)/.test(routeBatalSrc)
+    && /pkRateLimit\(session\.userId, 'buat-otomatis-batal', 5\)/.test(routeBatalSrc)
+    && /BatalBatchBodySchema/.test(routeBatalSrc)
+    && routeBatalSrc.indexOf('getSession') < routeBatalSrc.indexOf('pkRateLimit')
+    && /PK_BUAT_OTOMATIS_BATAL/.test(routeBatalSrc) && /PK_DOKUMEN_DELETE/.test(routeBatalSrc)
+    && /withTransaction/.test(svcG) && /batch_id IS NOT NULL AND status = 'DRAFT'/.test(svcG)
+    && /created_by = \$\{input\.userId\}/.test(svcG) && /acquireBludLock\(tx, 'pk_dokumen'/.test(svcG)
+    && /affectedRows/.test(svcG) && /Bukan hasil batch/.test(svcG) && /sudah FINAL/.test(svcG))
+
+  const { bentukCsvRingkasanBatch, selCsvAman, namaBerkasCsv, KOLOM_CSV_RINGKASAN } = await import('../lib/pk/ringkasan-csv')
+  const csvG = bentukCsvRingkasanBatch({
+    tahun: 2027, jenis_pk: 'MURNI', waktu_proses: '2 Jan 2027 10:00 WIB',
+    hasil: [
+      { unit: '=Unit A', status: 'dibuat', dokumen_id: 7, message: 'ok, "kutip"\nbaris', jumlah_lampiran: 2, jumlah_anggaran: 3 },
+      { unit: 'Unit B', status: 'gagal', message: '+jumlah' },
+    ],
+  })
+  const barisCsv = csvG.replace(/^\uFEFF/, '').trim().split('\r\n')
+  ok('G16 CSV: BOM UTF-8, urutan kolom, sel koma/kutip/baris baru, formula injection diamankan, nilai kosong benar',
+    csvG.startsWith('\uFEFF') && barisCsv[0] === KOLOM_CSV_RINGKASAN.join(',')
+    && selCsvAman('=1+2') === "'=1+2" && selCsvAman('+x') === "'+x" && selCsvAman('-x') === "'-x" && selCsvAman('@x') === "'@x"
+    && selCsvAman('a"b') === '"a""b"' && selCsvAman('a,b') === '"a,b"' && selCsvAman('a\nb') === 'a b'
+    && barisCsv[1].includes("'=Unit A") && barisCsv[1].includes('"ok, ""kutip"" baris"')
+    && barisCsv[2].includes("' +jumlah") === false && barisCsv[2].includes("'+jumlah")
+    && barisCsv[2].split(',').slice(4, 8).join('|') === '|||'
+    && namaBerkasCsv(2027, 'MURNI') === 'ringkasan-buat-otomatis-2027-MURNI.csv'
+    && /Unduh ringkasan CSV/.test(modalG) && /URL\.revokeObjectURL/.test(modalG) && /new Blob\(/.test(modalG)
+    && /bentukCsvRingkasanBatch/.test(modalG))
+
+  const { checkRateLimitWeighted } = await import('../lib/security/ratelimit')
+  const kunciBobot = `uji-bobot-${Date.now()}-${Math.floor(Math.random() * 1e6)}`
+  const w1 = await checkRateLimitWeighted(kunciBobot, 100, 300, 60)
+  const w2 = await checkRateLimitWeighted(kunciBobot, 100, 300, 60)
+  const w3 = await checkRateLimitWeighted(kunciBobot, 100, 300, 60)
+  const w4 = await checkRateLimitWeighted(kunciBobot, 100, 300, 60)
+  const w5 = await checkRateLimitWeighted(`uji-bobot-kecil-${Date.now()}`, 1, 300, 60)
+  ok('G17 rate limit berbobot: 3×100 unit lolos, ke-4 kena tolak, Retry-After bulat positif, 1 unit tetap lolos',
+    w1.allowed && w2.allowed && w3.allowed && !w4.allowed && w4.resetIn >= 1
+    && Number.isInteger(w4.resetIn) && w5.allowed)
+  ok('G18 route batch memakai kuota berbobot setelah Zod; 429 membawa Retry-After',
+    /checkRateLimitWeighted/.test(routeBatchG) && /BATAS_UNIT_PER_MENIT_BATCH/.test(routeBatchG)
+    && /Retry-After/.test(routeBatchG) && /status: 429/.test(routeBatchG)
+    && routeBatchG.indexOf('BuatOtomatisBatchBodySchema.safeParse') < routeBatchG.indexOf('const bobot = await checkRateLimitWeighted')
+    && routeBatchG.indexOf('pkMati') < routeBatchG.indexOf('const bobot = await checkRateLimitWeighted'))
+
+  const e2ePath = 'scripts/test-ui-buat-otomatis.mjs'
+  const e2eSrc = existsSync(e2ePath) ? readFileSync(e2ePath, 'utf8') : ''
+  ok('G19 skrip E2E Chrome CDP alur batch ada: env kredensial, tanpa dependensi baru, bersihkan DRAFT lewat batal di finally',
+    e2eSrc !== '' && /UI_SMOKE_USERNAME/.test(e2eSrc) && /UI_SMOKE_PASSWORD/.test(e2eSrc)
+    && /UI_SMOKE_CHROME/.test(e2eSrc) && /Chrome tidak ditemukan/.test(e2eSrc)
+    && /remote-debugging-port=0/.test(e2eSrc) && /aria-busy/.test(e2eSrc)
+    && /Selesai/.test(e2eSrc) && /Klik ganda/.test(e2eSrc)
+    && /buat-otomatis\/batal/.test(e2eSrc) && /finally/.test(e2eSrc)
+    && !/from 'puppeteer'/.test(e2eSrc) && !/from 'playwright'/.test(e2eSrc))
 }
 
 console.log(`\n${lulus} lulus, ${gagal.length} gagal`)

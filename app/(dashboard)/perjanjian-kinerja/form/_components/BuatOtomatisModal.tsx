@@ -4,19 +4,27 @@
 // Tidak ada penulisan DB di sini — menerapkan hanya mengubah state form (L78).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
+import { AlertTriangle, Download, Loader2, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
 import PrimaButton from '@/components/ui/PrimaButton'
 import { temaTerang } from '@/components/renaksi/SelarasRenaksi'
 import { fetchJson } from '@/lib/shared/api'
 import { fmtRp } from '../../_utils/pk-format'
 import type { PkJenis, PkUnitKerja } from '../../_utils/pk-types'
 import {
-  PENERIMA_BLUD_DENGAN, deteksiBludOtomatis, porsiBludEntitas, susunDrafPk,
+  PENERIMA_BLUD_DENGAN, POTONGAN_UNIT_BATCH, deteksiBludOtomatis, porsiBludEntitas, ringkasBatch, susunDrafPk,
   type DrafBuatOtomatis, type HasilUnitBatch, type PratinjauBuatOtomatis, type RingkasanBatch,
   type StatusUnitBatch,
 } from '@/lib/pk/buat-otomatis'
 import type { ModeTerapan } from '@/lib/pk/gabung-draf'
 import type { KesiapanBuatOtomatis, StatusKesiapanUnit } from '@/lib/pk/kesiapan'
+import {
+  gabungHasilBatch, kelompokkanPerluDicek, unitGagalDariHasil,
+} from '@/lib/pk/tindak-lanjut'
+import type { AsalBuatOtomatis } from '@/lib/pk/asal-buat-otomatis'
+import type { HasilBandingTahunLalu } from '@/lib/pk/banding-pk-tahun-lalu'
+import type { HasilKualitasMaster } from '@/lib/pk/kualitas-master'
+import { bentukCsvRingkasanBatch, namaBerkasCsv } from '@/lib/pk/ringkasan-csv'
+import PemilihUnitPk from './PemilihUnitPk'
 import {
   NAMA_SUMBER_BLUD, labelVersiBlud, type SumberBlud, type VersiBlud,
 } from '@/lib/pk/nominal-blud'
@@ -25,6 +33,56 @@ export interface DrafTerapan extends DrafBuatOtomatis {
   unit: string
   header: PratinjauBuatOtomatis['header']
   mode: ModeTerapan
+  asal_buat_otomatis?: AsalBuatOtomatis
+  sidik_sumber?: string
+  pratinjau_pada?: string
+}
+
+const KUNCI_SESI = (tahun: string, jenisPk: string) => `pk-buat-otomatis:${tahun}:${jenisPk}`
+const LABEL_KODE_DICEK: Record<string, string> = {
+  beda_cabang: 'Unit PJ beda cabang',
+  level_lebih_dalam: 'Unit PJ lebih dalam dari level unit',
+  konflik_leluhur: 'Konflik dengan unit leluhur',
+  pj_nonaktif: 'PJ nonaktif',
+  entitas_hilang: 'Entitas tidak ada di Master',
+}
+
+interface SesiTersimpan {
+  mode: 'banyak' | 'satu'
+  unit: string
+  pilihanUnit: string[]
+  ikut: number[]
+  penerima: string
+  caraBlud: 'otomatis' | 'manual'
+  pilihSebagian: string[] | null
+  bludDilepas: string[]
+}
+
+/** Baca pilihan terakhir dari sessionStorage — hanya nama/ID/boolean, tanpa nominal/NIP/token. */
+function bacaSesi(tahun: string, jenisPk: string, units: PkUnitKerja[]): SesiTersimpan {
+  const kosong: SesiTersimpan = {
+    mode: 'banyak', unit: '', pilihanUnit: [], ikut: [], penerima: '',
+    caraBlud: 'otomatis', pilihSebagian: null, bludDilepas: [],
+  }
+  try {
+    const mentah = window.sessionStorage.getItem(KUNCI_SESI(tahun, jenisPk))
+    if (!mentah) return kosong
+    const s = JSON.parse(mentah) as Record<string, unknown>
+    const namaUnitSah = new Set(units.filter(u => u.active && u.selectable_as_pertama).map(u => u.nama_unit))
+    const teks = (x: unknown): x is string => typeof x === 'string'
+    return {
+      mode: s.mode === 'satu' ? 'satu' : 'banyak',
+      unit: teks(s.unit) && namaUnitSah.has(s.unit) ? s.unit : '',
+      pilihanUnit: Array.isArray(s.pilihanUnit) ? s.pilihanUnit.filter(teks).filter(x => namaUnitSah.has(x)) : [],
+      ikut: Array.isArray(s.ikut) ? s.ikut.filter((x): x is number => typeof x === 'number') : [],
+      penerima: teks(s.penerima) ? s.penerima.slice(0, 500) : '',
+      caraBlud: s.caraBlud === 'manual' ? 'manual' : 'otomatis',
+      pilihSebagian: Array.isArray(s.pilihSebagian) ? s.pilihSebagian.filter(teks) : null,
+      bludDilepas: Array.isArray(s.bludDilepas) ? s.bludDilepas.filter(teks) : [],
+    }
+  } catch {
+    return kosong
+  }
 }
 
 const LABEL_STATUS_BATCH: Record<StatusUnitBatch, string> = {
@@ -49,20 +107,37 @@ export default function BuatOtomatisModal({
   onTerapkan: (draf: DrafTerapan) => void
   onToast: (kind: 'ok' | 'err', msg: string) => void
 }) {
-  const [mode, setMode] = useState<'banyak' | 'satu'>('banyak')
-  const [pilihanUnit, setPilihanUnit] = useState<Set<string>>(() => new Set())
+  const sesiAwal = useMemo(() => bacaSesi(tahun, jenisPk, units), [tahun, jenisPk, units])
+  const [mode, setMode] = useState<'banyak' | 'satu'>(() => sesiAwal.mode)
+  const [pilihanUnit, setPilihanUnit] = useState<Set<string>>(() => new Set(sesiAwal.pilihanUnit))
+  const [bludDilepas, setBludDilepas] = useState<Set<string>>(() => new Set(sesiAwal.bludDilepas))
+  const [rincianIdx, setRincianIdx] = useState<number | null>(null)
   const [membuatBatch, setMembuatBatch] = useState(false)
   const [galatBatch, setGalatBatch] = useState<string | null>(null)
   const [hasilBatch, setHasilBatch] = useState<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch } | null>(null)
-  const [unit, setUnit] = useState('')
+  const [progresBatch, setProgresBatch] = useState<{ mulai: number; selesai: number; total: number } | null>(null)
+  const [batchIds, setBatchIds] = useState<string[]>([])
+  const [batalDialog, setBatalDialog] = useState<{
+    buka: boolean; jalan: boolean; galat: string | null;
+    hasil: { dihapus: Array<{ id: number; unit: string; tahun: string }>; dilewati: Array<{ id: number; alasan: string }> } | null
+  } | null>(null)
+  const [banding, setBanding] = useState<{
+    buka: boolean; muat: boolean; galat: string | null;
+    data: (HasilBandingTahunLalu & { tahun_lalu: number }) | null
+  } | null>(null)
+  const [kualitas, setKualitas] = useState<(HasilKualitasMaster & { tahun: number; dihitung_pada: string }) | null>(null)
+  const [kualitasBuka, setKualitasBuka] = useState(false)
+  const [unit, setUnit] = useState(() => sesiAwal.unit)
   const [pratinjau, setPratinjau] = useState<PratinjauBuatOtomatis | null>(null)
   const [galat, setGalat] = useState<{ code?: string; message: string } | null>(null)
   const [memuat, setMemuat] = useState(false)
-  const [ikut, setIkut] = useState<Set<number>>(() => new Set())
-  const [penerima, setPenerima] = useState('')
-  const [caraBlud, setCaraBlud] = useState<'otomatis' | 'manual'>('otomatis')
+  const [ikut, setIkut] = useState<Set<number>>(() => new Set(sesiAwal.ikut))
+  const [penerima, setPenerima] = useState(() => sesiAwal.penerima)
+  const [caraBlud, setCaraBlud] = useState<'otomatis' | 'manual'>(() => sesiAwal.caraBlud)
   /** null = semua entitas dicentang; Set = pilihan sebagian (checklist). */
-  const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(null)
+  const [pilihSebagian, setPilihSebagian] = useState<Set<string> | null>(
+    () => (sesiAwal.pilihSebagian ? new Set(sesiAwal.pilihSebagian) : null),
+  )
   const [versiKey, setVersiKey] = useState('')
   const [kesiapanBuka, setKesiapanBuka] = useState(false)
   const [kesiapan, setKesiapan] = useState<KesiapanBuatOtomatis | null>(null)
@@ -82,14 +157,26 @@ export default function BuatOtomatisModal({
   )
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !membuatBatch && !mintaKonfirmasi) onClose() }
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (rincianIdx !== null) { setRincianIdx(null); return }
+      if (e.key === 'Escape' && !membuatBatch && !mintaKonfirmasi) onClose()
+    }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [membuatBatch, mintaKonfirmasi, onClose])
+  }, [membuatBatch, mintaKonfirmasi, rincianIdx, onClose])
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(KUNCI_SESI(tahun, jenisPk), JSON.stringify({
+        mode, unit, pilihanUnit: [...pilihanUnit], ikut: [...ikut], penerima, caraBlud,
+        pilihSebagian: pilihSebagian ? [...pilihSebagian] : null,
+        bludDilepas: [...bludDilepas],
+      }))
+    } catch { /* abaikan */ }
+  }, [tahun, jenisPk, mode, unit, pilihanUnit, ikut, penerima, caraBlud, pilihSebagian, bludDilepas])
 
   const kunciVersi = (v: Pick<VersiBlud, 'sumber' | 'versi'>) => `${v.sumber}|${v.versi}`
-
-  const semuaUnitTerpilih = unitPilihan.length > 0 && unitPilihan.every(u => pilihanUnit.has(u.nama_unit))
 
   function toggleUnitBatch(nama: string) {
     setPilihanUnit(prev => {
@@ -98,12 +185,6 @@ export default function BuatOtomatisModal({
       else next.add(nama)
       return next
     })
-    setHasilBatch(null)
-    setGalatBatch(null)
-  }
-
-  function pilihSemuaUnit(centang: boolean) {
-    setPilihanUnit(centang ? new Set(unitPilihan.map(u => u.nama_unit)) : new Set())
     setHasilBatch(null)
     setGalatBatch(null)
   }
@@ -121,40 +202,74 @@ export default function BuatOtomatisModal({
       setGalatBatch('Tanggal dokumen belum terisi di form.')
       return
     }
+    await jalankanBatch(unitsDipilih, false)
+  }
+
+  async function cobaLagiGagal() {
+    if (batchJalanRef.current) return
+    const unitsKirim = unitGagalDariHasil(hasilBatch?.hasil ?? [])
+    if (unitsKirim.length === 0) return
+    if (!tanggalDokumen) {
+      setGalatBatch('Tanggal dokumen belum terisi di form.')
+      return
+    }
+    await jalankanBatch(unitsKirim, true)
+  }
+
+  async function jalankanBatch(unitsDipilih: string[], retry: boolean) {
     batchJalanRef.current = true
     setMembuatBatch(true)
     setGalatBatch(null)
-    setHasilBatch(null)
+    if (!retry) { setHasilBatch(null); setBatchIds([]) }
+    setProgresBatch(null)
+    const PT = POTONGAN_UNIT_BATCH
+    let kumpulan: HasilUnitBatch[] = retry ? [...(hasilBatch?.hasil ?? [])] : []
+    let gagalJaringan = false
     try {
-      const d = await fetchJson<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch }>(
-        '/api/perjanjian-kinerja/buat-otomatis',
-        {
-          method: 'POST',
-          body: JSON.stringify({ tahun, tanggal_dokumen: tanggalDokumen, jenis_pk: jenisPk, units: unitsDipilih }),
-        },
-      )
-      if (!d.ok) {
-        const pesan = d.message || 'Gagal membuat PK otomatis.'
-        setGalatBatch(pesan)
-        onToast('err', pesan)
-        return
+      for (let i = 0; i < unitsDipilih.length; i += PT) {
+        const potongan = unitsDipilih.slice(i, i + PT)
+        setProgresBatch({ mulai: i + 1, selesai: i + potongan.length, total: unitsDipilih.length })
+        const d = await fetchJson<{ hasil: HasilUnitBatch[]; ringkasan: RingkasanBatch }>(
+          '/api/perjanjian-kinerja/buat-otomatis',
+          {
+            method: 'POST',
+            body: JSON.stringify({ tahun, tanggal_dokumen: tanggalDokumen, jenis_pk: jenisPk, units: potongan }),
+          },
+        )
+        if (!d.ok) {
+          const pesan = d.message || 'Gagal membuat PK otomatis.'
+          setGalatBatch(pesan)
+          onToast('err', pesan)
+          gagalJaringan = true
+          break
+        }
+        const r = d as unknown as { hasil?: HasilUnitBatch[]; ringkasan?: RingkasanBatch; batch_id?: string }
+        if (!Array.isArray(r.hasil) || !r.ringkasan) {
+          const pesan = 'Server tidak mengirim hasil pembuatan.'
+          setGalatBatch(pesan)
+          onToast('err', pesan)
+          gagalJaringan = true
+          break
+        }
+        kumpulan = gabungHasilBatch(kumpulan, r.hasil)
+        setHasilBatch({ hasil: [...kumpulan], ringkasan: ringkasBatch(kumpulan) })
+        if (typeof r.batch_id === 'string') {
+          const bid = r.batch_id
+          setBatchIds(prev => (prev.includes(bid) ? prev : [...prev, bid]))
+        }
       }
-      const r = d as unknown as { hasil?: HasilUnitBatch[]; ringkasan?: RingkasanBatch }
-      if (!Array.isArray(r.hasil) || !r.ringkasan) {
-        const pesan = 'Server tidak mengirim hasil pembuatan.'
-        setGalatBatch(pesan)
-        onToast('err', pesan)
-        return
-      }
-      setHasilBatch({ hasil: r.hasil, ringkasan: r.ringkasan })
-      if (r.ringkasan.dibuat > 0) {
-        onToast('ok', `${r.ringkasan.dibuat} dokumen PK DRAFT dibuat. Buka menu Riwayat untuk melihat atau menyunting.`)
-      } else {
-        onToast('err', 'Tidak ada dokumen baru yang dibuat. Lihat hasil per unit.')
+      const ringkas = ringkasBatch(kumpulan)
+      if (!gagalJaringan && kumpulan.length > 0) {
+        if (ringkas.dibuat > 0) {
+          onToast('ok', `${ringkas.dibuat} dokumen PK DRAFT dibuat. Buka menu Riwayat untuk melihat atau menyunting.`)
+        } else {
+          onToast('err', 'Tidak ada dokumen baru yang dibuat. Lihat hasil per unit.')
+        }
       }
     } finally {
       batchJalanRef.current = false
       setMembuatBatch(false)
+      setProgresBatch(null)
     }
   }
 
@@ -231,7 +346,18 @@ export default function BuatOtomatisModal({
     setPenerima('')
     setCaraBlud('otomatis')
     setPilihSebagian(null)
+    setBludDilepas(new Set())
+    setRincianIdx(null)
     setVersiKey('')
+  }
+
+  function toggleBludDilepas(key: string) {
+    setBludDilepas(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
   }
 
   function handleVersiChange(value: string) {
@@ -325,8 +451,19 @@ export default function BuatOtomatisModal({
       penerima_blud: caraBlud === 'manual' ? (penerimaEfektif || null) : null,
       entitas_dipilih: caraBlud === 'otomatis' ? kunciTerpilih : null,
       blud_otomatis: caraBlud === 'otomatis',
+      blud_dilepas: caraBlud === 'manual' ? bludDilepas : undefined,
     })
-  }, [pratinjau, ikut, penerimaEfektif, caraBlud, kunciTerpilih])
+  }, [pratinjau, ikut, penerimaEfektif, caraBlud, kunciTerpilih, bludDilepas])
+
+  const kelompokDicek = useMemo(
+    () => (pratinjau ? kelompokkanPerluDicek(pratinjau.klasifikasi) : []),
+    [pratinjau],
+  )
+
+  const unitGagal = useMemo(
+    () => (hasilBatch ? unitGagalDariHasil(hasilBatch.hasil) : []),
+    [hasilBatch],
+  )
 
   const perluDicek = useMemo(
     () => (pratinjau ? pratinjau.klasifikasi.filter(k => k.status === 'perlu_dicek') : []),
@@ -353,7 +490,7 @@ export default function BuatOtomatisModal({
       || (jumlahAnggaranLama > 0 && draf.anggaran.length > 0)
     if (!perluTanya) {
       transisiTerapkanRef.current = true
-      onTerapkan({ ...draf, unit: pratinjau.unit, header: pratinjau.header, mode: 'ganti' })
+      terapkanKeForm(draf, 'ganti')
       return
     }
     setMintaKonfirmasi({
@@ -367,7 +504,32 @@ export default function BuatOtomatisModal({
     if (!sumber || !pratinjau) return
     transisiTerapkanRef.current = true
     setMintaKonfirmasi(null)
-    onTerapkan({ ...sumber, unit: pratinjau.unit, header: pratinjau.header, mode })
+    terapkanKeForm(sumber, mode)
+  }
+
+  function terapkanKeForm(sumber: DrafBuatOtomatis, modeTerapan: ModeTerapan) {
+    if (!pratinjau) return
+    const asal: AsalBuatOtomatis = {
+      unit: pratinjau.unit,
+      mode: caraBlud === 'otomatis' ? 'otomatis' : 'manual',
+      blud: { mode: caraBlud, sumber: pratinjau.blud.sumber, versi: pratinjau.blud.versi },
+      entitas: [...new Set(sumber.anggaran.map(a => a.uraian))]
+        .map(s => s.slice(0, 180)).slice(0, 100),
+      ikut_perlu_dicek: [...ikut].slice(0, 100),
+      dilewati: sumber.dilewati.map(d => String(d.renaksi_id)).slice(0, 100),
+      ...(pratinjau.sidik_sumber ? { sidik_sumber: pratinjau.sidik_sumber } : {}),
+      ...(pratinjau.pratinjau_pada ? { pratinjau_pada: pratinjau.pratinjau_pada } : {}),
+    }
+    try { window.sessionStorage.removeItem(KUNCI_SESI(tahun, jenisPk)) } catch { /* abaikan */ }
+    onTerapkan({
+      ...sumber,
+      unit: pratinjau.unit,
+      header: pratinjau.header,
+      mode: modeTerapan,
+      asal_buat_otomatis: asal,
+      sidik_sumber: pratinjau.sidik_sumber,
+      pratinjau_pada: pratinjau.pratinjau_pada,
+    })
   }
 
   function batalKonfirmasi() {
@@ -393,6 +555,13 @@ export default function BuatOtomatisModal({
         return
       }
       setKesiapan(isi)
+      const dk = await fetchJson<{ kualitas?: HasilKualitasMaster & { tahun: number; dihitung_pada: string } }>(
+        `/api/perjanjian-kinerja/buat-otomatis/kualitas-master?tahun=${encodeURIComponent(tahun)}`,
+      ).catch(() => null)
+      if (dk && dk.ok) {
+        const k = (dk as unknown as { kualitas?: HasilKualitasMaster & { tahun: number; dihitung_pada: string } }).kualitas
+        if (k) setKualitas(k)
+      }
     } catch {
       setGalatKesiapan('Gagal memuat kesiapan unit.')
     } finally {
@@ -404,6 +573,92 @@ export default function BuatOtomatisModal({
     setMode('satu')
     handleUnitChange(namaUnit)
     void muat(namaUnit, 'baru')
+  }
+
+  function unduhCsv() {
+    if (!hasilBatch) return
+    try {
+      const csv = bentukCsvRingkasanBatch({
+        tahun, jenis_pk: jenisPk, hasil: hasilBatch.hasil,
+        waktu_proses: new Intl.DateTimeFormat('id-ID', {
+          timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
+        }).format(new Date()) + ' WIB',
+      })
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = namaBerkasCsv(tahun, jenisPk)
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      onToast('err', 'Gagal membuat berkas CSV.')
+    }
+  }
+
+  function bukaBatalDialog() {
+    if (!hasilBatch) return
+    const ids = hasilBatch.hasil
+      .filter(h => h.status === 'dibuat' && typeof h.dokumen_id === 'number')
+      .map(h => h.dokumen_id as number)
+    if (ids.length === 0) {
+      onToast('err', 'Tidak ada DRAFT buatan batch ini yang bisa dibatalkan.')
+      return
+    }
+    setBatalDialog({ buka: true, jalan: false, galat: null, hasil: null })
+  }
+
+  async function konfirmasiBatalBatch() {
+    if (!hasilBatch || !batalDialog || batalDialog.jalan) return
+    const ids = hasilBatch.hasil
+      .filter(h => h.status === 'dibuat' && typeof h.dokumen_id === 'number')
+      .map(h => h.dokumen_id as number)
+    if (ids.length === 0) return
+    setBatalDialog(prev => (prev ? { ...prev, jalan: true, galat: null } : prev))
+    const d = await fetchJson<{
+      dihapus: Array<{ id: number; unit: string; tahun: string }>;
+      dilewati: Array<{ id: number; alasan: string }>
+    }>('/api/perjanjian-kinerja/buat-otomatis/batal', {
+      method: 'POST', body: JSON.stringify({ dokumen_ids: ids }),
+    })
+    if (!d.ok) {
+      setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: d.message || 'Gagal membatalkan DRAFT batch.' } : prev))
+      return
+    }
+    const r = d as unknown as {
+      dihapus?: Array<{ id: number; unit: string; tahun: string }>;
+      dilewati?: Array<{ id: number; alasan: string }>
+    }
+    const dihapus = r.dihapus ?? []
+    const dilewati = r.dilewati ?? []
+    const idDihapus = new Set(dihapus.map(x => Number(x.id)))
+    setHasilBatch(prev => {
+      if (!prev) return prev
+      const sisa = prev.hasil.filter(h => !(h.status === 'dibuat' && h.dokumen_id != null && idDihapus.has(Number(h.dokumen_id))))
+      return { hasil: sisa, ringkasan: ringkasBatch(sisa) }
+    })
+    setBatalDialog(prev => (prev ? { ...prev, jalan: false, galat: null, hasil: { dihapus, dilewati } } : prev))
+    if (dihapus.length > 0) onToast('ok', `${dihapus.length} DRAFT batch dihapus.`)
+  }
+
+  async function muatBanding() {
+    if (!unit || banding?.muat) return
+    setBanding({ buka: true, muat: true, galat: null, data: null })
+    const d = await fetchJson<{ banding?: HasilBandingTahunLalu & { tahun_lalu: number } }>(
+      `/api/perjanjian-kinerja/buat-otomatis/banding-tahun-lalu?tahun=${encodeURIComponent(tahun)}&unit=${encodeURIComponent(unit)}&jenis_pk=${encodeURIComponent(jenisPk)}`,
+    )
+    if (!d.ok) {
+      setBanding({ buka: true, muat: false, galat: d.message || 'Gagal memuat pembanding tahun lalu.', data: null })
+      return
+    }
+    const b = (d as unknown as { banding?: HasilBandingTahunLalu & { tahun_lalu: number } }).banding
+    if (!b) {
+      setBanding({ buka: true, muat: false, galat: 'Server tidak mengirim data pembanding.', data: null })
+      return
+    }
+    setBanding({ buka: true, muat: false, galat: null, data: b })
   }
 
   function tutup() {
@@ -494,28 +749,18 @@ export default function BuatOtomatisModal({
                 <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.04em', color: c.head, marginBottom: 6 }}>
                   PILIH UNIT PIHAK PERTAMA — centang beberapa atau semua
                 </div>
-                {unitPilihan.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: c.sub }}>
-                    Belum ada unit aktif yang dapat dipilih sebagai Pihak Pertama.
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, color: c.text }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                      <input type="checkbox" checked={semuaUnitTerpilih} disabled={terkunci}
-                        onChange={e => pilihSemuaUnit(e.target.checked)} />
-                      Pilih semua ({unitPilihan.length} unit) · {pilihanUnit.size} dipilih
-                    </label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginLeft: 20, maxHeight: 220, overflowY: 'auto' }}>
-                      {unitPilihan.map(u => (
-                        <label key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <input type="checkbox" checked={pilihanUnit.has(u.nama_unit)} disabled={terkunci}
-                            onChange={() => toggleUnitBatch(u.nama_unit)} />
-                          {u.nama_unit}
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                <PemilihUnitPk
+                  units={units}
+                  terpilih={pilihanUnit}
+                  disabled={terkunci}
+                  onToggle={toggleUnitBatch}
+                  onPilihSemua={nama => {
+                    setPilihanUnit(new Set(nama))
+                    setHasilBatch(null)
+                    setGalatBatch(null)
+                  }}
+                  c={c}
+                />
               </div>
 
               <div style={{ padding: '9px 11px', borderRadius: 8, border: `1px solid ${c.border}` }}>
@@ -545,6 +790,25 @@ export default function BuatOtomatisModal({
                           {' '}· Master Sasaran {kesiapan.master.sasaran ? 'siap' : 'kosong'}
                           {' '}· {kesiapan.unit.length} dari {kesiapan.total_unit} unit
                         </div>
+                        {kualitas && (
+                          <div style={{ fontSize: 12, color: c.sub }}>
+                            Kualitas Master:{' '}
+                            {kualitas.kosong
+                              ? 'Master Program/Sasaran tahun ini belum diisi.'
+                              : kualitas.total === 0
+                                ? 'tidak ada temuan.'
+                                : `${kualitas.total} temuan pada ${kualitas.temuan.length} kelompok — hanya peringatan.`}{' '}
+                            {!kualitas.kosong && kualitas.total > 0 && (
+                              <button type="button" onClick={() => setKualitasBuka(true)}
+                                style={{
+                                  background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                  fontFamily: 'inherit', fontSize: 12, fontWeight: 700, color: c.head, textDecoration: 'underline',
+                                }}>
+                                Lihat detail
+                              </button>
+                            )}
+                          </div>
+                        )}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 260, overflowY: 'auto' }}>
                           {kesiapan.unit.map(k => (
                             <div key={k.unit} style={{
@@ -595,8 +859,44 @@ export default function BuatOtomatisModal({
                 </div>
               )}
 
+              {progresBatch && (
+                <div style={{ fontSize: 12.5, color: c.sub }} aria-live="polite">
+                  Memproses {progresBatch.mulai}–{progresBatch.selesai} dari {progresBatch.total} unit…
+                </div>
+              )}
+
               {hasilBatch && (
                 <Bagian judul={`Hasil (${hasilBatch.ringkasan.dibuat} dibuat, ${hasilBatch.ringkasan.sudah_ada} sudah ada, ${hasilBatch.ringkasan.dilewati} dilewati, ${hasilBatch.ringkasan.gagal} gagal)`} c={c}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <PrimaButton variant="ghost" size="sm" iconLeft={<Download size={13} />}
+                      onClick={unduhCsv}>
+                      Unduh ringkasan CSV
+                    </PrimaButton>
+                    {hasilBatch.hasil.some(h => h.status === 'dibuat' && h.dokumen_id != null) && (
+                      <PrimaButton variant="danger" size="sm" iconLeft={<Trash2 size={13} />}
+                        onClick={bukaBatalDialog} disabled={membuatBatch}>
+                        Batalkan DRAFT batch ini ({hasilBatch.hasil.filter(h => h.status === 'dibuat' && h.dokumen_id != null).length})
+                      </PrimaButton>
+                    )}
+                    {batchIds.length > 0 && (
+                      <span style={{ fontSize: 11.5, color: c.sub }}>
+                        {batchIds.length} batch tercatat di server
+                      </span>
+                    )}
+                  </div>
+                  {unitGagal.length > 0 && (
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <PrimaButton variant="ghost" size="sm"
+                        iconLeft={membuatBatch ? <Loader2 size={13} /> : <RefreshCw size={13} />}
+                        onClick={() => void cobaLagiGagal()}
+                        disabled={membuatBatch || !tanggalDokumen}>
+                        Coba lagi yang gagal ({unitGagal.length})
+                      </PrimaButton>
+                      <span style={{ fontSize: 11.5, color: c.sub }}>
+                        Hanya unit berstatus GAGAL yang dikirim ulang.
+                      </span>
+                    </div>
+                  )}
                   {hasilBatch.hasil.map(h => (
                     <div key={h.unit} style={{
                       padding: '7px 9px', borderRadius: 8, border: `1px solid ${c.border}`,
@@ -640,6 +940,10 @@ export default function BuatOtomatisModal({
             <PrimaButton variant="primary" iconLeft={memuat ? <Loader2 size={14} /> : <RefreshCw size={14} />}
               onClick={() => void muat(unit, 'baru')} disabled={memuat || !unit}>
               {memuat ? 'Memuat…' : 'Muat pratinjau'}
+            </PrimaButton>
+            <PrimaButton variant="ghost" onClick={() => void muatBanding()}
+              disabled={!unit || memuat || !!banding?.muat}>
+              {banding?.muat ? 'Memuat…' : 'Banding tahun lalu'}
             </PrimaButton>
           </div>
 
@@ -800,15 +1104,25 @@ export default function BuatOtomatisModal({
                       <div style={{ marginLeft: 20, fontSize: 12, color: c.sub, lineHeight: 1.55 }}>
                         {entitasBlud.length === 0 ? (
                           <span>Tidak ada entitas Renaksi bersumber dana BLUD yang bisa masuk di level unit ini.</span>
-                        ) : entitasBlud.map(e => (
-                          <div key={e.key}>
-                            <span style={{ color: c.head }}>
-                              {e.level === 'program' ? 'Program' : e.level === 'kegiatan' ? 'Kegiatan' : 'Sub Kegiatan'}:
-                            </span>{' '}
-                            <b style={{ color: c.text }}>{e.nama}</b>{' · '}
-                            {e.nominal_blud > 0 ? fmtRp(e.nominal_blud) : 'porsi BLUD belum tersedia'}
-                          </div>
-                        ))}
+                        ) : (
+                          <>
+                            <div>Centang entitas yang porsi BLUD-nya dimasukkan — yang dilepas tidak dipindahkan ke entitas lain.</div>
+                            {entitasBlud.map(e => (
+                              <label key={e.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 6, color: c.text }}>
+                                <input type="checkbox" checked={!bludDilepas.has(e.key)}
+                                  onChange={() => toggleBludDilepas(e.key)} style={{ marginTop: 3 }} />
+                                <span>
+                                  <span style={{ color: c.head }}>
+                                    {e.level === 'program' ? 'Program' : e.level === 'kegiatan' ? 'Kegiatan' : 'Sub Kegiatan'}:
+                                  </span>{' '}
+                                  <b>{e.nama}</b>{' · '}
+                                  {e.nominal_blud > 0 ? fmtRp(e.nominal_blud) : 'porsi BLUD belum tersedia'}
+                                  {bludDilepas.has(e.key) && <span style={{ color: c.warnText }}> (dilepas — tidak dimasukkan)</span>}
+                                </span>
+                              </label>
+                            ))}
+                          </>
+                        )}
                       </div>
                     )}
                     {entitasLevel.map(e => (
@@ -855,7 +1169,19 @@ export default function BuatOtomatisModal({
                         <tr key={i}>
                           <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>{a.uraian}</td>
                           <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>{a.keterangan_sumber || '(tanpa label)'}</td>
-                          <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, color: c.sub }}>{a.asal ?? 'Renaksi'}</td>
+                          <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, color: c.sub }}>
+                            {a.asal ?? 'Renaksi'}{' '}
+                            {((a.rincian?.length ?? 0) > 0 || a.blud_rincian) && (
+                              <button type="button" onClick={() => setRincianIdx(i)}
+                                style={{
+                                  background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                  fontFamily: 'inherit', fontSize: 11.5, fontWeight: 700, color: c.head,
+                                  textDecoration: 'underline',
+                                }}>
+                                Lihat rincian
+                              </button>
+                            )}
+                          </td>
                           <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, textAlign: 'right', fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}>{fmtRp(a.nominal)}</td>
                         </tr>
                       ))}
@@ -874,8 +1200,57 @@ export default function BuatOtomatisModal({
                 </Bagian>
               )}
 
+              {pratinjau.bentrok && pratinjau.bentrok.bentrok.length > 0 && (
+                <Bagian judul={`Bentrok dengan PK lain (${pratinjau.bentrok.total}) — peringatan saja`} c={c}>
+                  <div style={{ fontSize: 12, color: c.sub }}>
+                    Peringatan saja — tidak memblokir Terapkan atau Simpan.
+                  </div>
+                  {pratinjau.bentrok.bentrok.map((b, i) => (
+                    <div key={i} style={{ fontSize: 12.5, color: c.text, lineHeight: 1.5 }}>
+                      <b>{b.jenis === 'pasti' ? 'PASTI' : b.jenis === 'kemungkinan' ? 'KEMUNGKINAN' : 'INFO BLUD'}</b>
+                      {' '}· {b.unit} (dok #{b.dokumen_id}, {b.status}) — {b.entitas} · {b.dasar}
+                    </div>
+                  ))}
+                  {pratinjau.bentrok.sisa > 0 && (
+                    <div style={{ fontSize: 11.5, color: c.sub }}>+{pratinjau.bentrok.sisa} lainnya</div>
+                  )}
+                </Bagian>
+              )}
+
               {perluDicek.length > 0 && (
                 <Bagian judul={`Perlu dicek (${perluDicek.length}) — bawaan tidak dicentang`} c={c}>
+                  {kelompokDicek.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: c.sub }}>
+                      {kelompokDicek.map(g => (
+                        <div key={g.kode}>
+                          <b style={{ color: c.text }}>{LABEL_KODE_DICEK[g.kode] ?? g.kode}</b>
+                          {' '}({g.jumlah} baris) ·{' '}
+                          {g.kode === 'entitas_hilang' ? (
+                            <>
+                              lengkapi di{' '}
+                              <a href={`/perjanjian-kinerja/program?tahun=${encodeURIComponent(tahun)}`} target="_blank" rel="noopener noreferrer"
+                                style={{ color: c.head, fontWeight: 700 }}>
+                                Master Program
+                              </a>
+                              {' '}atau{' '}
+                              <a href={`/perjanjian-kinerja/sasaran?tahun=${encodeURIComponent(tahun)}`} target="_blank" rel="noopener noreferrer"
+                                style={{ color: c.head, fontWeight: 700 }}>
+                                Master Sasaran
+                              </a>
+                            </>
+                          ) : (
+                            <>
+                              perbaiki di{' '}
+                              <a href={`/rencana-aksi?tahun=${encodeURIComponent(tahun)}`} target="_blank" rel="noopener noreferrer"
+                                style={{ color: c.head, fontWeight: 700 }}>
+                                Renaksi tahun {tahun}
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {perluDicek.map(k => {
                     const hilang = k.alasan.some(a => a.kode === 'entitas_hilang')
                     return (
@@ -938,6 +1313,228 @@ export default function BuatOtomatisModal({
           )}
         </div>
       </div>
+
+      {kualitasBuka && kualitas && (
+        <div onClick={() => setKualitasBuka(false)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.55)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}>
+          <div role="dialog" aria-modal="true" aria-label="Kualitas Master"
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
+              padding: 18, width: 'min(680px, 94vw)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto',
+              color: c.text, fontSize: 12.5, lineHeight: 1.55,
+            }}>
+            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Kualitas Master tahun {kualitas.tahun}</div>
+            <div style={{ color: c.sub, marginBottom: 10 }}>Dihitung {kualitas.dihitung_pada}. Hanya peringatan; tidak mengubah Master.</div>
+            {kualitas.temuan.map(t => (
+              <div key={t.kode} style={{ marginBottom: 10 }}>
+                <div style={{ fontWeight: 800 }}>{t.judul} — {t.jumlah} baris</div>
+                <div style={{ color: c.sub }}>{t.pesan}</div>
+                <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                  {t.contoh.map((x, i) => <li key={i}>{x}</li>)}
+                </ul>
+                {t.dibatasi && <div style={{ color: c.sub }}>…dan {t.jumlah - t.contoh.length} lainnya</div>}
+              </div>
+            ))}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+              <PrimaButton variant="ghost" onClick={() => setKualitasBuka(false)}>Tutup</PrimaButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {banding?.buka && (
+        <div onClick={() => setBanding(null)}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.55)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}>
+          <div role="dialog" aria-modal="true" aria-label="Banding tahun lalu"
+            onClick={e => e.stopPropagation()}
+            style={{
+              background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
+              padding: 18, width: 'min(720px, 94vw)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto',
+              color: c.text, fontSize: 12.5, lineHeight: 1.55,
+            }}>
+            <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Banding dengan PK tahun lalu</div>
+            {banding.muat ? (
+              <div style={{ color: c.sub }}>Memuat pembanding…</div>
+            ) : banding.galat ? (
+              <div style={{ color: c.warnText }}>{banding.galat}</div>
+            ) : banding.data && !banding.data.dokumen ? (
+              <div style={{ color: c.sub }}>
+                Belum ada dokumen PK tahun {banding.data.tahun_lalu} untuk unit ini — tidak ada pembanding.
+              </div>
+            ) : banding.data && banding.data.dokumen ? (
+              <>
+                <div style={{ color: c.sub, marginBottom: 8 }}>
+                  Pembanding: dokumen #{banding.data.dokumen.id} ({banding.data.dokumen.status}, {banding.data.dokumen.tanggal_dokumen}).
+                  {' '}Hanya baca — tidak mengubah draf.
+                </div>
+                <div style={{ marginBottom: 8 }}>
+                  <b>{banding.data.ringkasan.baru}</b> baru · <b>{banding.data.ringkasan.hilang}</b> hilang ·{' '}
+                  <b>{banding.data.ringkasan.berubah}</b> berubah · <b>{banding.data.ringkasan.sama}</b> sama
+                </div>
+                {banding.data.pilihan.length > 1 && (
+                  <div style={{ fontSize: 11.5, color: c.sub, marginBottom: 8 }}>
+                    Dokumen pembanding dipilih otomatis: utamakan FINAL, lalu tanggal terbaru.
+                  </div>
+                )}
+                {banding.data.baris.map((b, i) => (
+                  <div key={i} style={{ display: 'flex', gap: 8, padding: '3px 0', borderBottom: `1px solid ${c.border}` }}>
+                    <span style={{ fontWeight: 800, minWidth: 70, color: b.status === 'sama' ? c.sub : b.status === 'baru' ? c.head : c.warnText }}>
+                      {b.status.toUpperCase()}
+                    </span>
+                    <div>
+                      <span style={{ color: c.sub }}>{b.jenis === 'lampiran' ? 'Lampiran' : 'Anggaran'}:</span>{' '}
+                      <b>{b.uraian}</b>
+                      {b.detail && <div style={{ color: c.warnText }}>{b.detail}</div>}
+                      {b.catatan && <div style={{ color: c.sub }}>{b.catatan}</div>}
+                    </div>
+                  </div>
+                ))}
+              </>
+            ) : null}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+              <PrimaButton variant="ghost" onClick={() => setBanding(null)}>Tutup</PrimaButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {batalDialog?.buka && hasilBatch && (() => {
+        const draft = hasilBatch.hasil.filter(h => h.status === 'dibuat' && h.dokumen_id != null)
+        return (
+          <div onClick={() => { if (!batalDialog.jalan) setBatalDialog(null) }}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 10002, background: 'rgba(0,0,0,.55)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+            }}>
+            <div role="alertdialog" aria-modal="true" aria-label="Batalkan DRAFT batch"
+              onClick={e => e.stopPropagation()}
+              style={{
+                background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
+                padding: 20, width: 'min(480px, 94vw)', color: c.text, fontSize: 13, lineHeight: 1.55,
+              }}>
+              <div style={{ fontSize: 16, fontWeight: 800, marginBottom: 6 }}>Batalkan DRAFT hasil batch?</div>
+              {batalDialog.hasil ? (
+                <>
+                  <div>Dihapus: {batalDialog.hasil.dihapus.length} DRAFT</div>
+                  {batalDialog.hasil.dilewati.length > 0 && (
+                    <div style={{ color: c.warnText, marginTop: 6 }}>
+                      Dilewati: {batalDialog.hasil.dilewati.length} dokumen
+                      <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                        {batalDialog.hasil.dilewati.map(d => <li key={d.id}>#{d.id} — {d.alasan}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                    <PrimaButton variant="ghost" onClick={() => setBatalDialog(null)}>Tutup</PrimaButton>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ color: c.sub, marginBottom: 8 }}>
+                    {draft.length} dokumen DRAFT berikut akan dihapus permanen (FINAL, dokumen manual, dan milik orang lain dilewati):
+                  </div>
+                  <ul style={{ margin: '0 0 10px 18px', padding: 0, maxHeight: 180, overflowY: 'auto' }}>
+                    {draft.map(h => <li key={h.dokumen_id}>{h.unit} (#{h.dokumen_id})</li>)}
+                  </ul>
+                  {batalDialog.galat && <div style={{ color: c.warnText, marginBottom: 8 }}>{batalDialog.galat}</div>}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                    <PrimaButton variant="ghost" disabled={batalDialog.jalan} onClick={() => setBatalDialog(null)}>Batal</PrimaButton>
+                    <PrimaButton variant="danger" disabled={batalDialog.jalan} onClick={() => void konfirmasiBatalBatch()}>
+                      {batalDialog.jalan ? 'Menghapus…' : `Hapus ${draft.length} DRAFT`}
+                    </PrimaButton>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })()}
+
+      {rincianIdx !== null && draf && draf.anggaran[rincianIdx] && (() => {
+        const a = draf.anggaran[rincianIdx]
+        const dihitung = (a.rincian ?? []).filter(r => r.dihitung)
+        const dilepas = (a.rincian ?? []).filter(r => !r.dihitung)
+        const totalNon = dihitung.reduce((s, r) => s + r.pagu, 0)
+        const totalBlud = a.blud_rincian?.porsi ?? 0
+        return (
+          <div onClick={() => setRincianIdx(null)}
+            style={{
+              position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,.55)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+            }}>
+            <div role="dialog" aria-modal="true" aria-label={`Rincian anggaran ${a.uraian}`}
+              onClick={e => e.stopPropagation()}
+              style={{
+                background: c.surface, border: `1px solid ${c.border}`, borderRadius: 14,
+                padding: 18, width: 'min(680px, 94vw)', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto',
+                boxShadow: '0 24px 60px rgba(0,0,0,.45)', color: c.text,
+              }}>
+              <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Rincian anggaran</div>
+              <div style={{ fontSize: 12.5, color: c.sub, marginBottom: 10 }}>
+                {a.uraian} · {a.keterangan_sumber || '(tanpa label)'} · total {fmtRp(a.nominal)}
+              </div>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, color: c.text }}>
+                <thead>
+                  <tr style={{ color: c.sub, textAlign: 'left' }}>
+                    <th style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>Status</th>
+                    <th style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>Sub-kegiatan / sumber</th>
+                    <th style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>Sumber dana</th>
+                    <th style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, textAlign: 'right' }}>Pagu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dihitung.map((r, i) => (
+                    <tr key={`d${i}`}>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, color: c.head, fontWeight: 700 }}>Dihitung</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>
+                        {r.uraian}{r.renaksi_id != null ? ` (Renaksi #${r.renaksi_id})` : ''}
+                      </td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>{r.sumber}</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, textAlign: 'right', fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}>{fmtRp(r.pagu)}</td>
+                    </tr>
+                  ))}
+                  {a.blud_rincian && (
+                    <tr>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, color: c.head, fontWeight: 700 }}>Dihitung</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>BLUD — {a.blud_rincian.dasar} ({a.blud_rincian.sumber} {a.blud_rincian.versi})</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>BLUD</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, textAlign: 'right', fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}>{fmtRp(a.blud_rincian.porsi)}</td>
+                    </tr>
+                  )}
+                  {dilepas.map((r, i) => (
+                    <tr key={`t${i}`}>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, color: c.warnText, fontWeight: 700 }}>Tidak dihitung</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>
+                        {r.uraian}{r.renaksi_id != null ? ` (Renaksi #${r.renaksi_id})` : ''}
+                        {r.alasan ? <span style={{ color: c.sub }}> — {r.alasan}</span> : null}
+                      </td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}` }}>{r.sumber}</td>
+                      <td style={{ padding: '4px 6px', borderBottom: `1px solid ${c.border}`, textAlign: 'right', fontFamily: 'JetBrains Mono, ui-monospace, monospace' }}>{fmtRp(r.pagu)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ marginTop: 10, fontSize: 12.5, color: c.sub, lineHeight: 1.6 }}>
+                Terpakai: {fmtRp(totalNon)} non-BLUD + {fmtRp(totalBlud)} BLUD = <b style={{ color: c.text }}>{fmtRp(totalNon + totalBlud)}</b>
+                {' '}· nominal baris: <b style={{ color: c.text }}>{fmtRp(a.nominal)}</b>
+                {totalNon + totalBlud === a.nominal
+                  ? ' (cocok)'
+                  : ` (selisih ${fmtRp(a.nominal - (totalNon + totalBlud))})`}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <PrimaButton variant="ghost" onClick={() => setRincianIdx(null)}>Tutup</PrimaButton>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {mintaKonfirmasi && (
         <div onClick={batalKonfirmasi}

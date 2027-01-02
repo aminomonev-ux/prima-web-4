@@ -33,6 +33,7 @@ import {
 } from '@/lib/pk/banding-lampiran'
 import type { BarisBandingTampil } from '@/lib/pk/banding-murni-perubahan'
 import { gabungDrafForm } from '@/lib/pk/gabung-draf'
+import type { AsalBuatOtomatis } from '@/lib/pk/asal-buat-otomatis'
 
 interface Props { editId: number | null; bolehUbah: boolean }
 
@@ -51,6 +52,10 @@ export default function FormClient({ editId, bolehUbah }: Props) {
   const [loadingEdit, setLoadingEdit] = useState(!!editId)
   const [buatOtomatisBuka, setBuatOtomatisBuka] = useState(false)
   const [saving, setSaving] = useState(false)
+  // Metadata keputusan Buat otomatis (item 5 & 8): ikut dikirim saat Simpan sampai berhasil.
+  const [buatOtomatisMeta, setBuatOtomatisMeta] = useState<{
+    asal: AsalBuatOtomatis; sidik?: string
+  } | null>(null)
   const [finalizing, setFinalizing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [menyalin, setMenyalin] = useState(false)
@@ -290,6 +295,10 @@ export default function FormClient({ editId, bolehUbah }: Props) {
   async function handleSave() {
     const err = validate()
     if (err) { showToast('err', err); return }
+    await kirimSimpan(false)
+  }
+
+  async function kirimSimpan(konfirmasiDataBasi: boolean) {
     setSaving(true)
     const body = {
       tahun: form.tahun,
@@ -313,14 +322,30 @@ export default function FormClient({ editId, bolehUbah }: Props) {
         nominal: a.nominal, urutan: i,
         auto_filled_from_blud: a.auto_filled_from_blud,
       })),
+      ...(buatOtomatisMeta ? {
+        asal_buat_otomatis: buatOtomatisMeta.asal,
+        ...(buatOtomatisMeta.sidik ? { sidik_buat_otomatis: buatOtomatisMeta.sidik } : {}),
+        ...(konfirmasiDataBasi ? { konfirmasi_data_basi: true } : {}),
+      } : {}),
     }
-    const url = form.id ? `/api/perjanjian-kinerja/dokumen/${form.id}` : `/api/perjanjian-kinerja/dokumen`
+    const url = form.id ? `/api/perjanjian-kinerja/dokumen/${form.id}` : '/api/perjanjian-kinerja/dokumen'
     const method = form.id ? 'PATCH' : 'POST'
     // I4: angka kunci versi yang DIBUKA; server menolak kalau sudah ada simpanan lain.
     const kirim = form.id ? { ...body, expected_version: form.version } : body
     const d = await fetchJson<unknown>(url, { method, body: JSON.stringify(kirim) })
     setSaving(false)
+    if (!d.ok && d.code === 'PK_DATA_BASI' && !konfirmasiDataBasi) {
+      const pilih = await pilihDialog({
+        title: 'Data sumber sudah berubah',
+        message: d.message || 'Data sumber (Renaksi/Master/PJ/BLUD) berubah sejak pratinjau dibuat.',
+        confirmLabel: 'Muat ulang halaman', altLabel: 'Tetap simpan data lama', variant: 'warning',
+      })
+      if (pilih === 'utama') window.location.reload()
+      else if (pilih === 'lain') void kirimSimpan(true)
+      return
+    }
     if (d.ok) {
+      setBuatOtomatisMeta(null)
       const r = d as unknown as { id: number; version?: number }
       dasarRef.current = sidikForm(form)
       if (typeof r.version === 'number') setForm(f => ({ ...f, version: r.version as number }))
@@ -351,6 +376,7 @@ export default function FormClient({ editId, bolehUbah }: Props) {
   function mulaiPkBaru(dari: PkFormState) {
     const baru = formBerikutnya(dari)
     dasarRef.current = null
+    setBuatOtomatisMeta(null)
     lastAutoSuggestRef.current = ''
     setPejabatStatusPertama('idle')
     setPejabatStatusKedua('idle')
@@ -777,6 +803,9 @@ export default function FormClient({ editId, bolehUbah }: Props) {
               lampiran: hasil.lampiran,
               anggaran: hasil.anggaran,
             }))
+            if (draf.asal_buat_otomatis) {
+              setBuatOtomatisMeta({ asal: draf.asal_buat_otomatis, sidik: draf.sidik_sumber })
+            }
             setBuatOtomatisBuka(false)
             const dilewati = hasil.ringkasan.lampiranDilewati + hasil.ringkasan.anggaranDilewati
             showToast('ok', dilewati > 0

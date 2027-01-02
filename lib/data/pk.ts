@@ -191,7 +191,7 @@ export class PkDokumenSudahAdaError extends Error {
 export async function buatDokumenBaru(
   d: DokumenCreateBody,
   userId: number,
-  opsi: { tolakGanda?: boolean } = {},
+  opsi: { tolakGanda?: boolean; batchId?: string | null } = {},
 ): Promise<number> {
   return await withTransaction(async ({ tx, conn }): Promise<number> => {
     await acquireBludLock(tx, 'pk_dokumen', String(d.tahun));
@@ -208,12 +208,12 @@ export async function buatDokumenBaru(
         tahun, tanggal_dokumen, jenis_pk,
         unit_pertama, nama_pertama, jabatan_pertama, pangkat_pertama, nip_pertama,
         unit_kedua,   nama_kedua,   jabatan_kedua,   pangkat_kedua,   nip_kedua,
-        status, created_by
+        status, created_by, batch_id
       ) VALUES (
         ${d.tahun}, ${d.tanggal_dokumen}, ${d.jenis_pk},
         ${d.unit_pertama}, ${d.nama_pertama}, ${d.jabatan_pertama}, ${d.pangkat_pertama ?? null}, ${d.nip_pertama ?? null},
         ${d.unit_kedua},   ${d.nama_kedua},   ${d.jabatan_kedua},   ${d.pangkat_kedua ?? null},   ${d.nip_kedua ?? null},
-        'DRAFT', ${userId}
+        'DRAFT', ${userId}, ${opsi.batchId ?? null}
       )
     ` as unknown as Array<{ insertId: number }>;
     const id = Number(result[0]?.insertId);

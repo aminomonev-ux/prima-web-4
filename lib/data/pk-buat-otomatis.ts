@@ -4,7 +4,9 @@
 // pejabat Pihak Pertama/Kedua, lalu BLUD dari versi DPA/Pergeseran. Tidak menulis tabel
 // apa pun; audit jejak dilakukan route.
 
-import { queryMany, queryOne, sql } from '@/lib/data/db'
+import { randomUUID } from 'node:crypto'
+import { queryMany, queryOne, sql, withTransaction } from '@/lib/data/db'
+import { acquireBludLock } from '@/lib/data/locks'
 import { listRencanaAksi } from '@/lib/data/rencana-aksi'
 import { listRenaksiPj } from '@/lib/data/renaksi-pj'
 import {
@@ -17,10 +19,17 @@ import {
   muatNominalBludTahun, nominalBludUnit, pilihanVersiBlud, type HasilNominalBlud,
 } from '@/lib/data/pk-blud-nominal'
 import { sumberPaguTahun } from '@/lib/blud/sumber-pagu'
+import { toDateStr } from '@/lib/shared/waktu-wib'
 import { kalimatSumberBlud, versiAwal, type SumberBlud, type VersiBlud } from '@/lib/pk/nominal-blud'
 import {
   BATAS_UNIT_KESIAPAN, ringkasKesiapanUnit, type KesiapanBuatOtomatis, type KesiapanUnit,
 } from '@/lib/pk/kesiapan'
+import { cariBentrokPk, type DokumenLainPk } from '@/lib/pk/bentrok-pk'
+import { hitungSidikSumber } from '@/lib/pk/sidik-sumber'
+import { periksaKualitasMaster, type HasilKualitasMaster } from '@/lib/pk/kualitas-master'
+import {
+  bandingDrafTahunLalu, type DokumenTahunLalu, type HasilBandingTahunLalu,
+} from '@/lib/pk/banding-pk-tahun-lalu'
 import {
   barisSubMilikEntitas, idBarisMilikUnit, idSubPjTidakJelas, kunciEntitasBaris, kunciUnit,
   klasifikasiBarisRenaksi, LEVEL_RENAKSI, susunDrafPk, totalPaguSubKegiatan,
@@ -239,25 +248,27 @@ function susunRenaksiTahun(semuaRenaksi: readonly Awaited<ReturnType<typeof list
   return { renaksi, rowsPj }
 }
 
-export async function muatPratinjauBuatOtomatis(
-  input: InputPratinjauBuatOtomatis,
-): Promise<HasilPratinjauBuatOtomatis> {
-  const tahun = Number(input.tahun)
+export interface KonteksTahunBuatOtomatis {
+  tahun: number
+  units: UnitRingkas[]
+  masterProgram: Pick<BarisProgramPk, 'program' | 'kegiatan' | 'subkegiatan' | 'level'>[]
+  masterSasaran: BarisSasaranPk[]
+  pjMaster: Awaited<ReturnType<typeof listRenaksiPj>>
+  pejabat: Awaited<ReturnType<typeof listPejabatRingkas>>
+  renaksi: BarisPkSumber[]
+  rowsPj: ReturnType<typeof susunRenaksiTahun>['rowsPj']
+  tersedia: VersiBlud[]
+  pagu: Awaited<ReturnType<typeof sumberPaguTahun>>
+}
 
-  const units = await queryMany<UnitRingkas>(sql`
-    SELECT nama_unit, level, atasan_default, active, selectable_as_pertama
-    FROM pk_unit_kerja
-    ORDER BY urutan, nama_unit
-  `)
-  const unit = units.find(u => u.nama_unit === input.unit)
-  if (!unit || !unit.active || !unit.selectable_as_pertama) {
-    return {
-      ok: false, code: 'UNIT_TIDAK_SAH',
-      message: `Unit "${input.unit}" tidak sah sebagai Pihak Pertama (tidak aktif atau tidak dapat dipilih).`,
-    }
-  }
-
-  const [masterProgram, masterSasaran] = await Promise.all([
+/** Data setahun yang sama untuk semua unit — dimuat sekali per permintaan (tidak ada cache lintas permintaan). */
+export async function muatKonteksTahunBuatOtomatis(tahun: number): Promise<KonteksTahunBuatOtomatis> {
+  const [units, masterProgram, masterSasaran, pjMaster, pejabat, semuaRenaksi, tersedia, pagu] = await Promise.all([
+    queryMany<UnitRingkas>(sql`
+      SELECT nama_unit, level, atasan_default, active, selectable_as_pertama
+      FROM pk_unit_kerja
+      ORDER BY urutan, nama_unit
+    `),
     queryMany<Pick<BarisProgramPk, 'program' | 'kegiatan' | 'subkegiatan' | 'level'>>(sql`
       SELECT program, kegiatan, subkegiatan, level
       FROM pk_program
@@ -272,7 +283,70 @@ export async function muatPratinjauBuatOtomatis(
       WHERE tahun = ${tahun}
       ORDER BY program, kegiatan, subkegiatan, id
     `),
+    listRenaksiPj(true),
+    listPejabatRingkas(String(tahun)),
+    Promise.all(LEVELS.map(l => listRencanaAksi(tahun, l))).then(r => r.flat()),
+    pilihanVersiBlud(tahun),
+    sumberPaguTahun(sql, tahun),
   ])
+  const { renaksi, rowsPj } = susunRenaksiTahun(semuaRenaksi)
+  return { tahun, units, masterProgram, masterSasaran, pjMaster, pejabat, renaksi, rowsPj, tersedia, pagu }
+}
+
+async function muatDokumenLainUntukBentrok(tahun: number, jenis_pk: string): Promise<DokumenLainPk[]> {
+  const docs = await queryMany<{ id: number; unit_pertama: string; status: 'DRAFT' | 'FINAL' }>(sql`
+    SELECT id, unit_pertama, status FROM pk_dokumen
+    WHERE tahun = ${tahun} AND jenis_pk = ${jenis_pk}
+    ORDER BY id LIMIT 300
+  `)
+  if (docs.length === 0) return []
+  const ids = docs.map(d => Number(d.id))
+  const [lampiran, anggaran] = await Promise.all([
+    queryMany<{ dokumen_id: number; renaksi_id: number | null; uraian: string }>(sql`
+      SELECT dokumen_id, renaksi_id, uraian FROM pk_dokumen_lampiran
+      WHERE dokumen_id IN (${ids}) AND renaksi_id IS NOT NULL
+    `),
+    queryMany<{
+      dokumen_id: number; level: string; program: string | null; kegiatan: string | null;
+      subkegiatan: string | null; uraian: string; auto_filled_from_blud: boolean | number;
+      keterangan_sumber: string;
+    }>(sql`
+      SELECT dokumen_id, level, program, kegiatan, subkegiatan, uraian,
+             auto_filled_from_blud, keterangan_sumber
+      FROM pk_dokumen_anggaran WHERE dokumen_id IN (${ids})
+    `),
+  ])
+  return docs.map(d => ({
+    id: Number(d.id), unit_pertama: d.unit_pertama, status: d.status, jenis_pk,
+    lampiran: lampiran.filter(l => Number(l.dokumen_id) === Number(d.id)).map(l => ({
+      renaksi_id: l.renaksi_id == null ? null : Number(l.renaksi_id), uraian: l.uraian,
+    })),
+    anggaran: anggaran.filter(a => Number(a.dokumen_id) === Number(d.id)).map(a => ({
+      level: a.level, program: a.program, kegiatan: a.kegiatan, subkegiatan: a.subkegiatan,
+      uraian: a.uraian, auto_filled_from_blud: !!a.auto_filled_from_blud,
+      keterangan_sumber: a.keterangan_sumber,
+    })),
+  }))
+}
+
+export async function muatPratinjauDariKonteks(
+  konteks: KonteksTahunBuatOtomatis,
+  input: InputPratinjauBuatOtomatis,
+  opsi: {
+    tanpaBentrok?: boolean
+    tanpaSidik?: boolean
+    hitungBlud?: (unit: string, sumber: SumberBlud, versi: string) => Promise<HasilNominalBlud>
+  } = {},
+): Promise<HasilPratinjauBuatOtomatis> {
+  const { tahun, units, masterProgram, masterSasaran, pjMaster, pejabat, renaksi, rowsPj, tersedia, pagu } = konteks
+  const unit = units.find(u => u.nama_unit === input.unit)
+  if (!unit || !unit.active || !unit.selectable_as_pertama) {
+    return {
+      ok: false, code: 'UNIT_TIDAK_SAH',
+      message: `Unit "${input.unit}" tidak sah sebagai Pihak Pertama (tidak aktif atau tidak dapat dipilih).`,
+    }
+  }
+
   if (masterProgram.length === 0 || masterSasaran.length === 0) {
     const kurang: ('program' | 'sasaran')[] = []
     if (masterProgram.length === 0) kurang.push('program')
@@ -297,10 +371,7 @@ export async function muatPratinjauBuatOtomatis(
     }
   }
 
-  const [tersedia, pjMaster, pejabat, pejabat1, pejabat2] = await Promise.all([
-    pilihanVersiBlud(tahun),
-    listRenaksiPj(true),
-    listPejabatRingkas(String(tahun)),
+  const [pejabat1, pejabat2] = await Promise.all([
     pejabatUnitAtauPlt(unit.nama_unit, units, String(tahun)),
     pejabatUnitAtauPlt(unit.atasan_default, units, String(tahun)),
   ])
@@ -321,7 +392,6 @@ export async function muatPratinjauBuatOtomatis(
     sumberBlud = input.sumber_blud
     versiBlud = input.versi_blud
   } else {
-    const pagu = await sumberPaguTahun(sql, tahun)
     const dariPagu = pagu.sumber === 'KOSONG' || !pagu.versi
       ? null
       : tersedia.find(v =>
@@ -341,15 +411,14 @@ export async function muatPratinjauBuatOtomatis(
       perubahan_ke: null, label: 'Belum ada versi DPA/Pergeseran', tersedia,
     }
   } else {
-    const hasil = await nominalBludUnit(unit.nama_unit, tahun, sumberBlud, versiBlud)
+    const hitung = opsi.hitungBlud ?? ((u: string, s: SumberBlud, v: string) => nominalBludUnit(u, tahun, s, v))
+    const hasil = await hitung(unit.nama_unit, sumberBlud, versiBlud)
     blud = bludDariNominal(hasil, sumberBlud, versiBlud, tahun, tersedia)
   }
 
-  const semuaRenaksi = (await Promise.all(LEVELS.map(l => listRencanaAksi(tahun, l)))).flat()
-  const { renaksi, rowsPj } = susunRenaksiTahun(semuaRenaksi)
-
+  const rowsPjInput = rowsPj as Parameters<typeof klasifikasiBarisRenaksi>[0]['rows']
   const klasifikasi = klasifikasiBarisRenaksi({
-    rows: rowsPj as Parameters<typeof klasifikasiBarisRenaksi>[0]['rows'],
+    rows: rowsPjInput,
     pj: pjMaster,
     units,
     unit_terpilih: unit.nama_unit,
@@ -360,7 +429,7 @@ export async function muatPratinjauBuatOtomatis(
   })
 
   const milikUnit = new Set(idBarisMilikUnit({
-    rows: rowsPj as Parameters<typeof klasifikasiBarisRenaksi>[0]['rows'],
+    rows: rowsPjInput,
     pj: pjMaster,
     units,
     unit_terpilih: unit.nama_unit,
@@ -370,25 +439,51 @@ export async function muatPratinjauBuatOtomatis(
     ? (input.penerima_blud?.trim() || null)
     : tentukanPenerimaBludBawaan(klasifikasi, renaksi, unit.level, milikUnit)
 
-  return {
-    ok: true,
-    pratinjau: {
-      tahun,
-      unit: unit.nama_unit,
-      level: unit.level,
-      jenis_pk: input.jenis_pk,
-      header: headerDariPejabat(pejabat1, pejabat2, unit.atasan_default),
-      klasifikasi,
-      renaksi,
-      masterProgram,
-      masterSasaran,
-      blud,
-      penerimaBludBawaan,
-      peringatan: [],
-      barisMilikUnit: [...milikUnit],
-      subPjTidakJelas: idSubPjTidakJelas(rowsPj as Parameters<typeof idSubPjTidakJelas>[0]),
-    },
+  const pratinjau: PratinjauBuatOtomatis = {
+    tahun,
+    unit: unit.nama_unit,
+    level: unit.level,
+    jenis_pk: input.jenis_pk,
+    header: headerDariPejabat(pejabat1, pejabat2, unit.atasan_default),
+    klasifikasi,
+    renaksi,
+    masterProgram,
+    masterSasaran,
+    blud,
+    penerimaBludBawaan,
+    peringatan: [],
+    barisMilikUnit: [...milikUnit],
+    subPjTidakJelas: idSubPjTidakJelas(rowsPjInput),
   }
+
+  if (!opsi.tanpaSidik) {
+    pratinjau.sidik_sumber = hitungSidikSumber({ ...konteks, jenis_pk: input.jenis_pk, unit: unit.nama_unit })
+    pratinjau.pratinjau_pada = new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date()) + ' WIB'
+  }
+
+  if (!opsi.tanpaBentrok) {
+    try {
+      const drafAuto = susunDrafPk(pratinjau, {
+        ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+        entitas_dipilih: null, blud_otomatis: true,
+      })
+      const lain = await muatDokumenLainUntukBentrok(tahun, input.jenis_pk)
+      pratinjau.bentrok = cariBentrokPk({ draf: drafAuto, dokumen_lain: lain })
+    } catch (err) {
+      console.error('[muatPratinjauBuatOtomatis] bentrok', err)
+    }
+  }
+
+  return { ok: true, pratinjau }
+}
+
+export async function muatPratinjauBuatOtomatis(
+  input: InputPratinjauBuatOtomatis,
+): Promise<HasilPratinjauBuatOtomatis> {
+  const konteks = await muatKonteksTahunBuatOtomatis(Number(input.tahun))
+  return muatPratinjauDariKonteks(konteks, input)
 }
 
 /**
@@ -555,6 +650,16 @@ export async function muatKesiapanBuatOtomatis(
   }
 }
 
+/** Sidik data sumber terkini untuk deteksi data basi saat Simpan (409 PK_DATA_BASI). */
+export async function sidikTerkiniBuatOtomatis(input: {
+  tahun: number
+  unit: string
+  jenis_pk: 'MURNI' | 'PERUBAHAN'
+}): Promise<string> {
+  const konteks = await muatKonteksTahunBuatOtomatis(input.tahun)
+  return hitungSidikSumber({ ...konteks, jenis_pk: input.jenis_pk, unit: input.unit })
+}
+
 export interface InputBatchBuatOtomatis {
   tahun: number
   jenis_pk: 'MURNI' | 'PERUBAHAN'
@@ -601,17 +706,34 @@ function alasanHeaderBelumLengkap(pratinjau: PratinjauBuatOtomatis): string | nu
  * outcome program, BLUD hanya ke entitas bersumber BLUD, dan satu baris anggaran per program
  * otomatis ikut karena tidak ada penyusunan ulang di sini.
  */
+export interface HasilBatchBuatOtomatis {
+  batch_id: string
+  hasil: HasilUnitBatch[]
+}
+
 export async function buatBatchBuatOtomatis(
   input: InputBatchBuatOtomatis,
-): Promise<HasilUnitBatch[]> {
+): Promise<HasilBatchBuatOtomatis> {
+  const batchId = randomUUID()
   const hasil: HasilUnitBatch[] = []
+  const konteks = await muatKonteksTahunBuatOtomatis(input.tahun)
+  const cacheBlud = new Map<string, (unitKerja: string) => HasilNominalBlud>()
+  const hitungBlud = async (unit: string, sumber: SumberBlud, versi: string): Promise<HasilNominalBlud> => {
+    const kunci = `${sumber}|${versi}`
+    let hitung = cacheBlud.get(kunci)
+    if (!hitung) {
+      hitung = await muatNominalBludTahun(input.tahun, sumber, versi)
+      cacheBlud.set(kunci, hitung)
+    }
+    return hitung(unit)
+  }
 
   for (const unit of input.units) {
-    const pratinjauHasil = await muatPratinjauBuatOtomatis({
+    const pratinjauHasil = await muatPratinjauDariKonteks(konteks, {
       tahun: input.tahun,
       unit,
       jenis_pk: input.jenis_pk,
-    })
+    }, { tanpaBentrok: true, tanpaSidik: true, hitungBlud })
     if (!pratinjauHasil.ok) {
       hasil.push(hasilUnit(
         unit,
@@ -700,7 +822,7 @@ export async function buatBatchBuatOtomatis(
 
     try {
       await pastikanRenaksiLampiranSah(parsed.data.tahun, parsed.data.lampiran)
-      const id = await buatDokumenBaru(parsed.data, input.userId, { tolakGanda: true })
+      const id = await buatDokumenBaru(parsed.data, input.userId, { tolakGanda: true, batchId })
       hasil.push(hasilUnit(unit, 'dibuat', `Dokumen DRAFT #${id} dibuat.`, draf, id))
     } catch (err) {
       if (err instanceof PkDokumenSudahAdaError) {
@@ -717,5 +839,140 @@ export async function buatBatchBuatOtomatis(
     }
   }
 
-  return hasil
+  return { batch_id: batchId, hasil }
+}
+
+export interface HasilBatalBatchBuatOtomatis {
+  dihapus: Array<{ id: number; unit: string; tahun: string }>
+  dilewati: Array<{ id: number; alasan: string }>
+}
+
+/** Batalkan DRAFT hasil batch milik pembuat sendiri; FINAL/manual/orang lain dilewati. */
+export async function batalkanBatchBuatOtomatis(input: {
+  dokumen_ids: readonly number[]
+  userId: number
+}): Promise<HasilBatalBatchBuatOtomatis> {
+  return await withTransaction(async ({ tx }): Promise<HasilBatalBatchBuatOtomatis> => {
+    const ids = [...input.dokumen_ids]
+    const rows = await tx`
+      SELECT id, tahun, unit_pertama, status, created_by, batch_id
+      FROM pk_dokumen WHERE id IN (${ids}) FOR UPDATE
+    ` as Array<{
+      id: number; tahun: string; unit_pertama: string; status: 'DRAFT' | 'FINAL';
+      created_by: number | null; batch_id: string | null;
+    }>
+    const byId = new Map(rows.map(r => [Number(r.id), r]))
+    const dihapus: HasilBatalBatchBuatOtomatis['dihapus'] = []
+    const dilewati: HasilBatalBatchBuatOtomatis['dilewati'] = []
+    const layak: typeof rows = []
+    for (const id of ids) {
+      const r = byId.get(Number(id))
+      if (!r) { dilewati.push({ id: Number(id), alasan: 'Dokumen tidak ditemukan.' }); continue }
+      if (Number(r.created_by) !== Number(input.userId)) {
+        dilewati.push({ id: Number(id), alasan: 'Bukan dokumen Anda.' }); continue
+      }
+      if (!r.batch_id) { dilewati.push({ id: Number(id), alasan: 'Bukan hasil batch Buat otomatis.' }); continue }
+      if (r.status !== 'DRAFT') { dilewati.push({ id: Number(id), alasan: 'Dokumen sudah FINAL.' }); continue }
+      layak.push(r)
+    }
+    const tahunUrut = [...new Set(layak.map(r => String(r.tahun)))].sort()
+    for (const th of tahunUrut) await acquireBludLock(tx, 'pk_dokumen', th)
+    for (const r of layak) {
+      const del = await tx`
+        DELETE FROM pk_dokumen
+        WHERE id = ${Number(r.id)} AND created_by = ${input.userId}
+          AND batch_id IS NOT NULL AND status = 'DRAFT' AND tahun = ${r.tahun}
+      ` as unknown as Array<{ affectedRows?: number }>
+      if ((del[0]?.affectedRows ?? 0) === 1) {
+        dihapus.push({ id: Number(r.id), unit: r.unit_pertama, tahun: String(r.tahun) })
+      } else {
+        dilewati.push({ id: Number(r.id), alasan: 'Dokumen berubah saat akan dihapus.' })
+      }
+    }
+    return { dihapus, dilewati }
+  })
+}
+
+/** Diagnostik kualitas Master Program/Sasaran tahun itu (baca-saja). */
+export async function muatKualitasMaster(tahun: number): Promise<HasilKualitasMaster & {
+  tahun: number; dihitung_pada: string
+}> {
+  const konteks = await muatKonteksTahunBuatOtomatis(tahun)
+  return {
+    tahun,
+    ...periksaKualitasMaster({
+      masterProgram: konteks.masterProgram,
+      masterSasaran: konteks.masterSasaran,
+      renaksi: konteks.renaksi,
+    }),
+    dihitung_pada: new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short',
+    }).format(new Date()) + ' WIB',
+  }
+}
+
+/** Banding draf pratinjau unit dengan dokumen PK tahun sebelumnya (baca-saja). */
+export async function muatBandingTahunLalu(input: {
+  tahun: number
+  unit: string
+  jenis_pk: 'MURNI' | 'PERUBAHAN'
+  dokumen_id?: number | null
+}): Promise<HasilBandingTahunLalu & { tahun_lalu: number }> {
+  const tahunLalu = input.tahun - 1
+  const kosong: HasilBandingTahunLalu = {
+    dokumen: null, pilihan: [], ringkasan: { baru: 0, hilang: 0, berubah: 0, sama: 0 }, baris: [],
+  }
+  if (tahunLalu < 2020) return { ...kosong, tahun_lalu: tahunLalu }
+
+  const docs = await queryMany<{
+    id: number; jenis_pk: string; status: 'DRAFT' | 'FINAL'; tanggal_dokumen: string
+  }>(sql`
+    SELECT id, jenis_pk, status, DATE_FORMAT(tanggal_dokumen, '%Y-%m-%d') AS tanggal_dokumen
+    FROM pk_dokumen
+    WHERE tahun = ${tahunLalu} AND unit_pertama = ${input.unit} AND jenis_pk = ${input.jenis_pk}
+    ORDER BY FIELD(status, 'FINAL', 'DRAFT'), tanggal_dokumen DESC, id DESC
+    LIMIT 10
+  `)
+  if (docs.length === 0) return { ...kosong, tahun_lalu: tahunLalu }
+  const ids = docs.map(d => Number(d.id))
+  const [lampiran, anggaran] = await Promise.all([
+    queryMany<{
+      dokumen_id: number; uraian: string; indikator: string | null; target: string | null; satuan: string | null
+    }>(sql`
+      SELECT dokumen_id, uraian, indikator, target, satuan
+      FROM pk_dokumen_lampiran WHERE dokumen_id IN (${ids}) ORDER BY urutan, id
+    `),
+    queryMany<{
+      dokumen_id: number; program: string | null; kegiatan: string | null; subkegiatan: string | null;
+      uraian: string; keterangan_sumber: string | null; nominal: number | string;
+      auto_filled_from_blud: boolean | number;
+    }>(sql`
+      SELECT dokumen_id, program, kegiatan, subkegiatan, uraian, keterangan_sumber,
+             nominal, auto_filled_from_blud
+      FROM pk_dokumen_anggaran WHERE dokumen_id IN (${ids}) ORDER BY urutan, id
+    `),
+  ])
+  const dokumenLain: DokumenTahunLalu[] = docs.map(d => ({
+    id: Number(d.id), jenis_pk: d.jenis_pk, status: d.status,
+    tanggal_dokumen: toDateStr(d.tanggal_dokumen),
+    lampiran: lampiran.filter(l => Number(l.dokumen_id) === Number(d.id)),
+    anggaran: anggaran.filter(a => Number(a.dokumen_id) === Number(d.id)),
+  }))
+
+  const pratinjauHasil = await muatPratinjauBuatOtomatis({
+    tahun: input.tahun, unit: input.unit, jenis_pk: input.jenis_pk,
+  })
+  if (!pratinjauHasil.ok) return { ...kosong, tahun_lalu: tahunLalu }
+  const draf = susunDrafPk(pratinjauHasil.pratinjau, {
+    ikut_perlu_dicek: new Set<number>(), penerima_blud: null,
+    entitas_dipilih: null, blud_otomatis: true,
+  })
+  return {
+    ...bandingDrafTahunLalu({
+      draf: { lampiran: draf.lampiran, anggaran: draf.anggaran },
+      dokumen_lain: dokumenLain,
+      dokumen_id: input.dokumen_id ?? null,
+    }),
+    tahun_lalu: tahunLalu,
+  }
 }

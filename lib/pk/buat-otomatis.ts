@@ -20,6 +20,7 @@ import type { LevelPk } from './tabel-word'
 import type { SumberBlud, VersiBlud } from './nominal-blud'
 import { kunciSumber, LABEL_TANPA_SUMBER, rapikanSumber } from '@/lib/renaksi/pagu'
 import { rapikanNamaEntitas } from '@/lib/shared/nama-resmi'
+import type { HasilBentrokPk } from './bentrok-pk'
 
 export { kunciUnit, namaUnitDasar }
 
@@ -97,10 +98,20 @@ export interface PratinjauBuatOtomatis {
   barisMilikUnit?: readonly number[]
   /** Id sub-kegiatan yang PJ efektifnya bentrok atau tidak ada (dipakai untuk peringatan pagu). */
   subPjTidakJelas?: readonly number[]
+  /** Peringatan bentrok dengan PK lain setahun (tidak memblokir). */
+  bentrok?: HasilBentrokPk
+  /** Sidik data sumber saat pratinjau dibuat; dikirim balik saat Simpan untuk deteksi data basi. */
+  sidik_sumber?: string
+  /** Waktu pratinjau dibuat (label WIB). */
+  pratinjau_pada?: string
 }
 
 /** Batas unit sekali buat otomatis banyak Pihak Pertama. */
 export const BATAS_UNIT_BATCH = 100
+/** Ukuran potongan unit dari layar (progres bertahap); server tetap menerima hingga BATAS_UNIT_BATCH. */
+export const POTONGAN_UNIT_BATCH = 20
+/** Kuota unit per menit per pengguna untuk endpoint batch. */
+export const BATAS_UNIT_PER_MENIT_BATCH = 300
 
 export type StatusUnitBatch = 'dibuat' | 'sudah_ada' | 'dilewati' | 'gagal'
 
@@ -130,6 +141,24 @@ export function ringkasBatch(hasil: readonly HasilUnitBatch[]): RingkasanBatch {
 
 export type LampiranDraf = BarisLampiranSumber
 
+export interface RincianAnggaran {
+  /** Id baris Renaksi sub-kegiatan sumber pagu (null bila bukan baris Renaksi). */
+  renaksi_id: number | null
+  /** Nama sub-kegiatan / entitas sumber. */
+  uraian: string
+  sumber: string
+  pagu: number
+  dihitung: boolean
+  alasan?: string
+}
+
+export interface RincianBludAnggaran {
+  sumber: string
+  versi: string
+  porsi: number
+  dasar: string
+}
+
 export interface AnggaranDraf {
   level: LevelPk
   program: string | null
@@ -141,6 +170,10 @@ export interface AnggaranDraf {
   auto_filled_from_blud: boolean
   /** Keterangan asal angka untuk layar pratinjau (bukan kolom DB). */
   asal?: string
+  /** Rincian pagu pembentuk nominal baris ini (bukan kolom DB). */
+  rincian?: RincianAnggaran[]
+  /** Porsi BLUD pembentuk nominal baris ini (bukan kolom DB). */
+  blud_rincian?: RincianBludAnggaran
 }
 
 export interface DrafBuatOtomatis {
@@ -849,6 +882,8 @@ export function susunDrafPk(
     entitas_dipilih?: ReadonlySet<string> | null
     /** true = deteksi BLUD otomatis, abaikan pilihan.penerima_blud. */
     blud_otomatis?: boolean
+    /** Kunci entitas BLUD yang dilepas dari checklist "Dengan BLUD" (porsinya tidak dipindahkan). */
+    blud_dilepas?: ReadonlySet<string>
   },
 ): DrafBuatOtomatis {
   const levelPk = pratinjau.level
@@ -862,21 +897,31 @@ export function susunDrafPk(
   const denganBlud = otomatis ? deteksi?.mode === 'penerima' : pilihan.penerima_blud === PENERIMA_BLUD_DENGAN
   const fallbackBlud = otomatis && deteksi?.mode === 'dengan_blud'
   const pilihPenerimaManual = !otomatis && !!pilihan.penerima_blud
+  const dilepasBlud = pilihan.blud_dilepas ?? new Set<string>()
   const daftarBlud = denganBlud ? entitasSumberBlud(pratinjau.renaksi, levelPk) : []
-  const entitasBlud = denganBlud
+  const porsiSemuaBlud = denganBlud
     ? porsiBludEntitas(pratinjau, { kunci_terpilih: otomatis ? kunciDipilih : null })
     : []
-  const lewatBludByKey = new Set((otomatis ? entitasBlud : daftarBlud).map(e => e.key))
+  const porsiDilepas = porsiSemuaBlud.filter(e => dilepasBlud.has(e.key))
+  const entitasBlud = porsiSemuaBlud.filter(e => !dilepasBlud.has(e.key))
+  const daftarBludAktif = daftarBlud.filter(e => !dilepasBlud.has(e.key))
+  const lewatBludByKey = new Set((otomatis ? entitasBlud : daftarBludAktif).map(e => e.key))
   const porsiByKey = new Map(entitasBlud.map(e => [e.key, e.nominal_blud]))
   const idBlud = denganBlud ? idBarisSumberBlud(pratinjau.renaksi, levelPk) : new Set<number>()
   const bludSiap = pratinjau.blud.status === 'OK' && pratinjau.blud.total > 0
 
   const bludDiminta = denganBlud || fallbackBlud || pilihPenerimaManual
-  if (bludDiminta && (!denganBlud || daftarBlud.length > 0) && !bludSiap) {
+  if (bludDiminta && (!denganBlud || daftarBludAktif.length > 0) && !bludSiap) {
     peringatan.push(`Porsi BLUD tidak diisi: ${pratinjau.blud.label || pratinjau.blud.status}. Hanya angka non-BLUD yang dipakai.`)
   }
   if (denganBlud && daftarBlud.length === 0 && !otomatis) {
     peringatan.push('Tidak ada entitas Renaksi bersumber dana BLUD pada level unit ini — pilihan "Dengan BLUD" belum menambah lampiran atau anggaran.')
+  }
+  if (porsiDilepas.length > 0) {
+    const totalLepas = porsiDilepas.reduce((a, e) => a + e.nominal_blud, 0)
+    peringatan.push(
+      `Porsi BLUD Rp${totalLepas.toLocaleString('id-ID')} tidak dimasukkan karena ${porsiDilepas.length} entitas BLUD dilepas; porsi itu tidak dipindahkan ke entitas lain.`,
+    )
   }
 
   const peta = petaOutcome(pratinjau.renaksi)
@@ -1122,6 +1167,46 @@ export function susunDrafPk(
       namaSumberNonBlud.length > 0 || !bludDipakai ? 'Renaksi' : '',
       bludDipakai ? `Rekap PJ BLUD${pratinjau.blud.label ? ` (${pratinjau.blud.label})` : ''}` : '',
     ].filter(Boolean).join(' + ')
+    const rincian: RincianAnggaran[] = []
+    for (const r of subTerhitung.values()) {
+      for (const s of totalPaguSubKegiatan([r]).perSumber) {
+        if (kunciSumber(s.sumber) === 'blud' || s.nilai <= 0) continue
+        rincian.push({
+          renaksi_id: Number(r.id),
+          uraian: namaTampil(r.sub_kegiatan ?? r.program),
+          sumber: rapikanSumber(s.sumber) || LABEL_TANPA_SUMBER,
+          pagu: s.nilai,
+          dihitung: true,
+        })
+      }
+    }
+    for (const r of semuaSub.values()) {
+      if (subTerhitung.has(Number(r.id))) continue
+      rincian.push({
+        renaksi_id: Number(r.id),
+        uraian: namaTampil(r.sub_kegiatan ?? r.program),
+        sumber: rapikanSumber(totalPaguSubKegiatan([r]).perSumber.find(s => kunciSumber(s.sumber) !== 'blud')?.sumber) || LABEL_TANPA_SUMBER,
+        pagu: totalPaguSubKegiatan([r]).perSumber
+          .filter(s => kunciSumber(s.sumber) !== 'blud')
+          .reduce((a, s) => a + s.nilai, 0),
+        dihitung: false,
+        alasan: idPjTidakJelas.has(Number(r.id))
+          ? 'PJ sub-kegiatan bentrok atau tidak jelas'
+          : 'Bukan wilayah unit ini',
+      })
+    }
+    const bludRincian: RincianBludAnggaran | undefined = bludDipakai
+      ? {
+        sumber: pratinjau.blud.sumber ?? '',
+        versi: pratinjau.blud.versi ?? '',
+        porsi: nominalBlud,
+        dasar: denganBlud
+          ? 'Porsi DPA/Pergeseran unit (dibagi sebanding bila beberapa entitas)'
+          : fallbackBlud
+            ? 'Porsi DPA/Pergeseran unit (satu entitas)'
+            : 'Porsi Rekap PJ BLUD unit',
+      }
+      : undefined
     anggaran.push({
       level: levelPk,
       program: jalur.program,
@@ -1132,6 +1217,8 @@ export function susunDrafPk(
       nominal,
       auto_filled_from_blud: bludDipakai,
       asal,
+      rincian,
+      ...(bludRincian ? { blud_rincian: bludRincian } : {}),
     })
   }
 

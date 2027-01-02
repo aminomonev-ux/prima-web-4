@@ -2269,8 +2269,11 @@ CREATE TABLE IF NOT EXISTS pk_dokumen (
   generated_at         DATETIME,
   created_at           DATETIME DEFAULT CURRENT_TIMESTAMP,
   created_by           INT,
+  -- Penanda batch Buat otomatis (migration-pk-buat-otomatis-lanjutan.sql); NULL = manual/route lain
+  batch_id             CHAR(36) NULL,
   updated_at           DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_pk_dokumen_tahun  (tahun, status, jenis_pk),
+  INDEX idx_pk_dokumen_batch  (batch_id, created_by),
   INDEX idx_pk_dokumen_creator(created_by),
   INDEX idx_pk_dokumen_pertama(unit_pertama, tahun),
   FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL

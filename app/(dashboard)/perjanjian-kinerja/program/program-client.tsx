@@ -18,6 +18,7 @@ import { rapikanBarisProgram } from '@/lib/pk/rapikan-nama'
 import LencanaRenaksi from '@/components/renaksi/LencanaRenaksi'
 import { SpandukSelaras, DialogSelaras, type BagianSelaras } from '@/components/renaksi/SelarasRenaksi'
 import { useBahanRenaksi } from '@/components/pk/useBahanRenaksi'
+import KartuKualitasMaster from '../_components/KartuKualitasMaster'
 import { bandingProgramPk, terapkanSelarasProgram, kunciPilih, kalimatSpandukPk } from '@/lib/pk/selaras-renaksi'
 import { itemPindah, type CatatanGanti, type ItemEntri } from '@/lib/kinerja/banding-renaksi'
 import type { BarisRenaksi } from '@/lib/kinerja/asal-renaksi'
@@ -287,6 +288,7 @@ export default function ProgramClient({ bolehUbah }: { bolehUbah: boolean }) {
 
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+      <KartuKualitasMaster tahun={tahun} />
       <style>{`
         /* Theme-aware stat card di modal Import — abu-abu kotor di light mode → kartu putih lift */
         .pk-import-stat-card { background: rgba(2,15,28,.45); }

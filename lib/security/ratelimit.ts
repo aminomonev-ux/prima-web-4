@@ -158,6 +158,65 @@ export async function checkRateLimit(
   }
 }
 
+// ── Rate limit berbobot (biaya per permintaan) ───────────────────
+// Kuota "unit per menit" batch Buat otomatis: 1 permintaan 100 unit = biaya 100,
+// bukan 1 — agar batas unit tidak bisa diakali dengan memecah permintaan.
+const _memWeighted = new Map<string, { count: number; resetAt: number }>();
+function memLimitWeighted(key: string, cost: number, maxRequests: number, windowSeconds: number) {
+  const now = Date.now();
+  const winMs = windowSeconds * 1000;
+  if (_memWeighted.size > 5000) {
+    for (const [k, v] of _memWeighted) if (v.resetAt <= now) _memWeighted.delete(k);
+  }
+  let b = _memWeighted.get(key);
+  if (!b || b.resetAt <= now) { b = { count: 0, resetAt: now + winMs }; _memWeighted.set(key, b); }
+  b.count += cost;
+  return {
+    allowed: b.count <= maxRequests,
+    remaining: Math.max(0, maxRequests - b.count),
+    resetIn: Math.max(1, Math.ceil((b.resetAt - now) / 1000)),
+  };
+}
+
+async function localLimitWeighted(key: string, cost: number, maxRequests: number, windowSeconds: number) {
+  const redis = getLocal();
+  const nowSec = Math.floor(Date.now() / 1000);
+  const bucket = Math.floor(nowSec / windowSeconds);
+  const rkey = `prima_rl:${key}:${bucket}`;
+  const count = await redis.incrby(rkey, cost);
+  if (count === cost) await redis.expire(rkey, windowSeconds);
+  const resetIn = (bucket + 1) * windowSeconds - nowSec;
+  return {
+    allowed: count <= maxRequests,
+    remaining: Math.max(0, maxRequests - count),
+    resetIn: Math.max(1, resetIn),
+  };
+}
+
+export async function checkRateLimitWeighted(
+  key: string,
+  cost: number,
+  maxRequests: number,
+  windowSeconds: number,
+): Promise<{ allowed: boolean; remaining: number; resetIn: number }> {
+  const biaya = Math.max(1, Math.ceil(cost));
+  try {
+    if (backend === 'upstash') {
+      const { success, remaining, reset } = await getUpstashLimiter(maxRequests, windowSeconds)
+        .limit(key, { rate: biaya });
+      return { allowed: success, remaining, resetIn: Math.max(0, Math.ceil((reset - Date.now()) / 1000)) };
+    }
+    if (backend === 'local') {
+      return await localLimitWeighted(key, biaya, maxRequests, windowSeconds);
+    }
+    catatSekaliModeMemori();
+    return memLimitWeighted(key, biaya, maxRequests, windowSeconds);
+  } catch (e) {
+    warnDegraded(`backend error: ${String(e).slice(0, 120)}`);
+    return memLimitWeighted(key, biaya, maxRequests, windowSeconds);
+  }
+}
+
 /**
  * Header IP hanya dipercaya kalau memang ADA proxy yang memasangnya.
  *

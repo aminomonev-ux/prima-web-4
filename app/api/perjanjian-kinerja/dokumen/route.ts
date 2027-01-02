@@ -14,6 +14,8 @@ import {
 } from '@/lib/data/pk-schemas';
 import { bolehEditMenu, bolehLihatSalahSatu, forbidden, tolakEdit, pkMati } from '../_guard';
 import { ADMIN_ROLES } from '@/lib/constants';
+import { PESAN_DATA_BASI, sidikBerbedaBuatOtomatis } from '@/lib/data/pk-cek-basi';
+import { ringkasAsalBuatOtomatis } from '@/lib/pk/asal-buat-otomatis';
 
 export const dynamic = 'force-dynamic';
 
@@ -123,6 +125,15 @@ export async function POST(req: NextRequest) {
   }
   const d = parsed.data;
 
+  // Data sumber berubah sejak pratinjau? Minta konfirmasi (409 PK_DATA_BASI) sebelum menulis.
+  const basi = await sidikBerbedaBuatOtomatis(d);
+  if (basi) {
+    return NextResponse.json(
+      { ok: false, code: 'PK_DATA_BASI', message: PESAN_DATA_BASI, sidik_baru: basi.sidik_baru },
+      { status: 409 },
+    );
+  }
+
   // Tautan Renaksi harus menunjuk baris tahun dokumen (L68).
   try {
     await pastikanRenaksiLampiranSah(d.tahun, d.lampiran);
@@ -143,6 +154,17 @@ export async function POST(req: NextRequest) {
     username:  session.username,
     detail:    `Create dokumen PK id=${dokumenId} (${d.jenis_pk}) ${d.unit_pertama} → ${d.unit_kedua}, ${d.lampiran.length} lampiran + ${d.anggaran.length} anggaran`,
   });
+
+  if (d.asal_buat_otomatis) {
+    await writeAuditLog({
+      req,
+      eventType: 'PK_BUAT_OTOMATIS_SIMPAN',
+      userId:    session.userId,
+      username:  session.username,
+      detail:    `id=${dokumenId}; ${ringkasAsalBuatOtomatis(d.asal_buat_otomatis)}`
+        + (d.konfirmasi_data_basi ? '; data basi dikonfirmasi' : ''),
+    });
+  }
 
   return NextResponse.json({ ok: true, id: dokumenId });
 }

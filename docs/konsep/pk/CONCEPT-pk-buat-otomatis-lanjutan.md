@@ -1,6 +1,6 @@
 # Konsep: Lanjutan Buat Otomatis Form PK — pengamanan data, kesiapan unit, dan jejak audit
 
-Status: **USULAN 1 Jan 2027.** Butir 1–2 sudah dikerjakan (2 Jan 2027); butir 3–16 belum.
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — butir 1–16 selesai (uji `scripts/test-pk-buat-otomatis.mts` 150 lulus; E2E Chrome CDP `scripts/test-ui-buat-otomatis.mjs` disiapkan, belum dijalankan tanpa server/Chrome; migrasi `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql` wajib dijalankan di DB sebelum fitur batal dipakai).
 
 Dokumen ini menggabungkan usulan lanjutan untuk fitur **Buat otomatis Form PK** (mode satu unit
 dan mode banyak unit). Rujukan utama:
@@ -200,6 +200,8 @@ kosong juga baru terlihat saat membuat atau mencetak dokumen.
 
 ## 4. Butir 3 — Percepat dan amankan batch besar
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `muatKonteksTahunBuatOtomatis` + `muatPratinjauDariKonteks` (batch memakai konteks & cache BLUD per `${sumber}|${versi}`), modal mengirim potongan 20 unit dengan progres `Memproses X–Y dari N`.
+
 ### Masalah
 
 `buatBatchBuatOtomatis` memanggil `muatPratinjauBuatOtomatis` untuk tiap unit. Fungsi itu
@@ -262,6 +264,8 @@ kemajuan sampai respons terakhir tiba.
 
 ## 5. Butir 4 — Deteksi bentrok antar-PK dalam satu tahun
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/bentrok-pk.ts` (`BATAS_BENTROK_PK=50`, `cariBentrokPk`), terpasang di pratinjau satu unit (dilewati di batch), peringatan di modal tanpa memblokir.
+
 ### Masalah
 
 Buat otomatis menyaring pagu non-BLUD per wilayah unit, tetapi tidak memberi tahu bila entitas
@@ -320,6 +324,8 @@ Fungsi baca-saja (usul modul murni `lib/pk/bentrok-pk.ts` + query di service pra
 ---
 
 ## 6. Butir 5 — Jejak audit saat pratinjau diterapkan dan disimpan
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `PK_BUAT_OTOMATIS_SIMPAN` (P), metadata `asal_buat_otomatis` di skema Simpan, ringkasan `lib/pk/asal-buat-otomatis.ts`, audit di POST/PATCH dokumen; audit batch mencantumkan nama unit dilewati/gagal.
 
 ### Masalah
 
@@ -382,6 +388,8 @@ yang dicentang, atau baris yang dilewati setelah hasil benar-benar masuk form da
 
 ## 7. Butir 6 — Rincian nominal per baris anggaran bisa dibuka
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `AnggaranDraf.rincian` + `blud_rincian` (baris dihitung/tidak dihitung + alasan), tombol Lihat rincian + dialog di modal dengan pemeriksaan jumlah.
+
 ### Masalah
 
 Kolom "Asal angka" hanya menjelaskan sumber secara singkat. Pengguna perlu melihat sub-kegiatan
@@ -432,6 +440,8 @@ karena PJ bentrok.
 ---
 
 ## 8. Butir 7 — Daftar "Perlu dicek" yang bisa ditindaklanjuti dan tindak lanjut hasil
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/tindak-lanjut.ts` (kelompok alasan, unit gagal, gabung hasil), tautan Renaksi/Master, tombol Coba lagi yang gagal, pulihkan pilihan terakhir dari sessionStorage.
 
 ### Masalah
 
@@ -494,6 +504,8 @@ batch selesai, unit gagal juga harus dipilih ulang dengan tangan.
 ---
 
 ## 9. Butir 8 — Peringatan data basi saat modal terbuka terlalu lama
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — sidik sumber `lib/pk/sidik-sumber.ts`, `sidik_sumber`/`pratinjau_pada` di respons pratinjau, Simpan mengirim `sidik_buat_otomatis`, 409 `PK_DATA_BASI` + dialog Muat ulang / Tetap simpan data lama (`konfirmasi_data_basi`).
 
 ### Masalah
 
@@ -558,6 +570,8 @@ bisa menerapkan data lama. Beberapa orang dapat bekerja pada data yang sama.
 
 ## 10. Butir 9 — Kontrol per entitas untuk mode "Dengan BLUD"
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `susunDrafPk({ blud_dilepas })` melepas porsi BLUD entitas tanpa memindahkannya, peringatan nominal dilepas, checklist entitas BLUD di modal.
+
 ### Masalah
 
 Mode "Dengan BLUD" sekarang mengambil semua entitas BLUD sekaligus. Pengguna tidak bisa melepas
@@ -602,6 +616,8 @@ masuk lewat jalur wilayah juga terlihat sama seperti tambahan baru.
 ---
 
 ## 11. Butir 10 — Peringatan kualitas Master Sasaran dan Master Program
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/kualitas-master.ts`, route `buat-otomatis/kualitas-master`, kartu `KartuKualitasMaster` di halaman Master Program/Sasaran, ringkasan di panel kesiapan.
 
 ### Masalah
 
@@ -651,6 +667,8 @@ dipakai.
 
 ## 12. Butir 11 — Uji browser end-to-end alur batch
 
+Status: **SKRIP SIAP 2 Jan 2027** — `scripts/test-ui-buat-otomatis.mjs` (Chrome CDP, tanpa dependensi baru, bersihkan DRAFT lewat endpoint batal di blok finally). Belum dijalankan di lingkungan ini (butuh server hidup, akun uji, Chrome, dan migrasi DB).
+
 ### Masalah
 
 Perilaku modal (terkunci saat proses, Esc/klik luar/tombol X tidak menutup, tombol mati setelah
@@ -696,6 +714,8 @@ Uji endpoint live sudah ada, tetapi tidak menjalankan browser.
 ---
 
 ## 13. Butir 12 — Bandingkan hasil Buat otomatis dengan PK tahun lalu
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/banding-pk-tahun-lalu.ts`, route `buat-otomatis/banding-tahun-lalu` (guard + rate limit 20/menit + Zod), tombol + dialog Banding tahun lalu di modal (baca-saja).
 
 ### Masalah
 
@@ -743,6 +763,8 @@ membuka PK lama manual untuk melihat lampiran/anggaran yang baru, hilang, atau b
 
 ## 14. Butir 13 — Pemilih unit yang bisa dicari, dikelompokkan, dan ingat unit terakhir
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/pemilih-unit.ts`, komponen `PemilihUnitPk` (cari, filter level, pohon atasan, Pilih semua/Pilih yang tampil), unit & pilihan dipulihkan dari sessionStorage hanya bila masih sah.
+
 ### Masalah
 
 Daftar unit saat ini berupa pilihan biasa. Saat jumlah unit banyak, pengguna harus mencari
@@ -779,6 +801,8 @@ manual dan tidak ada pengelompokan menurut atasan.
 ---
 
 ## 15. Butir 14 — Batalkan dokumen DRAFT hasil satu batch
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — kolom `pk_dokumen.batch_id` + indeks (`docs/schema-mysql.sql`, `docs/migrations/migration-pk-buat-otomatis-lanjutan.sql`), UUID server di batch, `POST /api/perjanjian-kinerja/buat-otomatis/batal` (guard session→pkMati→izin Riwayat→rate limit 5/menit→Zod→transaksi terkunci, hanya DRAFT batch milik sendiri, audit `PK_DOKUMEN_DELETE` + `PK_BUAT_OTOMATIS_BATAL`), dialog Batalkan DRAFT batch di modal.
 
 ### Masalah
 
@@ -843,6 +867,8 @@ Belum ada penanda bahwa sekumpulan DRAFT lahir dari satu aksi batch yang sama.
 
 ## 16. Butir 15 — Ekspor ringkasan hasil batch ke CSV
 
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `lib/pk/ringkasan-csv.ts` (BOM, urutan kolom, guard formula injection), tombol Unduh ringkasan CSV di modal (Blob + URL objek dibebaskan).
+
 ### Masalah
 
 Hasil batch hanya tampil di modal. Untuk arsip kerja atau serah terima, pengguna perlu daftar
@@ -877,6 +903,8 @@ status per unit tanpa menyalin satu per satu.
 ---
 
 ## 17. Butir 16 — Batas laju berbasis jumlah unit
+
+Status: **SUDAH DIKERJAKAN 2 Jan 2027** — `checkRateLimitWeighted` di `lib/security/ratelimit.ts` (Upstash/local INCRBY/memori), `BATAS_UNIT_PER_MENIT_BATCH=300` dipakai route batch setelah Zod, `429` + `Retry-After`.
 
 ### Masalah
 

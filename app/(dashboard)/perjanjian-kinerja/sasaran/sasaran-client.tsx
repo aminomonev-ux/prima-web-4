@@ -17,6 +17,7 @@ import { pkInputTable as inputStyle, pkCheckbox as checkboxStyle } from '@/lib/s
 import { usePkYear } from '../_context/PkYearContext'
 import type { PkSasaranRow } from '../_utils/pk-types'
 import { rapikanBarisSasaran } from '@/lib/pk/rapikan-nama'
+import KartuKualitasMaster from '../_components/KartuKualitasMaster'
 import { PANJANG_SATUAN } from '@/lib/shared/target-renaksi'
 import LencanaRenaksi from '@/components/renaksi/LencanaRenaksi'
 import { SpandukSelaras, DialogSelaras, type BagianSelaras } from '@/components/renaksi/SelarasRenaksi'
@@ -276,6 +277,7 @@ export default function SasaranClient({ bolehUbah }: { bolehUbah: boolean }) {
 
   return (
     <div style={{ maxWidth: 1400, margin: '0 auto' }}>
+      <KartuKualitasMaster tahun={tahun} />
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 12 }}>
         <div>

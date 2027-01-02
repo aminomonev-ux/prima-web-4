@@ -7,7 +7,8 @@ import { getSession } from '@/lib/security/auth'
 import { writeAuditLog } from '@/lib/security/auditlog'
 import { pkRateLimit, BuatOtomatisQuerySchema, BuatOtomatisBatchBodySchema } from '@/lib/data/pk-schemas'
 import { buatBatchBuatOtomatis, muatPratinjauBuatOtomatis } from '@/lib/data/pk-buat-otomatis'
-import { ringkasBatch } from '@/lib/pk/buat-otomatis'
+import { BATAS_UNIT_PER_MENIT_BATCH, ringkasBatch } from '@/lib/pk/buat-otomatis'
+import { checkRateLimitWeighted } from '@/lib/security/ratelimit'
 import { pkMati, bolehEditMenu, tolakEdit } from '../_guard'
 
 export const dynamic = 'force-dynamic'
@@ -87,7 +88,18 @@ export async function POST(req: NextRequest) {
   }
   const d = parsed.data
 
-  const hasil = await buatBatchBuatOtomatis({
+  // Kuota berbobot unit per menit (bukan per permintaan): memecah batch tidak menambah kuota.
+  const bobot = await checkRateLimitWeighted(
+    `pk-buat-otomatis-unit:${session.userId}`, d.units.length, BATAS_UNIT_PER_MENIT_BATCH, 60,
+  )
+  if (!bobot.allowed) {
+    return NextResponse.json(
+      { ok: false, message: `Kuota ${BATAS_UNIT_PER_MENIT_BATCH} unit per menit terlampaui. Coba lagi dalam ${bobot.resetIn} detik.` },
+      { status: 429, headers: { 'Retry-After': String(bobot.resetIn) } },
+    )
+  }
+
+  const { batch_id, hasil } = await buatBatchBuatOtomatis({
     tahun: Number(d.tahun),
     jenis_pk: d.jenis_pk,
     units: d.units,
@@ -103,18 +115,23 @@ export async function POST(req: NextRequest) {
       eventType: 'PK_DOKUMEN_CREATE',
       userId: session.userId,
       username: session.username,
-      detail: `Buat otomatis PK id=${h.dokumen_id} (${d.jenis_pk}) ${h.unit}, ${h.jumlah_lampiran ?? 0} lampiran + ${h.jumlah_anggaran ?? 0} anggaran`,
+      detail: `Buat otomatis PK id=${h.dokumen_id} (${d.jenis_pk}) ${h.unit}, ${h.jumlah_lampiran ?? 0} lampiran + ${h.jumlah_anggaran ?? 0} anggaran, batch=${batch_id}`
     })
   }
 
+  const namaUnit = (s: 'dilewati' | 'gagal') => {
+    const xs = hasil.filter(h => h.status === s).map(h => h.unit)
+    return xs.length === 0 ? '-' : xs.slice(0, 8).join(', ') + (xs.length > 8 ? `, +${xs.length - 8}` : '')
+  }
   await writeAuditLog({
     req,
     eventType: 'PK_BUAT_OTOMATIS_BATCH',
     userId: session.userId,
     username: session.username,
     detail: `Buat otomatis PK ${d.tahun} ${d.jenis_pk} ${d.units.length} unit: `
-      + `${ringkasan.dibuat} dibuat, ${ringkasan.sudah_ada} sudah ada, ${ringkasan.dilewati} dilewati, ${ringkasan.gagal} gagal`,
+      + `${ringkasan.dibuat} dibuat, ${ringkasan.sudah_ada} sudah ada, ${ringkasan.dilewati} dilewati, ${ringkasan.gagal} gagal`
+      + `; dilewati: ${namaUnit('dilewati')}; gagal: ${namaUnit('gagal')}`,
   })
 
-  return NextResponse.json({ ok: true, hasil, ringkasan })
+  return NextResponse.json({ ok: true, hasil, ringkasan, batch_id })
 }

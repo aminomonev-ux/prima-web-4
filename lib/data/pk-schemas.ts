@@ -165,6 +165,22 @@ export const PejabatBodySchema = z.object({
  * POST /api/perjanjian-kinerja/dokumen — create dokumen PK.
  * Multi-step: header + lampiran[] + anggaran[] di-create dalam 1 transaction.
  */
+/** Metadata keputusan "Buat otomatis" saat Simpan — hanya keterangan audit, bukan otorisasi. */
+export const AsalBuatOtomatisSchema = z.object({
+  unit: z.string().trim().max(255),
+  mode: z.enum(['otomatis', 'manual', 'banyak']),
+  blud: z.object({
+    mode: z.string().trim().max(30).optional(),
+    sumber: z.enum(['dpa', 'pergeseran']).nullable().optional(),
+    versi: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  }).strict().optional(),
+  entitas: z.array(z.string().trim().max(200)).max(100).optional(),
+  ikut_perlu_dicek: z.array(z.number().int().positive()).max(100).optional(),
+  dilewati: z.array(z.string().trim().max(200)).max(100).optional(),
+  sidik_sumber: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  pratinjau_pada: z.string().trim().max(64).optional(),
+}).strict();
+
 export const DokumenCreateBodySchema = z.object({
   tahun:            TahunSchema,
   tanggal_dokumen:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal harus YYYY-MM-DD'),
@@ -181,6 +197,11 @@ export const DokumenCreateBodySchema = z.object({
   jabatan_kedua:    z.string().trim().min(1).max(255),
   pangkat_kedua:    z.string().trim().max(100).optional().nullable(),
   nip_kedua:        z.string().trim().max(50).optional().nullable(),
+  /** Metadata opsional dari Buat otomatis: dicatat sebagai audit saat Simpan berhasil. */
+  asal_buat_otomatis: AsalBuatOtomatisSchema.optional(),
+  /** Sidik sumber pratinjau yang diterapkan; bila data sumber berubah, Simpan menjadi 409 PK_DATA_BASI. */
+  sidik_buat_otomatis: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  konfirmasi_data_basi: z.boolean().optional(),
   // Lampiran (sasaran) — empat kolom sasaran 500, cermin pk_sasaran yang jadi sumbernya
   lampiran: z.array(z.object({
     unit_kerja:  z.string().trim().min(1).max(255),
@@ -259,6 +280,24 @@ export const BuatOtomatisQuerySchema = z.object({
 export const KesiapanQuerySchema = z.object({
   tahun: TahunSchema,
   jenis_pk: JenisPkEnum,
+});
+
+/** GET perjanjian-kinerja/buat-otomatis/banding-tahun-lalu — pembanding PK tahun sebelumnya. */
+export const BandingTahunLaluQuerySchema = z.object({
+  tahun: TahunSchema,
+  unit: z.string().trim().min(1, 'Unit kerja wajib').max(255),
+  jenis_pk: JenisPkEnum,
+});
+
+/** GET perjanjian-kinerja/buat-otomatis/kualitas-master — diagnostik Master Program/Sasaran. */
+export const KualitasMasterQuerySchema = z.object({ tahun: TahunSchema });
+
+/** POST perjanjian-kinerja/buat-otomatis/batal — batalkan DRAFT hasil satu batch milik pembuat. */
+export const BatalBatchBodySchema = z.object({
+  dokumen_ids: z.array(z.number().int().positive())
+    .min(1, 'Pilih minimal 1 dokumen')
+    .max(BATAS_UNIT_BATCH, `Maksimal ${BATAS_UNIT_BATCH} dokumen sekali batal`)
+    .refine(ids => new Set(ids).size === ids.length, 'Dokumen tidak boleh ganda'),
 });
 
 /** POST perjanjian-kinerja/buat-otomatis — buat beberapa dokumen PK DRAFT sekaligus. */
